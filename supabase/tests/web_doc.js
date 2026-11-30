@@ -8,7 +8,7 @@ const { chromium } = require('playwright');
 const { startFake } = require(T + 'fake-supabase');
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL', m); } };
 (async () => {
-  const fake = await startFake({ database: 'sp' });
+  const fake = await startFake({ database: process.env.PGDATABASE || 'sp' });
   const sql = (q, p) => fake.admin('sql', { sql: q, params: p });
   await sql('delete from public.v2_docs'); await sql('delete from public.v2_profiles'); await sql('delete from auth.users');
   const mk = async (email, name, role, extra) => { const u = await fake.admin('user', { email, password: 'Passw0rd1' });
