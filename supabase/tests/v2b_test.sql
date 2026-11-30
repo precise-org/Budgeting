@@ -180,8 +180,8 @@ select pg_temp.expect_fail($$select public.v2_save_docs('[{"kind":"budget","id":
 select pg_temp.as_user(12);
 select pg_temp.ok(pg_temp.ids(public.v2_load(), 'budget') = '', 'ธุรการที่ยังไม่ได้กำหนดหน่วยงานไม่เห็นงบใครเลย');
 select pg_temp.as_user(11);
-select pg_temp.ok(pg_temp.ids(public.v2_load(), 'budget') like '%bZ%' and pg_temp.ids(public.v2_load(), 'budget') like '%bY%' and pg_temp.ids(public.v2_load(), 'budget') not like '%b1%',
-  'ธุรการฝ่ายขายเห็นงบของฝ่ายขายข้ามบริษัท (PBI และ PCC) ไม่เห็นงบฝ่ายวิศวกรรม');
+select pg_temp.ok(pg_temp.ids(public.v2_load(), 'budget') not like '%bZ%' and pg_temp.ids(public.v2_load(), 'budget') like '%bY%' and pg_temp.ids(public.v2_load(), 'budget') not like '%b1%',
+  'ธุรการฝ่ายขายเห็นเฉพาะงบที่เปิดใช้แล้วของฝ่ายขายข้ามบริษัท (bY ของ PCC) ไม่เห็นงบร่าง (bZ) และไม่เห็นงบฝ่ายวิศวกรรม');
 select pg_temp.expect_fail($$select public.v2_save_docs('[{"kind":"budget","id":"bZ","version":1,"data":{"company":"PBI","department":"ฝ่ายขาย","ownerId":"00000000-0000-0000-0000-000000000006","code":"Z","by":"ast11","state":"draft"}}]')$$, 'ธุรการแก้งบที่ยังเป็นร่างไม่ได้ (ทำได้เฉพาะงบที่เปิดใช้แล้ว)', 'เฉพาะงบที่เปิดใช้งานแล้ว');
 select public.v2_save_docs('[{"kind":"request","id":"rY","version":0,"data":{"budgetId":"bY","requesterId":"00000000-0000-0000-0000-000000000006","proxyBy":"00000000-0000-0000-0000-000000000011"}}]');
 select pg_temp.ok(pg_temp.ids(public.v2_load(), 'request') like '%rY%', 'ธุรการทำคำขอเบิกแทนบนงบที่เปิดใช้แล้วของหน่วยงานตัวเอง (ข้ามบริษัท) ได้');

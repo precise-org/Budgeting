@@ -80,9 +80,9 @@ select pg_temp.ok(pg_temp.try_save('budget', 'cx', 4, pg_temp.bud('CAPEX', 'acti
 -- ================================================================ งบที่เปิดใช้แล้ว: วงเงิน / ปรับงบ
 select pg_temp.as_user(5);
 select pg_temp.ok(pg_temp.try_save('budget', 'cx', 5, pg_temp.bud('CAPEX', 'active', 5, '{"items":[{"id":"i1","code":"C-01","amount":500000,"vat":0}]}')) like '%เปลี่ยนวงเงิน%', 'Business แก้วงเงินงบที่เปิดใช้แล้วเองไม่ได้');
-select pg_temp.ok(pg_temp.try_save('budget', 'cx', 5, pg_temp.bud('CAPEX', 'active', 5, '{"cashflow":{"i1":{"2026-11":1000}}}')) = 'OK', 'Business วาง Plan Cashflow ได้ (ไม่เปลี่ยนวงเงิน)');
+select pg_temp.ok(pg_temp.try_save('budget', 'cx', 5, pg_temp.bud('CAPEX', 'active', 5, '{"openMemo":{"no":"M1"},"cashflow":{"i1":{"2026-11":1000}}}')) = 'OK', 'Business วาง Plan Cashflow ได้ (ไม่เปลี่ยนวงเงิน)');
 select pg_temp.as_user(9);
-select pg_temp.ok(pg_temp.try_save('budget', 'cx', 6, pg_temp.bud('CAPEX', 'active', 5, '{"cashflow":{"i1":{"2026-11":2000}}}')) = 'OK', 'ธุรการวาง Plan Cashflow แทนได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'cx', 6, pg_temp.bud('CAPEX', 'active', 5, '{"openMemo":{"no":"M1"},"cashflow":{"i1":{"2026-11":2000}}}')) = 'OK', 'ธุรการวาง Plan Cashflow แทนได้');
 select pg_temp.as_user(2);
 select pg_temp.ok(pg_temp.try_save('budget', 'cx', 7, pg_temp.bud('CAPEX', 'active', 5, '{"items":[{"id":"i1","code":"C-01","amount":150000,"vat":0}]}')) = 'OK', 'ผู้คุมงบปรับงบ (เปลี่ยนวงเงิน) ได้');
 
@@ -245,6 +245,56 @@ select pg_temp.ok(pg_temp.try_save('budget', 'gl1', 3, pg_temp.bud('CBS', 'activ
 select pg_temp.ok(pg_temp.try_save('budget', 'gl1', 4, pg_temp.bud('CBS', 'active', 5), true) like '%บัญชีลบงบไม่ได้%', 'บัญชีลบงบไม่ได้');
 select pg_temp.as_user(2);
 select pg_temp.ok(pg_temp.try_save('budget', 'gl1', 4, pg_temp.bud('CBS', 'active', 5, '{"setup":true,"name":"ผู้คุมงบแก้ชื่อ","history":[{"action":"เปิดใช้"},{"action":"บัญชีใส่ GL Code"}],"updatedAt":"2026-01-01","items":[{"id":"i1","code":"1","amount":100000,"vat":0,"glCode":"520202","glName":"แก้ GL"}]}')) not like '%เฉพาะ GL Code%', 'ผู้คุมงบไม่ติดกฎ "บัญชีล้วน" (แก้ข้อมูลทั่วไปของงบได้ตามสิทธิ์เดิม)');
+
+-- ================================================================ งบที่เปิดใช้แล้ว: ผู้ที่ไม่ใช่ผู้คุมงบแก้ได้เฉพาะ Item / Plan Cashflow
+reset role;
+insert into public.v2_docs (kind, id, company, owner_id, requester_id, budget_id, department, data, version, deleted) values
+  ('budget', 'ga1', 'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CBS', 'active', 5, '{"revisions":[{"no":0,"total":100000}]}'), 1, false),
+  ('budget', 'ga2', 'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CBS', 'active', 5, '{"revisions":[{"no":0,"total":100000}]}'), 1, false),
+  ('budget', 'ga3', 'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CAPEX', 'active', 5, '{"revisions":[{"no":0,"total":100000}]}'), 1, false),
+  ('budget', 'ga4', 'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CBS', 'active', 5, '{"revisions":[{"no":0,"total":100000}]}'), 1, false);
+set role authenticated;
+select pg_temp.as_user(5);
+select pg_temp.ok(pg_temp.try_save('budget', 'ga1', 1, pg_temp.bud('CBS', 'active', 5, '{"revisions":[{"no":0,"total":100000}],"name":"ชื่อใหม่"}')) like '%แก้ชื่อ / ข้อมูลทั่วไป%', 'Business แก้ชื่อโครงการของงบที่เปิดใช้แล้วไม่ได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'ga1', 1, pg_temp.bud('CBS', 'active', 5, '{"revisions":[{"no":0,"total":100000}],"note":"x"}')) like '%แก้ชื่อ / ข้อมูลทั่วไป%', 'Business แก้หมายเหตุ/ข้อมูลทั่วไปของงบที่เปิดใช้แล้วไม่ได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'ga1', 1, pg_temp.bud('CBS', 'active', 5, '{"revisions":[{"no":0,"total":100000}],"items":[{"id":"i1","code":"1","amount":100000,"vat":0,"glCode":"","glName":""},{"id":"i2","code":"1.1","amount":0,"vat":0,"glCode":"","glName":""}],"history":[{"action":"เพิ่ม Item ย่อย"}]}')) = 'OK', 'Business เพิ่ม Item ย่อย (+ประวัติ) ในงบที่เปิดใช้แล้วได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'ga3', 1, pg_temp.bud('CAPEX', 'active', 5, '{"revisions":[{"no":0,"total":100000}],"cashflow":{"i1":{"2026-11":1000}},"cashflowAt":"2026-11-01","cashflowBy":"x"}')) = 'OK', 'Business วาง Plan Cashflow (cashflow / cashflowAt / cashflowBy) ได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'ga3', 2, pg_temp.bud('CAPEX', 'active', 5, '{"revisions":[{"no":0,"total":100000}],"cashflow":{"i1":{"2026-11":1000}},"cashflowSkip":{"2026-12":{"by":"x"}},"cashflowAt":"2026-11-01","cashflowBy":"x"}')) = 'OK', 'Business กด "เดือนนี้ไม่มีแผน" (cashflowSkip) ได้');
+select pg_temp.as_user(9);
+select pg_temp.ok(pg_temp.try_save('budget', 'ga2', 1, pg_temp.bud('CBS', 'active', 5, '{"revisions":[{"no":0,"total":100000}],"name":"ธุรการแก้ชื่อ"}')) like '%แก้ชื่อ / ข้อมูลทั่วไป%', 'ธุรการแก้ชื่อโครงการของงบที่เปิดใช้แล้วไม่ได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'ga2', 1, pg_temp.bud('CBS', 'active', 5, '{"revisions":[{"no":0,"total":100000}],"items":[{"id":"i1","code":"1","amount":100000,"vat":0,"glCode":"","glName":""},{"id":"i2","code":"1.1","amount":0,"vat":0,"glCode":"","glName":""}]}')) = 'OK', 'ธุรการเพิ่ม Item ย่อยแทน Business ได้');
+select pg_temp.as_user(2);
+select pg_temp.ok(pg_temp.try_save('budget', 'ga4', 1, pg_temp.bud('CBS', 'active', 5, '{"revisions":[{"no":0,"total":100000}],"name":"ผู้คุมงบแก้ชื่อ"}')) = 'OK', 'ผู้คุมงบแก้ชื่อโครงการของงบที่เปิดใช้แล้วได้ (สิทธิ์เดิม)');
+
+-- ================================================================ การมองเห็นงบตามสถานะ (v2_load)
+reset role;
+create or replace function pg_temp.bids() returns text language sql as $$
+  select coalesce(string_agg(x ->> 'id', ',' order by x ->> 'id'), '') from jsonb_array_elements(public.v2_load() -> 'docs') x where x ->> 'kind' = 'budget' and (x ->> 'id') like 'vz%'
+$$;
+grant execute on function pg_temp.bids() to public;
+insert into public.v2_docs (kind, id, company, owner_id, requester_id, budget_id, department, data, version, deleted) values
+  ('budget', 'vz_draft',  'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CBS', 'draft', 5), 1, false),
+  ('budget', 'vz_review', 'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CBS', 'review', 5, '{"submittedAt":"2026-01-01"}'), 1, false),
+  ('budget', 'vz_return', 'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CBS', 'returned', 5, '{"submittedAt":"2026-01-01"}'), 1, false),
+  ('budget', 'vz_setup',  'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CAPEX', 'pending_open', 5, '{"setup":true}'), 1, false),
+  ('budget', 'vz_active', 'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CBS', 'active', 5), 1, false),
+  ('budget', 'vz_cxl_d',  'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CBS', 'cancelled', 5), 1, false),
+  ('budget', 'vz_cxl_s',  'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CBS', 'cancelled', 5, '{"submittedAt":"2026-01-01"}'), 1, false);
+set role authenticated;
+select pg_temp.as_user(5);
+select pg_temp.ok(pg_temp.bids() = 'vz_active,vz_cxl_d,vz_cxl_s,vz_draft,vz_return,vz_review,vz_setup', 'เจ้าของงบเห็นงบของตัวเองทุกสถานะ (' || pg_temp.bids() || ')');
+select pg_temp.as_user(2);
+select pg_temp.ok(pg_temp.bids() = 'vz_active,vz_cxl_d,vz_cxl_s,vz_draft,vz_return,vz_review,vz_setup', 'ผู้คุมงบเห็นงบทุกสถานะ (รวมร่าง)');
+select pg_temp.as_user(4);
+select pg_temp.ok(pg_temp.bids() = 'vz_active,vz_cxl_s,vz_return,vz_review,vz_setup', 'จัดซื้อเห็นเฉพาะงบที่ส่งตรวจแล้ว ไม่เห็นงบร่าง / งบที่ยกเลิกทั้งที่ไม่เคยส่ง (' || pg_temp.bids() || ')');
+select pg_temp.as_user(1);
+select pg_temp.ok(pg_temp.bids() = 'vz_active,vz_cxl_s,vz_return,vz_review,vz_setup', 'Admin เห็นเฉพาะงบที่ส่งตรวจแล้ว (' || pg_temp.bids() || ')');
+select pg_temp.as_user(10);
+select pg_temp.ok(pg_temp.bids() = 'vz_active,vz_cxl_s,vz_return,vz_review,vz_setup', 'บัญชีเห็นเฉพาะงบที่ส่งตรวจแล้ว (' || pg_temp.bids() || ')');
+select pg_temp.as_user(9);
+select pg_temp.ok(pg_temp.bids() = 'vz_active', 'ธุรการเห็นเฉพาะงบที่เปิดใช้แล้วของหน่วยงาน (' || pg_temp.bids() || ')');
+select pg_temp.as_user(6);
+select pg_temp.ok(pg_temp.bids() = '', 'Business คนอื่นไม่เห็นงบของ Business 5');
 
 -- ================================================================ ย้ายใบเบิกเก่า (ก่อนกฎตัดงบใหม่) เข้ากฎใหม่
 reset role;
