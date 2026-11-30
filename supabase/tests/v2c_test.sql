@@ -355,4 +355,27 @@ select pg_temp.ok((select data ->> 'status' from public.v2_docs where id = 'lg-n
 select pg_temp.ok((select version from public.v2_docs where id = 'lg-direct') = 2 and (select version from public.v2_docs where id = 'lg-new') = 1, 'เพิ่มเลขเวอร์ชันเฉพาะใบที่ย้าย');
 select pg_temp.ok(public._v2_migrate_cut_rule() = 0, 'รันซ้ำไม่แตะซ้ำ');
 
+-- ================================================================ ข้อมูลหลักที่ถูกใช้อยู่ ลบ / เปลี่ยนชื่อไม่ได้ (ฐานข้อมูลตรวจจากเอกสารทั้งหมด ไม่ใช่เฉพาะที่ Admin มองเห็น)
+reset role;
+insert into public.v2_master (key, items) values
+  ('suppliers', '[{"name":"ผู้ขายใช้แล้ว"},{"name":"ผู้ขายว่าง"}]'),
+  ('listGroups', '[{"name":"กลุ่มร่าง"},{"name":"กลุ่มว่าง"}]')
+on conflict (key) do update set items = excluded.items;
+insert into public.v2_docs (kind, id, company, owner_id, requester_id, budget_id, data, version, deleted) values
+  ('request', 'mu-r1', 'PBI', '', '', 'x', '{"status":"pending","lines":[{"supplier":"ผู้ขายใช้แล้ว","amount":10}]}', 1, false),
+  ('request', 'mu-r2', 'PBI', '', '', 'x', '{"status":"pending","lines":[{"supplier":"ผู้ขายว่าง","amount":10}]}', 1, true),
+  ('budget', 'mu-b1', 'PBI', '', '', '', '{"state":"draft","listGroup":"กลุ่มร่าง"}', 1, false);
+create or replace function pg_temp.try_master(p_key text, p_items jsonb) returns text language plpgsql as $$
+begin perform public.v2_master_save(p_key, p_items); return 'OK';
+exception when others then return sqlerrm; end $$;
+grant execute on function pg_temp.try_master(text, jsonb) to public;
+set role authenticated;
+select pg_temp.as_user(1);
+select pg_temp.ok(pg_temp.try_master('suppliers', '[{"name":"ผู้ขายเปลี่ยน"},{"name":"ผู้ขายว่าง"}]') like '%เปลี่ยนชื่อ "ผู้ขายใช้แล้ว" ไม่ได้%', 'Admin เปลี่ยนชื่อ Supplier ที่ใบเบิกใช้อยู่ไม่ได้ (แม้ได้ใบเบิกแบบสรุปที่ไม่มีชื่อ Supplier)');
+select pg_temp.ok(pg_temp.try_master('suppliers', '[{"name":"ผู้ขายว่าง"}]') like '%ผู้ขายใช้แล้ว%', 'Admin ลบ Supplier ที่ใบเบิกใช้อยู่ไม่ได้');
+select pg_temp.ok(pg_temp.try_master('listGroups', '[{"name":"กลุ่มว่าง"}]') like '%กลุ่มร่าง%', 'Admin ลบกลุ่มรายการที่งบร่างใช้อยู่ไม่ได้ (Admin มองไม่เห็นงบร่าง)');
+select pg_temp.ok(pg_temp.try_master('suppliers', '[{"name":"ผู้ขายใช้แล้ว"},{"name":"ผู้ขายว่างใหม่"}]') = 'OK', 'เปลี่ยนชื่อ Supplier ที่ไม่มีใครใช้ (หรือใช้แค่ในใบที่ลบแล้ว) ได้');
+select pg_temp.ok(pg_temp.try_master('listGroups', '[{"name":"กลุ่มร่าง"},{"name":"กลุ่มใหม่"}]') = 'OK', 'ลบกลุ่มรายการที่ไม่มีใครใช้ + เพิ่มใหม่ได้');
+reset role;
+
 \echo ALL V2C TESTS PASSED

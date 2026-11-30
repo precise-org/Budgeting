@@ -374,12 +374,33 @@ begin
 end $$;
 
 /**
+ * ชื่อ / รหัสข้อมูลหลักนี้ถูกใช้อยู่ในเอกสาร (ที่ยังไม่ถูกลบ) หรือไม่ — ตรวจจากเอกสารทั้งหมดในฐานข้อมูล ไม่ขึ้นกับว่าผู้บันทึกมองเห็นเอกสารไหน
+ * (ผู้ดูแบบสรุป เช่น Admin ไม่เห็นงบร่าง และได้ใบเบิกแบบสรุปที่ไม่มีชื่อ Supplier — หน้าเว็บจึงตรวจเองได้ไม่ครบ)
+ * plpgsql: อ้าง v2_docs (สร้างใน schema_v2b.sql) ตอนเรียกใช้เท่านั้น
+ */
+create or replace function public._v2_master_in_use(p_key text, p_name text) returns boolean
+language plpgsql stable set search_path = public as $$
+begin
+  if coalesce(p_name, '') = '' or to_regclass('public.v2_docs') is null then return false; end if;
+  return case p_key
+    when 'companies' then exists (select 1 from public.v2_docs d where d.kind = 'budget' and not d.deleted and d.company = p_name)
+    when 'departments' then exists (select 1 from public.v2_docs d where d.kind = 'budget' and not d.deleted and (d.department = p_name or d.data ->> 'department' = p_name))
+    when 'listGroups' then exists (select 1 from public.v2_docs d where d.kind = 'budget' and not d.deleted and d.data ->> 'listGroup' = p_name)
+    when 'priorityGroups' then exists (select 1 from public.v2_docs d where d.kind = 'budget' and not d.deleted and d.data ->> 'priorityGroup' = p_name)
+    when 'investGroups' then exists (select 1 from public.v2_docs d where d.kind = 'budget' and not d.deleted and d.data ->> 'investGroup' = p_name)
+    when 'suppliers' then exists (select 1 from public.v2_docs d, jsonb_array_elements(case when jsonb_typeof(d.data -> 'lines') = 'array' then d.data -> 'lines' else '[]'::jsonb end) l
+      where d.kind = 'request' and not d.deleted and l ->> 'supplier' = p_name)
+    else false end;
+end $$;
+
+/**
  * บันทึกข้อมูลหลักทั้งรายการ (แทนที่ทั้งหมด) — ต้องมีสิทธิ์ master.manage
  * p_expected = updatedAt ที่หน้าเว็บโหลดมา: ถ้ามีคนอื่นบันทึกไปก่อนแล้ว (updated_at ไม่ตรง) จะปฏิเสธ ไม่ให้ทับของกัน · ส่ง null = ไม่ตรวจ (ใช้ตอนบันทึกค่าตั้งต้นครั้งแรก ซึ่งยังไม่มีแถว)
+ * ชื่อ / รหัสเดิมที่หายไป (ลบหรือเปลี่ยนชื่อ) แต่ยังถูกใช้อยู่ในเอกสาร → ปฏิเสธ (_v2_master_in_use)
  */
 create or replace function public.v2_master_save(p_key text, p_items jsonb, p_expected timestamptz default null) returns jsonb
 language plpgsql volatile security definer set search_path = public as $$
-declare u public.v2_profiles; cur public.v2_master; r public.v2_master;
+declare u public.v2_profiles; cur public.v2_master; r public.v2_master; col text; gone text;
 begin
   u := public._v2_need('master.manage');
   perform public._v2_master_check(p_key, p_items);
@@ -390,6 +411,17 @@ begin
   if cur.key is null and p_expected is not null then
     -- หน้าเว็บคิดว่ามีแถวอยู่แล้วแต่ไม่มี (ถูกลบ) — ถือว่าไม่ตรงกัน
     raise exception 'มีผู้อื่นแก้ข้อมูลหลักนี้ไปก่อนแล้ว กรุณาโหลดหน้าใหม่แล้วแก้อีกครั้ง' using errcode = '40001';
+  end if;
+  if cur.key is not null then
+    col := case when p_key = 'companies' then 'code' else 'name' end;
+    for gone in
+      select distinct o ->> col from jsonb_array_elements(cur.items) o
+      where coalesce(o ->> col, '') <> '' and not exists (select 1 from jsonb_array_elements(p_items) n where n ->> col = o ->> col)
+    loop
+      if public._v2_master_in_use(p_key, gone) then
+        raise exception 'ลบหรือเปลี่ยนชื่อ "%" ไม่ได้ — ถูกใช้อยู่ในงบหรือเอกสารแล้ว (เพิ่มชื่อใหม่แทน และคงชื่อเดิมไว้)', gone using errcode = '23503';
+      end if;
+    end loop;
   end if;
   insert into public.v2_master (key, items, updated_at, updated_by) values (p_key, p_items, clock_timestamp(), u.id)
   on conflict (key) do update set items = excluded.items, updated_at = excluded.updated_at, updated_by = excluded.updated_by
@@ -432,7 +464,7 @@ end $$;
 -- ---------------------------------------------------------------- สิทธิ์เรียกฟังก์ชัน
 
 revoke all on function public._v2_user(), public._v2_perms(text), public._v2_perms(text[]), public._v2_need(text), public._v2_managers(uuid),
-  public._v2_user_json(public.v2_profiles, boolean), public._v2_perm_catalog(), public._v2_master_keys(), public._v2_master_check(text, jsonb) from public, anon, authenticated;
+  public._v2_user_json(public.v2_profiles, boolean), public._v2_perm_catalog(), public._v2_master_keys(), public._v2_master_check(text, jsonb), public._v2_master_in_use(text, text) from public, anon, authenticated;
 
 revoke all on function public.v2_me(boolean), public.v2_directory(), public.v2_list_users(),
   public.v2_update_user(uuid, text, text, text, text, text[], text), public.v2_update_user(uuid, text, text, text, text, text[], text[], text[], text[]), public.v2_request_reset(text),
@@ -1196,6 +1228,6 @@ grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(time
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 11 $$;
+language sql immutable set search_path = public as $$ select 12 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;
