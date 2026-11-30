@@ -92,6 +92,31 @@ language sql stable security definer set search_path = public as $$
       or (case when p_kind = 'request' then p_requester else p_owner end) = u.id::text
 $$;
 
+/**
+ * เอกสารที่ผู้ใช้ "อ่านได้" (ใช้ใน v2_load) = ขอบเขตการมองเห็น + สถานะของงบ
+ *   เจ้าของ / ผู้ขอ                      → เห็นของตัวเองทุกสถานะ
+ *   ผู้คุมงบ (budget.manage / verify)     → เห็นทุกสถานะในบริษัทที่มีสิทธิ์
+ *   บทบาทอื่นที่ดูทั้งหมด (จัดซื้อ / Admin / บัญชี ฯลฯ) → เห็นเฉพาะงบที่ส่งตรวจแล้ว (ไม่เห็นงบร่าง และงบที่ยกเลิกทั้งที่ไม่เคยส่ง)
+ *   ธุรการ (business.proxy)               → เห็นเฉพาะงบที่เปิดใช้งานแล้วของหน่วยงานที่ดูแล
+ */
+create or replace function public._v2_doc_readable(u public.v2_profiles, p_kind text, p_company text, p_owner text, p_requester text, p_department text, p_data jsonb) returns boolean
+language sql stable security definer set search_path = public as $$
+  with x as (
+    select public._v2_perms(u.roles) as perms,
+           coalesce(p_data ->> 'state', 'active') as st,
+           coalesce(p_data ->> 'submittedAt', '') <> '' as submitted,
+           coalesce(p_data ->> 'setup', '') = 'true' as setup
+  )
+  select ((case when p_kind = 'request' then p_requester else p_owner end) = u.id::text)
+      or (public._v2_sees_all(u.roles) and public._v2_company_ok(u, p_company)
+          and (p_kind <> 'budget'
+               or x.perms && array['budget.manage', 'budget.verify']
+               or not (x.st = 'draft' or (x.st = 'cancelled' and not x.submitted and not x.setup))))
+      or (x.perms @> array['business.proxy'] and p_department <> '' and p_department = any (u.departments)
+          and (p_kind <> 'budget' or x.st = 'active'))
+  from x
+$$;
+
 create or replace function public._v2_can_write(p_roles text[], p_kind text) returns boolean
 language sql stable security definer set search_path = public as $$
   select case p_kind
@@ -255,6 +280,14 @@ begin
        and abs(public._v2_ledger_total(p_new) - public._v2_ledger_total(p_old)) > 0.005
        and not (can_adjust or can_verify) then
       raise exception 'เปลี่ยนวงเงินงบที่เปิดใช้แล้วต้องผ่านการปรับงบ / ขอเพิ่มงบที่ผู้คุมงบยืนยัน' using errcode = '42501';
+    end if;
+
+    -- งบที่เปิดใช้แล้ว: ผู้ที่ไม่ใช่ผู้คุมงบ (Business / ธุรการ / อื่นๆ) แก้ได้เฉพาะ Item (Item ย่อย · วงเงินรวมคุมด้านล่าง · GL คุมด้านล่าง) · Plan Cashflow · ประวัติ
+    -- ชื่อ / รหัส / หน่วยงาน / บริษัท / ปี / ประเภท / วงเงินที่อนุมัติ (revisions) ฯลฯ ต้องผ่านผู้คุมงบ (ปรับงบ / ขอเพิ่มงบ)
+    if st_o = 'active' and st_n = 'active' and not (can_manage or can_verify or can_adjust)
+       and (p_new - 'items' - 'history' - 'cashflow' - 'cashflowSkip' - 'cashflowAt' - 'cashflowBy' - 'updatedAt' - 'updatedBy')
+           is distinct from (p_old - 'items' - 'history' - 'cashflow' - 'cashflowSkip' - 'cashflowAt' - 'cashflowBy' - 'updatedAt' - 'updatedBy') then
+      raise exception 'แก้ชื่อ / ข้อมูลทั่วไปของงบที่เปิดใช้แล้วไม่ได้ — ทำได้เฉพาะเพิ่ม Item ย่อย / Plan Cashflow (เปลี่ยนวงเงินผ่านปรับงบ / ขอเพิ่มงบ)' using errcode = '42501';
     end if;
 
     -- OPEX งบรวมที่ Business ลง Item เอง: บันทึก breakdown ไว้เสมอ (ลบไม่ได้) เพื่อบังคับให้ผู้คุมงบยืนยัน Item ก่อนเปิดใช้งบ
@@ -609,7 +642,7 @@ begin
     into docs
     from public.v2_docs x
     where (case when since is null then not x.deleted else x.updated_at >= since end)
-      and public._v2_doc_visible(u, x.kind, x.company, x.owner_id, x.requester_id, x.department);
+      and public._v2_doc_readable(u, x.kind, x.company, x.owner_id, x.requester_id, x.department, x.data);
   select coalesce(jsonb_agg(jsonb_build_object('id', y.id, 'at', y.at, 'by', y.by_id, 'action', y.action, 'ref', y.ref, 'detail', y.detail) order by y.id), '[]'::jsonb)
     into lg
     from (select * from public.v2_log z
@@ -674,7 +707,7 @@ select public._v2_migrate_cut_rule();
 -- ---------------------------------------------------------------- สิทธิ์เรียกฟังก์ชัน
 
 revoke all on function public._v2_sees_all(text[]), public._v2_company_ok(public.v2_profiles, text),
-  public._v2_doc_visible(public.v2_profiles, text, text, text, text, text), public._v2_can_write(text[], text),
+  public._v2_doc_visible(public.v2_profiles, text, text, text, text, text), public._v2_doc_readable(public.v2_profiles, text, text, text, text, text, jsonb), public._v2_can_write(text[], text),
   public._v2_log_visible(public.v2_profiles, uuid, text), public._v2_enforce(), public._v2_num(text), public._v2_ledger_total(jsonb), public._v2_items_nogl(jsonb),
   public._v2_check_doc(public.v2_profiles, text, jsonb, jsonb, jsonb), public._v2_migrate_cut_rule() from public, anon, authenticated;
 revoke all on function public.v2_save_docs(jsonb, jsonb), public.v2_load(timestamptz) from public, anon, authenticated;
@@ -683,6 +716,6 @@ grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(time
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 9 $$;
+language sql immutable set search_path = public as $$ select 10 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;
