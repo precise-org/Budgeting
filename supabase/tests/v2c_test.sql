@@ -92,7 +92,7 @@ select pg_temp.ok(pg_temp.try_save('budget', 'ox', 1, pg_temp.bud('CBS', 'review
 select pg_temp.ok(pg_temp.try_save('budget', 'ox', 2, pg_temp.bud('CBS', 'active', 5)) like '%ไม่ถูกขั้นตอน%', 'Business เปิดใช้ OPEX เองจากรออนุมัติไม่ได้');
 select pg_temp.as_user(10);
 select pg_temp.ok(pg_temp.try_save('budget', 'ox', 2, pg_temp.bud('CBS', 'review', 5, '{"items":[{"id":"i1","code":"1","amount":100000,"vat":0,"glCode":"510101","glName":"วัตถุดิบ"}]}')) like '%เมื่อผู้คุมงบยืนยัน Item%', 'บัญชีใส่ GL ระหว่างรออนุมัติไม่ได้ (Item ยังไม่ถูกยืนยัน)');
-select pg_temp.ok(pg_temp.try_save('budget', 'ox', 2, pg_temp.bud('CBS', 'review', 5, '{"items":[{"id":"i1","code":"1","amount":777,"vat":0,"glCode":"","glName":""}]}')) like '%แก้รายการ%', 'บัญชีแก้วงเงินระหว่างรออนุมัติไม่ได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'ox', 2, pg_temp.bud('CBS', 'review', 5, '{"items":[{"id":"i1","code":"1","amount":777,"vat":0,"glCode":"","glName":""}]}')) like '%เฉพาะ GL Code%', 'บัญชีแก้วงเงินระหว่างรออนุมัติไม่ได้ (บัญชีแก้ได้เฉพาะ GL)');
 select pg_temp.as_user(2);
 select pg_temp.ok(pg_temp.try_save('budget', 'ox', 2, pg_temp.bud('CBS', 'active', 5, '{"items":[{"id":"i1","code":"1","amount":100000,"vat":0,"glCode":"510101","glName":"วัตถุดิบ"}]}')) like '%GL%', 'ผู้คุมงบเปิดใช้พร้อมแอบใส่ GL ไม่ได้');
 select pg_temp.ok(pg_temp.try_save('budget', 'ox', 2, pg_temp.bud('CBS', 'active', 5)) = 'OK', 'ผู้คุมงบตรวจผ่านและเปิดใช้ OPEX ขั้นเดียว');
@@ -225,6 +225,26 @@ select pg_temp.as_user(5);
 select pg_temp.ok(pg_temp.try_save('budget', 'cz2', 0, pg_temp.bud('CAPEX', 'active', 5)) like '%สร้างงบด้วยสถานะ%', 'เปิดกฎกลับ (on): บังคับอีกครั้ง');
 
 reset role;
+
+-- ================================================================ บัญชีล้วน: แก้งบได้เฉพาะ GL Code (ข้อมูลอื่นของงบแก้ไม่ได้)
+reset role;
+set role authenticated;
+select pg_temp.as_user(2);
+select pg_temp.ok(pg_temp.try_save('budget', 'gl1', 0, pg_temp.bud('CBS', 'pending_open', 5, '{"setup":true}')) = 'OK', 'ผู้คุมงบลงงบ OPEX ให้ทดสอบบัญชี');
+select pg_temp.as_user(5);
+select pg_temp.ok(pg_temp.try_save('budget', 'gl1', 1, pg_temp.bud('CBS', 'active', 5, '{"setup":true,"history":[{"action":"เปิดใช้"}]}')) = 'OK', 'Business เปิดใช้งบ OPEX ทดสอบบัญชี');
+select pg_temp.as_user(10);
+select pg_temp.ok(pg_temp.try_save('budget', 'gln', 0, pg_temp.bud('CBS', 'draft', 10)) like '%บัญชีสร้างงบไม่ได้%', 'บัญชีสร้างงบร่างไม่ได้ (แม้ในนามตัวเอง)');
+select pg_temp.ok(pg_temp.try_save('budget', 'gln', 0, pg_temp.bud('CBS', 'draft', 5)) like '%บัญชีสร้างงบไม่ได้%', 'บัญชีสร้างงบร่างในนาม Business ไม่ได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'gl1', 2, pg_temp.bud('CBS', 'active', 5, '{"setup":true,"name":"ชื่อใหม่","history":[{"action":"เปิดใช้"}]}')) like '%เฉพาะ GL Code%', 'บัญชีแก้ชื่อโครงการของงบที่เปิดใช้แล้วไม่ได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'gl1', 2, pg_temp.bud('CBS', 'active', 5, '{"setup":true,"history":[{"action":"เปิดใช้"}],"items":[{"id":"i1","code":"1","amount":100000,"vat":0,"glCode":"","glName":""},{"id":"i2","code":"1.1","amount":0,"vat":0,"glCode":"","glName":""}]}')) like '%เฉพาะ GL Code%', 'บัญชีเพิ่ม Item ย่อยไม่ได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'gl1', 2, pg_temp.bud('CBS', 'active', 5, '{"setup":true,"history":[{"action":"เปิดใช้"}],"items":[{"id":"i1","code":"1","name":"แก้ชื่อ Item","amount":100000,"vat":0,"glCode":"","glName":""}]}')) like '%เฉพาะ GL Code%', 'บัญชีแก้ชื่อ Item ไม่ได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'gl1', 2, pg_temp.bud('CBS', 'active', 5, '{"setup":true,"history":[],"items":[{"id":"i1","code":"1","amount":100000,"vat":0,"glCode":"510101","glName":"x"}]}')) like '%เฉพาะ GL Code%', 'บัญชีลบประวัติของงบไม่ได้ (ต่อท้ายได้อย่างเดียว)');
+select pg_temp.ok(pg_temp.try_save('budget', 'gl1', 2, pg_temp.bud('CBS', 'active', 5, '{"setup":true,"history":[{"action":"เปิดใช้"}],"items":[{"id":"i1","code":"1","amount":100000,"vat":0,"glCode":"510101","glName":"ค่าบริการ"}]}')) = 'OK', 'บัญชีใส่ GL ได้ (ข้อมูลอื่นเหมือนเดิม)');
+select pg_temp.ok(pg_temp.try_save('budget', 'gl1', 3, pg_temp.bud('CBS', 'active', 5, '{"setup":true,"history":[{"action":"เปิดใช้"},{"action":"บัญชีใส่ GL Code"}],"updatedAt":"2026-01-01","items":[{"id":"i1","code":"1","amount":100000,"vat":0,"glCode":"520202","glName":"แก้ GL"}]}')) = 'OK', 'บัญชีแก้ GL พร้อมต่อท้ายประวัติได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'gl1', 4, pg_temp.bud('CBS', 'active', 5), true) like '%บัญชีลบงบไม่ได้%', 'บัญชีลบงบไม่ได้');
+select pg_temp.as_user(2);
+select pg_temp.ok(pg_temp.try_save('budget', 'gl1', 4, pg_temp.bud('CBS', 'active', 5, '{"setup":true,"name":"ผู้คุมงบแก้ชื่อ","history":[{"action":"เปิดใช้"},{"action":"บัญชีใส่ GL Code"}],"updatedAt":"2026-01-01","items":[{"id":"i1","code":"1","amount":100000,"vat":0,"glCode":"520202","glName":"แก้ GL"}]}')) not like '%เฉพาะ GL Code%', 'ผู้คุมงบไม่ติดกฎ "บัญชีล้วน" (แก้ข้อมูลทั่วไปของงบได้ตามสิทธิ์เดิม)');
 
 -- ================================================================ ย้ายใบเบิกเก่า (ก่อนกฎตัดงบใหม่) เข้ากฎใหม่
 reset role;

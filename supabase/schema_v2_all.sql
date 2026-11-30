@@ -618,12 +618,17 @@ declare
   can_gl boolean := 'gl.manage' = any (perms);
   can_cut boolean := 'cut.record' = any (perms);
   can_po boolean := 'po.record' = any (perms);
+  -- บัญชีล้วน: มีสิทธิ์ใส่ GL แต่ไม่มีสิทธิ์เขียนงบด้านอื่นเลย → แก้งบได้เฉพาะ GL Code ของ Item
+  gl_only boolean := 'gl.manage' = any (perms) and not (perms && array['budget.create', 'budget.manage', 'budget.verify', 'budget.adjust', 'request.create', 'business.proxy']);
   typ text; use_type text; rule2 boolean;
   old_cuts jsonb; new_cuts jsonb; c jsonb; kind_c text;
   req_ok boolean;
 begin
   -- ---------------- ลบเอกสาร
   if p_new is null then
+    if p_kind = 'budget' and gl_only then
+      raise exception 'บัญชีลบงบไม่ได้ — ทำได้เฉพาะใส่ / แก้ GL Code ของ Item' using errcode = '42501';
+    end if;
     st_o := coalesce(p_old ->> 'state', p_old ->> 'status', '');
     if p_kind = 'budget' and st_o in ('active', 'review', 'open_review') then
       raise exception 'ลบงบที่เปิดใช้งาน / อยู่ระหว่างตรวจไม่ได้' using errcode = '42501';
@@ -643,6 +648,19 @@ begin
     owner_id := coalesce(p_new ->> 'ownerId', '');
     is_owner := owner_id = me;
     st_n := coalesce(p_new ->> 'state', 'active');
+    -- บัญชีล้วน: สร้างงบไม่ได้ · แก้ได้เฉพาะ GL Code / GL Name ของ Item ที่มีอยู่ (กับต่อท้ายประวัติ) — ข้อมูลอื่นของงบแก้ไม่ได้
+    if gl_only then
+      if is_new then
+        raise exception 'บัญชีสร้างงบไม่ได้ — ทำได้เฉพาะใส่ / แก้ GL Code ของ OPEX ที่ผู้คุมงบยืนยัน Item และเปิดใช้งบแล้ว' using errcode = '42501';
+      end if;
+      if (p_new - 'items' - 'history' - 'updatedAt' - 'updatedBy') is distinct from (p_old - 'items' - 'history' - 'updatedAt' - 'updatedBy')
+         or public._v2_items_nogl(p_new -> 'items') is distinct from public._v2_items_nogl(p_old -> 'items')
+         or coalesce((select jsonb_agg(e order by o) from jsonb_array_elements(case when jsonb_typeof(p_new -> 'history') = 'array' then p_new -> 'history' else '[]'::jsonb end) with ordinality t(e, o)
+                       where o <= coalesce(jsonb_array_length(case when jsonb_typeof(p_old -> 'history') = 'array' then p_old -> 'history' end), 0)), '[]'::jsonb)
+            is distinct from (case when jsonb_typeof(p_old -> 'history') = 'array' then p_old -> 'history' else '[]'::jsonb end) then
+        raise exception 'บัญชีแก้งบได้เฉพาะ GL Code ของ Item — แก้ชื่อ / วงเงิน / สถานะ / Item หรือข้อมูลอื่นของงบไม่ได้' using errcode = '42501';
+      end if;
+    end if;
     if is_new then
       -- สร้างใหม่ได้เฉพาะ ร่าง / ส่งอนุมัติ (Business) หรือ รอเปิดใช้ที่ผู้คุมงบลงไว้ (setup)
       if not (st_n in ('draft', 'review') or (st_n = 'pending_open' and coalesce(p_new ->> 'setup', '') = 'true' and can_manage)) then
@@ -1116,6 +1134,6 @@ grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(time
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 8 $$;
+language sql immutable set search_path = public as $$ select 9 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;
