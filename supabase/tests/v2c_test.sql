@@ -296,6 +296,37 @@ select pg_temp.ok(pg_temp.bids() = 'vz_active', 'ธุรการเห็น�
 select pg_temp.as_user(6);
 select pg_temp.ok(pg_temp.bids() = '', 'Business คนอื่นไม่เห็นงบของ Business 5');
 
+-- ================================================================ ผู้ดูแบบสรุป (จัดซื้อ / บัญชี / Admin): ใบเบิกแบบสรุปตัวเลข · ไม่เห็นคำขอเพิ่มงบ
+reset role;
+create or replace function pg_temp.loaded(p_kind text, p_id text) returns jsonb language sql as $$
+  select x -> 'data' from jsonb_array_elements(public.v2_load() -> 'docs') x where x ->> 'kind' = p_kind and x ->> 'id' = p_id limit 1
+$$;
+grant execute on function pg_temp.loaded(text, text) to public;
+insert into public.v2_docs (kind, id, company, owner_id, requester_id, budget_id, department, data, version, deleted) values
+  ('budget', 'sv_b', 'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CAPEX', 'active', 5), 1, false),
+  ('request', 'sv_r1', 'PBI', '00000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000005', 'sv_b', 'ฝ่ายวิศวกรรม',
+     pg_temp.req('sv_b', 5, 'direct', 'pending', '{"purpose":"ลับ","payee":"ผู้รับเงิน","cuts":[]}'), 1, false),
+  ('request', 'sv_r2', 'PBI', '00000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000005', 'sv_b', 'ฝ่ายวิศวกรรม',
+     pg_temp.req('sv_b', 5, 'prpo', 'approved', '{"cutRule":2,"docNo":"CAPEX-SV-2","purpose":"ซื้อของ"}'), 1, false),
+  ('change', 'sv_c1', 'PBI', '00000000-0000-0000-0000-000000000005', '', 'sv_b', 'ฝ่ายวิศวกรรม', '{"budgetId":"sv_b","state":"review","lines":[]}', 1, false);
+set role authenticated;
+select pg_temp.as_user(4);
+select pg_temp.ok(pg_temp.loaded('request', 'sv_r1') ? '_redacted' and not (pg_temp.loaded('request', 'sv_r1') ? 'requesterId') and not (pg_temp.loaded('request', 'sv_r1') ? 'purpose')
+  and (pg_temp.loaded('request', 'sv_r1') -> 'lines' -> 0 ->> 'amount')::numeric = 10000, 'จัดซื้อ: ใบเบิกทั่วไปได้แบบสรุปตัวเลข (ไม่มีผู้ขอ / วัตถุประสงค์ · มียอดตาม Item)');
+select pg_temp.ok(not (pg_temp.loaded('request', 'sv_r2') ? '_redacted') and pg_temp.loaded('request', 'sv_r2') ->> 'purpose' = 'ซื้อของ', 'จัดซื้อ: ใบ PR/PO ที่อนุมัติแล้วเห็นเต็มใบ (งานของตัวเอง)');
+select pg_temp.ok(pg_temp.loaded('change', 'sv_c1') is null, 'จัดซื้อ: ไม่เห็นคำขอเพิ่มงบ');
+select pg_temp.ok(pg_temp.loaded('budget', 'sv_b') is not null, 'จัดซื้อ: เห็นงบ');
+select pg_temp.ok(pg_temp.try_save('request', 'sv_r1', 1, pg_temp.loaded('request', 'sv_r1')) like '%แบบสรุปตัวเลข%', 'บันทึกใบเบิกแบบสรุปกลับไม่ได้');
+select pg_temp.as_user(10);
+select pg_temp.ok(pg_temp.loaded('request', 'sv_r1') ? '_redacted' and pg_temp.loaded('request', 'sv_r2') ? '_redacted', 'บัญชี: ใบเบิกทุกใบเป็นแบบสรุปตัวเลข');
+select pg_temp.ok(pg_temp.loaded('change', 'sv_c1') is null, 'บัญชี: ไม่เห็นคำขอเพิ่มงบ');
+select pg_temp.as_user(1);
+select pg_temp.ok(pg_temp.loaded('request', 'sv_r1') ? '_redacted' and pg_temp.loaded('request', 'sv_r2') ? '_redacted' and pg_temp.loaded('change', 'sv_c1') is null, 'Admin: ใบเบิกแบบสรุปตัวเลข · ไม่เห็นคำขอเพิ่มงบ');
+select pg_temp.as_user(2);
+select pg_temp.ok(not (pg_temp.loaded('request', 'sv_r1') ? '_redacted') and pg_temp.loaded('change', 'sv_c1') is not null, 'ผู้คุมงบ: เห็นใบเบิกเต็มใบและคำขอเพิ่มงบ');
+select pg_temp.as_user(5);
+select pg_temp.ok(pg_temp.loaded('request', 'sv_r1') ->> 'purpose' = 'ลับ' and pg_temp.loaded('change', 'sv_c1') is not null, 'Business เจ้าของ: เห็นใบเบิกของตัวเองเต็มใบ');
+
 -- ================================================================ ย้ายใบเบิกเก่า (ก่อนกฎตัดงบใหม่) เข้ากฎใหม่
 reset role;
 insert into public.v2_docs (kind, id, company, owner_id, requester_id, budget_id, data, version, deleted) values

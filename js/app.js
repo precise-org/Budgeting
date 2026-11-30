@@ -1144,6 +1144,14 @@
   const reqScoped = (r) => !!r && budgetScoped(budgetById(r.budgetId));
   const chgScoped = (c) => !!c && budgetScoped(budgetById(c.budgetId));
   const canViewAll = () => ['budget.view_all', 'budget.manage', 'budget.verify', 'request.decide', 'cut.record', 'po.record', 'gl.manage'].some(can);
+  /**
+   * ผู้ดูแบบสรุป (จัดซื้อ · บัญชี · Admin — ดูทั้งหมดได้แต่ไม่ได้จัดการงบ / ใบเบิก):
+   * เห็นแค่ว่ามีงบอะไร วงเงิน ใช้ไป จองไว้ คงเหลือ (+ Item) ไม่เห็นรายการดำเนินการที่ไม่ใช่งานตัวเอง
+   * (ฐานข้อมูลส่งใบเบิกให้แบบสรุปตัวเลข _redacted — ยกเว้นจัดซื้อเห็นใบ PR/PO ที่อนุมัติแล้วเต็มใบ)
+   */
+  const summaryViewer = () => canViewAll() && !['budget.manage', 'budget.verify', 'budget.adjust', 'request.decide', 'cut.record'].some(can);
+  /** ใบเบิกทั้งหมดที่ใช้คำนวณยอดใช้ไป / จองไว้ (รวมใบแบบสรุปตัวเลขที่ไม่แสดงในรายการ) */
+  const usageReqs = () => (db.reqUsage && db.reqUsage.length ? db.requests.concat(db.reqUsage) : db.requests);
   /** ธุรการ (business.proxy): ทำเอกสารแทน Business ได้ในบริษัทที่มีสิทธิ์ — เปิดใช้งบครั้งแรกทำไม่ได้ (ดู canOpenBudget) */
   const isProxy = () => can('business.proxy');
   /** ทำงานในนามเจ้าของงบ: เจ้าของงบเอง หรือธุรการในขอบเขตบริษัท */
@@ -1272,7 +1280,7 @@
   function usageCalc(b, ids, approved) {
     let used = 0;
     let reserved = 0;
-    db.requests.forEach((r) => {
+    usageReqs().forEach((r) => {
       if (r.budgetId !== b.id || !['memo', 'pending', 'approved', 'closed'].includes(r.status)) return;
       const amt = linesAmount(r, ids);
       if (!amt) return;
@@ -1491,7 +1499,7 @@
     else if (can('request.create') || can('budget.create')) links.push(['budgets', '#/my-budgets', 'งบประมาณ', ['#/my-budgets', '#/budget/', '#/request/new', '#/change/', '#/adjust']]);
     const tabs = taskTabs(u);
     if (tabs.length) links.push(['tasks', '#/tasks', 'งานทั้งหมด' + count(tabs.reduce((n, t) => n + (t.act ? t.n : 0), 0)), ['#/tasks', '#/approvals', '#/po', '#/cuts', '#/accounting', '#/payments']]);
-    if (canViewAll() || can('request.create')) links.push(['requests', '#/requests', 'รายการเบิกใช้งบ', ['#/requests', '#/request/', '#/doc/']]);
+    if ((canViewAll() && (!summaryViewer() || can('po.record'))) || can('request.create')) links.push(['requests', '#/requests', 'รายการเบิกใช้งบ', ['#/requests', '#/request/', '#/doc/']]);
     if (isWorker(u)) links.push(['history', '#/history', 'ประวัติการทำรายการ', ['#/history']]);
     if (can('gl.manage')) links.push(['gl', '#/gl', 'จัดการ GL', ['#/gl']]);
     if (can('data.export')) links.push(['export', '#/export', 'ส่งออกข้อมูล (Excel)', ['#/export']]);
@@ -2213,6 +2221,8 @@
     const own = b.ownerId === u.id;
     const acts = actsFor(b); // เจ้าของงบ หรือธุรการในบริษัทที่มีสิทธิ์ (เปิดใช้งบครั้งแรกใช้ own / canOpenBudget เท่านั้น)
     const editable = acts && (state === 'draft' || state === 'returned');
+    // ผู้ดูแบบสรุป (จัดซื้อ / บัญชี / Admin ที่ไม่ใช่เจ้าของงบ): เห็นข้อมูลงบ + Item + ยอด — ไม่เห็นหลักฐานอนุมัติ / Memo / ใบเบิก / คำขอเพิ่มงบ / ประวัติ
+    const brief = summaryViewer() && !own && !acts;
     const us = usage(b);
     const reqs = db.requests.filter((r) => r.budgetId === b.id);
     const chgs = (db.changes || []).filter((c) => c.budgetId === b.id);
@@ -2233,8 +2243,8 @@
     if (state !== 'cancelled' && ((acts && can('budget.create') && !proxyOnly()) || (!can('budget.create') && can('budget.manage')))) actions.push('<a class="btn" href="#/budget/new?copy=' + b.id + '">คัดลอกเป็นงบใหม่</a>');
     const setupEdit = b.setup && waitingOpen(b) && can('budget.manage');
     if (setupEdit) actions.push('<a class="btn" href="#/budget/' + b.id + '/edit">แก้ไขงบ</a>');
-    if (openFlow(b) && groupLead(b).openMemo && b.type === 'CAPEX' && (own || canViewAll() || actsFor(b))) actions.push('<a class="btn" href="#/budget/' + b.id + '/memo' + (canEditOpenMemo(groupLead(b)) ? '' : '?view=1') + '">Memo ขอดำเนินการใช้งบ</a>');
-    if (!b.setup && (own || canViewAll() || actsFor(b))) actions.push('<a class="btn" href="#/budget/' + b.id + '/form">พิมพ์แบบฟอร์มขออนุมัติ</a>');
+    if (!brief && openFlow(b) && groupLead(b).openMemo && b.type === 'CAPEX' && (own || canViewAll() || actsFor(b))) actions.push('<a class="btn" href="#/budget/' + b.id + '/memo' + (canEditOpenMemo(groupLead(b)) ? '' : '?view=1') + '">Memo ขอดำเนินการใช้งบ</a>');
+    if (!brief && !b.setup && (own || canViewAll() || actsFor(b))) actions.push('<a class="btn" href="#/budget/' + b.id + '/form">พิมพ์แบบฟอร์มขออนุมัติ</a>');
     if (manageSub) actions.push('<a class="btn" href="#/budget/' + b.id + '/items">จัดการ Item ย่อย</a>');
     if (canEditGl(b)) actions.push('<a class="btn" href="#/budget/' + b.id + '/gl">ใส่ GL Code</a>');
     if (canPlanCashflow(b)) actions.push('<a class="btn" href="#/budget/' + b.id + '/cashflow">' + (hasCashflow(b) ? 'แก้ไข Plan Cashflow' : 'วาง Plan Cashflow') + '</a>');
@@ -2349,7 +2359,7 @@
     }
 
     // ---- Plan Cashflow (CAPEX ที่เปิดใช้แล้ว)
-    if (isCapex && active) {
+    if (isCapex && active && !brief) {
       items += '<h2>Plan Cashflow (ประมาณการใช้เงินรายเดือน)</h2>' + (hasCashflow(b)
         ? (cashflowDue(b) && canPlanCashflow(b) ? '<div class="alert warn">เดือน ' + esc(monthLabel(curYm())) + ' ยังไม่มีแผน Cashflow — <a href="#/budget/' + b.id + '/cashflow">วางแผน</a> หรือกด "เดือนนี้ไม่มีแผน" ที่งานทั้งหมด</div>' : '') +
           '<section class="card">' + cashflowSummary(b) + '</section>'
@@ -2386,7 +2396,7 @@
         chgs.map((c) => '<tr><td class="nowrap"><a href="#/change/' + c.id + '">' + esc(c.no) + '</a><div class="muted">' + fmtDay(c.createdAt) + '</div></td><td>' + esc(c.reason) + '</td>' +
           '<td class="num">' + money(changeTotal(c)) + '</td><td>' + badge(CHANGE_STATE_BADGE[c.state], CHANGE_STATE[c.state]) + '</td></tr>').join('') + '</tbody></table></div>'
       : '';
-    const main = (active ? '' : evidence) + facts + items + (active ? evidence : '') + chgList +
+    const main = brief ? facts + items : (active ? '' : evidence) + facts + items + (active ? evidence : '') + chgList +
       (active ? '<h2>ประวัติการเบิกใช้งบ <span class="muted count-note">(' + reqs.length + ')</span></h2>' + requestTable(reqs, false) : '');
 
     // ---- คอลัมน์ขวา
@@ -2398,6 +2408,8 @@
         '<dl class="kv compact"><dt>งบที่ได้รับอนุมัติ</dt><dd>' + money(us.approved) + '</dd>' +
         '<dt>ตัดงบแล้ว</dt><dd>' + money(us.used) + '</dd>' +
         '<dt>จองไว้ (ยังไม่ตัดงบ)</dt><dd>' + money(us.reserved) + '</dd></dl></div>';
+    }
+    if (active && !brief) {
       const count = (st) => reqs.filter((r) => r.status === st).length;
       const stat = (label, n, cls) => '<div class="stat' + (cls ? ' ' + cls : '') + '"><strong>' + n + '</strong><span>' + label + '</span></div>';
       side += '<div class="card"><h3 class="side-title">ภาพรวมการเบิกใช้งบ</h3><div class="stats">' +
@@ -2405,7 +2417,8 @@
         stat('ออกเอกสารแล้ว (ยังไม่ปิดยอด)', count('approved')) +
         stat('ปิดยอดแล้ว', count('closed')) +
         stat('ส่งกลับ / ยกเลิก', count('rejected') + count('cancelled')) + '</div></div>';
-    } else {
+    }
+    if (!active) {
       side += '<div class="card total-card"><span class="muted">' + (b.setup ? 'วงเงินงบ' : 'วงเงินที่ขออนุมัติ') + '</span>' +
         '<div class="total-amount">' + money(budgetTotal(b)) + ' <small>บาท</small></div>' +
         '<p class="muted small-note" style="margin:var(--s-2) 0 0">สถานะ: ' + esc(BUDGET_STATE[state]) + '</p></div>';
@@ -2430,7 +2443,7 @@
         '<div class="actions"><button class="btn primary" type="submit" data-verify="active">ยืนยัน Memo และเปิดใช้งบ</button>' +
         '<button class="btn bad" type="submit" data-verify="returned">ส่งกลับให้แก้ไข</button></div></form></div>';
     }
-    if (active && b.revisions.length) {
+    if (active && b.revisions.length && !brief) {
       side += '<div class="card"><h3 class="side-title">ประวัติการปรับงบ' + (isCapex ? '' : ' (Revise OPEX)') + '</h3><ol class="timeline">' +
         b.revisions.slice().reverse().map((rv, idx, arr) => {
           const prevRv = arr[idx + 1];
@@ -2441,7 +2454,7 @@
             esc(userName(rv.by)) + ' · ' + fmtDate(rv.at), rv.note);
         }).join('') + '</ol></div>';
     }
-    side += historyCard(b.history, null, { kind: 'budget', id: b.id });
+    if (!brief) side += historyCard(b.history, null, { kind: 'budget', id: b.id });
 
     return html + '<div class="detail-layout"><div class="detail-main">' + main + '</div><aside class="detail-side">' + side + '</aside></div>';
   }
@@ -3531,7 +3544,7 @@
   /** ยอดตัดงบจริงรายเดือนของงบ (แยก Item ได้): ใบที่มีหลาย Item แบ่งตามสัดส่วนยอดของบรรทัด */
   function actualByMonth(b, itemId) {
     const out = {};
-    db.requests.forEach((r) => {
+    usageReqs().forEach((r) => {
       if (r.budgetId !== b.id || !['approved', 'closed'].includes(r.status) || !(r.amount > 0)) return;
       const share = itemId ? linesAmount(r, leafIdsUnder(b, itemById(b, itemId) || { code: '' })) / r.amount : 1;
       if (!share) return;
@@ -4023,8 +4036,11 @@
     ['cashflow', 'Plan Cashflow', 'แผนการใช้เงินรายเดือนของ CAPEX เทียบยอดตัดงบจริง']
   ];
   const canExport = () => can('data.export');
+  /** ชีตที่ส่งออกได้: ผู้ดูแบบสรุป (บัญชี / Admin) เฉพาะชีตงบ / Item — ไม่มีชีตใบเบิก / ตัดงบ / ปรับงบ / Plan Cashflow */
+  const exportSheets = () => (summaryViewer() ? EXPORT_SHEETS.filter(([k]) => ['gov', 'budgets', 'items'].includes(k)) : EXPORT_SHEETS);
 
   function exportData(f) {
+    f = Object.assign({}, f, { sheets: (f.sheets || []).filter((k) => exportSheets().some((x) => x[0] === k)) });
     const inB = (b) => b && (!f.year || String(b.fiscalYear) === f.year) && (!f.company || b.company === f.company) && (!f.type || b.type === f.type);
     const budgets = db.budgets.filter((b) => inB(b) && budgetScoped(b));
     const bIds = new Set(budgets.map((b) => b.id));
@@ -4106,7 +4122,7 @@
       sel('company', 'บริษัท', '<option value="">ทุกบริษัท</option>' + optList(db.master.companies, 'code', (c) => c.code + (c.name ? ' — ' + c.name : ''), '')) +
       sel('type', 'ประเภทงบ', '<option value="">ทั้ง CAPEX และ OPEX</option>' + opt('CAPEX', TYPE_LABEL.CAPEX, '') + opt('CBS', TYPE_LABEL.CBS, '')) +
       '</div></section><section class="card form-section"><h2 class="section-title">ข้อมูลที่ต้องการ</h2><div class="export-list">' +
-      EXPORT_SHEETS.map(([k, t, hint]) => '<label class="export-opt"><input type="checkbox" name="sheet" value="' + k + '" checked><span><strong>' + t + '</strong><small>' + hint + '</small></span><em data-count="' + k + '"></em></label>').join('') +
+      exportSheets().map(([k, t, hint]) => '<label class="export-opt"><input type="checkbox" name="sheet" value="' + k + '" checked><span><strong>' + t + '</strong><small>' + hint + '</small></span><em data-count="' + k + '"></em></label>').join('') +
       '</div></section><div class="actions"><button class="btn primary" type="submit">ดาวน์โหลดไฟล์ Excel</button></div></form>';
   }
 
@@ -4116,8 +4132,8 @@
     const filters = () => ({ year: form.elements.year.value, company: form.elements.company.value, type: form.elements.type.value,
       sheets: Array.from(form.querySelectorAll('[name="sheet"]:checked')).map((x) => x.value) });
     const counts = () => {
-      const all = exportData(Object.assign(filters(), { sheets: EXPORT_SHEETS.map((x) => x[0]) }));
-      EXPORT_SHEETS.forEach(([k, t]) => {
+      const all = exportData(Object.assign(filters(), { sheets: exportSheets().map((x) => x[0]) }));
+      exportSheets().forEach(([k, t]) => {
         const n = k === 'gov' ? all.filter((x) => x.gov && x.kind !== 'summary').reduce((c, x) => c + x.count, 0) : ((all.find((x) => x.name === t) || {}).rows || []).length;
         form.querySelector('[data-count="' + k + '"]').textContent = n.toLocaleString('th-TH') + (k === 'gov' ? ' งบ' : ' แถว');
       });
@@ -5715,7 +5731,7 @@
           x.ids.add(b.id);
         });
       }
-      db.requests.forEach((r) => {
+      usageReqs().forEach((r) => {
         if (r.budgetId !== b.id || !['memo', 'pending', 'approved', 'closed'].includes(r.status) || !(r.amount > 0)) return;
         const cut = cutTotal(r);
         r.lines.forEach((l) => {
@@ -5799,7 +5815,7 @@
     // ---- กราฟตัดงบรายเดือน (เฉพาะที่ฝ่ายบัญชีบันทึกจ่ายแล้ว)
     const listIds = new Set(list.map((b) => b.id));
     const months = {};
-    db.requests.filter((r) => listIds.has(r.budgetId)).forEach((r) => paidEntries(r).forEach((e) => {
+    usageReqs().filter((r) => listIds.has(r.budgetId)).forEach((r) => paidEntries(r).forEach((e) => {
       if (!e.date) return;
       const k = e.date.slice(0, 7);
       months[k] = round2((months[k] || 0) + e.amount);
@@ -7954,7 +7970,7 @@
   // ข้อมูลหลัก (db.master) ไม่อยู่ในชั้นนี้ — เก็บแยกที่ v2_master (loadRemoteMaster / bindMaster)
   // แอปแก้ข้อมูลใน db แล้วเรียก save() ตามเดิม → save() ตั้งเวลาให้ syncPush() ส่งเฉพาะเอกสารที่เปลี่ยน (เทียบกับ snapshot ล่าสุดที่ตรงกับเซิร์ฟเวอร์)
   // เลขเวอร์ชันสคีมาที่เว็บนี้ต้องการ — ต้องเท่ากับ v2_schema_version() ใน supabase/schema_v2b.sql (ตรวจด้วย supabase/tests/check_schema.js)
-  const SCHEMA_VERSION = 10;
+  const SCHEMA_VERSION = 11;
   let schemaStale = false; // ฐานข้อมูลยังไม่ได้รันสคีมาล่าสุด → แสดงแถบเตือน
   async function checkSchemaVersion() {
     try {
@@ -7972,7 +7988,8 @@
   /** เอกสารทั้งหมดในหน่วยความจำ → [{kind,id,obj}] */
   function syncCollect() {
     const out = [];
-    SYNC_KINDS.forEach(([kind, col]) => (db[col] || []).forEach((o) => { if (o && o.id) out.push({ kind, id: o.id, obj: o }); }));
+    // ใบเบิกแบบสรุปตัวเลข (_redacted) อ่านอย่างเดียว — ไม่เคยส่งกลับไปบันทึก
+    SYNC_KINDS.forEach(([kind, col]) => (db[col] || []).forEach((o) => { if (o && o.id && !o._redacted) out.push({ kind, id: o.id, obj: o }); }));
     return out;
   }
   const logMeta = (e) => {
@@ -8087,15 +8104,33 @@
       const shell = emptyDb();
       shell.budgets = []; shell.requests = []; shell.changes = []; shell.log = [];
       shell.master = db.master; // ข้อมูลหลักโหลดแยก (loadRemoteMaster) — ไม่แตะ
-      SYNC_KINDS.forEach(([kind, col]) => { shell[col] = res.docs.filter((d) => d.kind === kind).map((d) => d.data); });
+      // ใบเบิกแบบสรุปตัวเลข (ผู้ดูแบบสรุป) แยกไว้ที่ db.reqUsage — ใช้คำนวณยอดใช้ไป / จองไว้ ไม่แสดงในรายการ และไม่บันทึกกลับ
+      const isBrief = (d) => d.kind === 'request' && d.data && d.data._redacted;
+      SYNC_KINDS.forEach(([kind, col]) => { shell[col] = res.docs.filter((d) => d.kind === kind && !isBrief(d)).map((d) => d.data); });
       shell.log = res.log.slice();
       db = migrate(shell);
+      db.reqUsage = res.docs.filter(isBrief).map((d) => d.data);
       sync.docs = new Map();
-      res.docs.forEach((d) => sync.docs.set(syncKey(d.kind, d.id), { version: d.version, json: '' }));
+      res.docs.forEach((d) => { if (!isBrief(d)) sync.docs.set(syncKey(d.kind, d.id), { version: d.version, json: '' }); });
       changed = true;
     } else {
       res.docs.forEach((d) => {
         const key = syncKey(d.kind, d.id);
+        if (d.kind === 'request' && d.data && d.data._redacted) {
+          // ใบเบิกแบบสรุปตัวเลข: เก็บแยกที่ db.reqUsage · ถ้าเคยได้เป็นใบเต็ม (เช่นใบ PR/PO ที่ถูกยกเลิก) เอาออกจากรายการและเลิกติดตามการบันทึก
+          db.reqUsage = db.reqUsage || [];
+          const full = db.requests.find((o) => o.id === d.id);
+          if (full) db.requests.splice(db.requests.indexOf(full), 1);
+          sync.docs.delete(key);
+          const i = db.reqUsage.findIndex((o) => o.id === d.id);
+          if (d.deleted) { if (i >= 0) db.reqUsage.splice(i, 1); } else if (i >= 0) db.reqUsage[i] = d.data; else db.reqUsage.push(d.data);
+          changed = true;
+          return;
+        }
+        if (d.kind === 'request' && db.reqUsage) {
+          const i = db.reqUsage.findIndex((o) => o.id === d.id);
+          if (i >= 0) { db.reqUsage.splice(i, 1); changed = true; } // ใบที่เคยเป็นแบบสรุป ได้เป็นใบเต็มแล้ว (เช่น PR/PO ที่อนุมัติแล้วสำหรับจัดซื้อ)
+        }
         const snap = sync.docs.get(key);
         if (snap && snap.version === d.version) return; // ของเราเอง / ไม่เปลี่ยน
         const col = (SYNC_KINDS.find(([k]) => k === d.kind) || [])[1];
