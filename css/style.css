@@ -1228,3 +1228,6 @@ button.link { color: var(--brand); }
 
 /* ช่องค้นหาในตาราง (enhanceSearchableTables): ใช้ .admin-filters / .input-wrap.search เดิม เพิ่มเฉพาะการจัดวางตัวนับ */
 .table-search .search-count { align-self: center; font-size: var(--fs-sm); }
+
+/* ประวัติการดำเนินการ: ลิงก์ "ดูประวัติทั้งหมด" ใต้รายการล่าสุด 3 อัน */
+.history-more { margin: var(--s-3) 0 0; font-size: var(--fs-sm); }

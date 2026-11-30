@@ -2163,12 +2163,38 @@
   const budgetStateBadge = (b) => badge(BUDGET_STATE_BADGE[b.state || 'active'], BUDGET_STATE[b.state || 'active']);
   const tlItem = (cls, title, sub, note) => '<li class="' + cls + '"><span class="tl-dot"></span><div><strong>' + title + '</strong>' +
     (sub ? '<div class="muted">' + sub + '</div>' : '') + (note ? '<div class="tl-note">' + esc(note) + '</div>' : '') + '</div></li>';
-  /** ประวัติการดำเนินการ (ใหม่สุดอยู่บน) */
-  function historyCard(list, title) {
+  /**
+   * ประวัติการดำเนินการ (ใหม่สุดอยู่บน) — การ์ดด้านข้างแสดงล่าสุด HISTORY_LATEST รายการ
+   * ที่เหลือเป็นลิงก์ข้อความ "ดูประวัติทั้งหมด" ไปหน้า #/timeline/:kind/:id (มีปุ่มย้อนกลับมาหน้าเดิม)
+   * ref = { kind: 'budget' | 'request' | 'change', id } · ไม่ส่ง ref = แสดงทั้งหมดในการ์ด (หน้าประวัติเต็มใช้แบบนี้)
+   */
+  const HISTORY_LATEST = 3;
+  const historyItems = (items) => '<ol class="timeline">' + items.map((h) => tlItem('done', esc(h.action), esc(userName(h.by)) + ' · ' + fmtDate(h.at), h.note)).join('') + '</ol>';
+  function historyCard(list, title, ref) {
     const items = (list || []).slice().reverse();
+    const shown = ref ? items.slice(0, HISTORY_LATEST) : items;
     return '<div class="card"><h3 class="side-title">' + (title || 'ประวัติการดำเนินการ') + '</h3>' +
-      (items.length ? '<ol class="timeline">' + items.map((h) => tlItem('done', esc(h.action), esc(userName(h.by)) + ' · ' + fmtDate(h.at), h.note)).join('') + '</ol>'
-        : '<p class="muted">ยังไม่มีประวัติ</p>') + '</div>';
+      (items.length ? historyItems(shown) : '<p class="muted">ยังไม่มีประวัติ</p>') +
+      (ref && items.length > HISTORY_LATEST ? '<p class="history-more"><a href="#/timeline/' + ref.kind + '/' + esc(ref.id) + '">ดูประวัติทั้งหมด (' + items.length + ' รายการ)</a></p>' : '') + '</div>';
+  }
+  /** หน้าประวัติเต็ม (#/timeline/:kind/:id) */
+  function viewTimeline(kind, id) {
+    let list, title, head, sub;
+    if (kind === 'budget') {
+      const b = budgetById(id);
+      if (!b) return notFound();
+      list = b.history; title = 'ประวัติการดำเนินการ'; head = 'งบ ' + b.code; sub = b.name;
+    } else if (kind === 'request') {
+      const r = requestById(id);
+      if (!r || !budgetById(r.budgetId)) return notFound();
+      list = r.events; title = 'บันทึกการดำเนินการ'; head = 'ใบเบิกใช้งบ ' + (r.docNo || r.no); sub = (budgetById(r.budgetId) || {}).name || '';
+    } else if (kind === 'change') {
+      const c = changeById(id);
+      if (!c) return notFound();
+      list = c.history; title = 'ประวัติการดำเนินการ'; head = 'คำขอเพิ่มงบ ' + c.no; sub = '';
+    } else return notFound();
+    return '<div class="page-head"><div><h1>' + title + ' · ' + esc(head) + '</h1>' + (sub ? '<div class="page-sub">' + esc(sub) + '</div>' : '') + '</div></div>' +
+      '<div class="detail-layout"><div class="detail-main">' + historyCard(list, title) + '</div></div>';
   }
   /** แถบขั้นตอนของวงจรงบ (ชุดเดียวกับหน้าสร้างงบ) */
   const stepperHtml = (labels, idx) => '<ol class="stepper stepper-' + labels.length + '">' + labels.map((label, i) =>
@@ -2415,7 +2441,7 @@
             esc(userName(rv.by)) + ' · ' + fmtDate(rv.at), rv.note);
         }).join('') + '</ol></div>';
     }
-    side += historyCard(b.history);
+    side += historyCard(b.history, null, { kind: 'budget', id: b.id });
 
     return html + '<div class="detail-layout"><div class="detail-main">' + main + '</div><aside class="detail-side">' + side + '</aside></div>';
   }
@@ -5132,7 +5158,7 @@
         '<button class="btn bad" type="submit" data-decision="rejected">ส่งกลับให้แก้ไข</button></div></form>';
     }
     side += '</div>';
-    if (isCapex) side += historyCard(r.events, 'บันทึกการดำเนินการ');
+    if (isCapex) side += historyCard(r.events, 'บันทึกการดำเนินการ', { kind: 'request', id: r.id });
 
     let main = facts + '<h2>' + (isCapex ? 'รายการที่ขอใช้' : 'รายการที่ขอเบิก') + '</h2>' + linesTable(b, r, r.type === 'CBS');
     if (r.status === 'memo') {
@@ -6460,7 +6486,7 @@
         '<label class="field"><span>หมายเหตุ (จำเป็นเมื่อส่งกลับ)</span><textarea name="comment" rows="3"></textarea></label>' +
         '<div class="actions"><button class="btn primary" type="submit" data-verify="approved">ยืนยันเพิ่มงบ</button><button class="btn bad" type="submit" data-verify="returned">ส่งกลับ</button></div></form></div>';
     }
-    side += historyCard(c.history);
+    side += historyCard(c.history, null, { kind: 'change', id: c.id });
     return html + '<div class="detail-layout"><div class="detail-main">' + main + '</div><aside class="detail-side">' + side + '</aside></div>';
   }
 
@@ -7639,6 +7665,7 @@
     if (parts[0] === 'change' && parts[1] === 'new') return '#/budget/' + parts[2];
     if (parts[0] === 'change' && parts[2] === 'edit') return '#/change/' + parts[1];
     if (parts[0] === 'change') { const c = changeById(parts[1]); return c ? '#/budget/' + c.budgetId : budgetList; }
+    if (parts[0] === 'timeline') return '#/' + parts[1] + '/' + parts[2]; // ปุ่มย้อนกลับ → หน้ารายละเอียดเดิม (ถ้ามีหน้าก่อนหน้า ใช้หน้านั้น)
     return null;
   }
 
@@ -7668,6 +7695,11 @@
       if (parts[0] === 'budget' && parts[1] && !['new', 'import'].includes(parts[1])) b = budgetById(parts[1]);
       else if ((parts[0] === 'request' || parts[0] === 'doc') && parts[1] && parts[1] !== 'new') { const r = requestById(parts[1]); b = r && budgetById(r.budgetId); }
       else if (parts[0] === 'change' && parts[1] && parts[1] !== 'new') { const c = changeById(parts[1]); b = c && budgetById(c.budgetId); }
+      else if (parts[0] === 'timeline' && parts[2]) {
+        if (parts[1] === 'budget') b = budgetById(parts[2]);
+        else if (parts[1] === 'request') { const r = requestById(parts[2]); b = r && budgetById(r.budgetId); }
+        else if (parts[1] === 'change') { const c = changeById(parts[2]); b = c && budgetById(c.budgetId); }
+      }
       return b && !scopeOk(b.company) ? b.company : null;
     };
     const outCo = guardCo();
@@ -7696,6 +7728,7 @@
     else if (parts[0] === 'change' && parts[1] === 'new') html = viewChangeForm(parts[2], null);
     else if (parts[0] === 'change' && parts[2] === 'edit') html = viewChangeForm(null, parts[1]);
     else if (parts[0] === 'change') html = viewChangeDetail(parts[1]);
+    else if (parts[0] === 'timeline') html = viewTimeline(parts[1], parts[2]);
     else if (parts[0] === 'adjust') html = viewAdjust(params);
     else if (parts[0] === 'tasks') html = viewTasks(params);
     else if (OLD_TASK_ROUTES[parts[0]]) html = viewTasks(params, parts[0]);
