@@ -44,18 +44,18 @@ const ROLES = [
     sees: ['OPX-ACTIVE', 'CPX-ACTIVE'] },
   { key: 'ผู้คุมงบ', email: 'ctrl@example.com',
     nav: ['งบประมาณ', 'งานทั้งหมด', 'รายการเบิกใช้งบ', 'ประวัติการทำรายการ', 'ส่งออกข้อมูล (Excel)', 'รายงาน'],
-    can: only('create', 'import', 'adjust', 'subitems', 'verify', 'decision', 'export'),
+    can: only('create', 'import', 'adjust', 'subitems', 'verify', 'decision', 'export'), sheets: 8, reqs: ['rq1', 'rq2', 'rq3'],
     sees: ['OPX-ACTIVE', 'OPX-REVIEW', 'OPX-DRAFT', 'CPX-ACTIVE', 'CPX-WAIT'] },
   { key: 'จัดซื้อ', email: 'pur@example.com',
     nav: ['งบประมาณ', 'งานทั้งหมด', 'รายการเบิกใช้งบ', 'ประวัติการทำรายการ', 'รายงาน'],
-    can: only('po'),
+    can: only('po'), brief: true, reqs: ['rq2'],
     sees: ['OPX-ACTIVE', 'OPX-REVIEW', 'CPX-ACTIVE', 'CPX-WAIT'] },
   { key: 'บัญชี', email: 'acc@example.com',
-    nav: ['งบประมาณ', 'งานทั้งหมด', 'รายการเบิกใช้งบ', 'ประวัติการทำรายการ', 'จัดการ GL', 'ส่งออกข้อมูล (Excel)', 'รายงาน'],
+    nav: ['งบประมาณ', 'งานทั้งหมด', 'ประวัติการทำรายการ', 'จัดการ GL', 'ส่งออกข้อมูล (Excel)', 'รายงาน'], brief: true, sheets: 3,
     can: only('gl', 'export'),
     sees: ['OPX-ACTIVE', 'OPX-REVIEW', 'CPX-ACTIVE', 'CPX-WAIT'] },
   { key: 'Admin', email: 'admin@example.com',
-    nav: ['งบประมาณ', 'รายการเบิกใช้งบ', 'ส่งออกข้อมูล (Excel)', 'รายงาน', 'ผู้ใช้', 'บทบาทและสิทธิ์', 'ข้อมูลหลัก', 'Log การทำงาน'],
+    nav: ['งบประมาณ', 'ส่งออกข้อมูล (Excel)', 'รายงาน', 'ผู้ใช้', 'บทบาทและสิทธิ์', 'ข้อมูลหลัก', 'Log การทำงาน'], brief: true, sheets: 3,
     can: only('admin', 'master', 'export'),
     sees: ['OPX-ACTIVE', 'OPX-REVIEW', 'CPX-ACTIVE', 'CPX-WAIT'] }
 ];
@@ -127,6 +127,28 @@ const ALL_CODES = ['OPX-ACTIVE', 'OPX-REVIEW', 'OPX-DRAFT', 'CPX-ACTIVE', 'CPX-W
       const can = !!(await p.$(sel));
       const expect = role.can.includes(code);
       ok(can === expect, role.key + ': ' + name + ' (' + hash + ') ควร' + (expect ? 'ทำได้' : 'ทำไม่ได้') + ' แต่' + (can ? 'ทำได้' : 'ทำไม่ได้'));
+    }
+    // หน้างบ: ทุกบทบาทเห็นยอดจองไว้ถูกต้อง (ผู้ดูแบบสรุปคำนวณจากใบเบิกแบบสรุปตัวเลขที่ฐานข้อมูลส่งมา)
+    if (role.sees.includes('CPX-ACTIVE')) {
+      await go('#/budget/ca');
+      const total = (await p.textContent('.total-card').catch(() => '')).replace(/\s+/g, ' ');
+      ok(/15,000\.00/.test(total) && /งบคงเหลือ ?85,000\.00/.test(total), role.key + ': หน้างบ CPX-ACTIVE ยอดจองไว้ 15,000 คงเหลือ 85,000 — ได้ "' + total.slice(0, 160) + '"');
+      const app = await p.textContent('#app');
+      const hidden = !/ประวัติการดำเนินการ/.test(app) && !/ประวัติการเบิกใช้งบ/.test(app) && !/ภาพรวมการเบิกใช้งบ/.test(app) && !/หลักฐานการอนุมัติ/.test(app);
+      ok(role.brief ? hidden : !hidden, role.key + ': หน้างบ ' + (role.brief ? 'ไม่แสดง' : 'แสดง') + 'ประวัติการดำเนินการ / ใบเบิก / หลักฐานการอนุมัติ');
+    }
+    // รายการเบิกใช้งบที่เห็น (ผู้ดูแบบสรุป: จัดซื้อเห็นเฉพาะ PR/PO ที่อนุมัติแล้ว)
+    if (role.reqs) {
+      await go('#/requests');
+      const t = await p.textContent('#app');
+      const seenReq = ['rq1', 'rq2', 'rq3'].filter((x) => t.includes('REQ-' + x) || t.includes('CAPEX-2026-' + x));
+      ok(JSON.stringify(seenReq) === JSON.stringify(role.reqs), role.key + ': รายการเบิกใช้งบ ควรเห็น [' + role.reqs.join(', ') + '] จริงๆ [' + seenReq.join(', ') + ']');
+    }
+    // ส่งออก Excel: ผู้ดูแบบสรุปเลือกได้เฉพาะชีตงบ / Item
+    if (role.sheets) {
+      await go('#/export');
+      const n = (await p.$$('#app input[name=sheet]')).length;
+      ok(n === role.sheets, role.key + ': ส่งออก Excel มีชีตให้เลือก ' + role.sheets + ' จริงๆ ' + n);
     }
     ok(errs.length === 0, role.key + ': ไม่มี JS error ' + errs.join('|'));
     await ctx.close();

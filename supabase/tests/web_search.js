@@ -18,6 +18,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
     await sql("insert into public.v2_profiles (id,email,name,role,companies,password_set_at) values ($1,$2,$3,$4,'{PBI}',now())", [u.id, email, name, role]); return u.id; };
   await mk('admin1@example.com', 'แอดมิน', 'admin');
   const bizId = await mk('biz@example.com', 'สมชาย', 'business');
+  await mk('ctrl@example.com', 'คุมงบ', 'controller'); // ดูรายการเบิกใช้งบ (Admin เป็นผู้ดูแบบสรุป ไม่เห็นใบเบิก)
 
   // Supplier 40 ชื่อ + บริษัท/หน่วยงานตัวอย่าง
   const sup = Array.from({ length: 40 }, (_, i) => ({ name: (i % 2 ? 'บจก. ผู้ขายคู่ ' : 'ร้าน ผู้ขายคี่ ') + (i + 1) }));
@@ -77,7 +78,11 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   const dp2 = await p.$$eval('.master-form tr.dept-row:not([hidden]) input[data-k=dept]', (e) => e.map((x) => x.value));
   ok(dp2.length === 2, 'company search shows all of its departments: ' + dp2.join(','));
 
-  // ---- ตารางรายการทั่วไป: ≥ 12 แถว = มีช่องค้นหาอัตโนมัติ
+  // ---- ตารางรายการทั่วไป: ≥ 12 แถว = มีช่องค้นหาอัตโนมัติ (ผู้คุมงบเปิดรายการเบิกใช้งบ — Admin ไม่เห็นใบเบิก)
+  await p.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+  await p.goto(PAGE); await p.waitForTimeout(500);
+  await p.fill('[name=email]', 'ctrl@example.com'); await p.fill('[name=password]', 'Passw0rd1');
+  await p.click('#authForm button[type=submit]'); await p.waitForSelector('#userBtn', { state: 'visible' }); await p.waitForTimeout(900);
   await go('#/requests');
   ok(!!(await p.$('.table-search input')), 'requests list (14 rows) gets an automatic search box');
   await p.fill('.table-search input', 'เจ็ด'); await p.waitForTimeout(200);

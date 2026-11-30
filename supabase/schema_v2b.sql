@@ -117,6 +117,28 @@ language sql stable security definer set search_path = public as $$
   from x
 $$;
 
+/**
+ * ผู้ดูแบบสรุป: ดูทั้งหมดได้ (budget.view_all ฯลฯ) แต่ไม่ได้จัดการงบ / ใบเบิก — จัดซื้อ · บัญชี · Admin
+ * เห็นแค่งบ วงเงิน ใช้ไป จองไว้ คงเหลือ ไม่เห็นรายการดำเนินการที่ไม่ใช่งานตัวเอง (ใบเบิกส่งแบบสรุปตัวเลข · ไม่เห็นคำขอเพิ่มงบ)
+ */
+create or replace function public._v2_summary_viewer(u public.v2_profiles) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public._v2_sees_all(u.roles)
+     and not (public._v2_perms(u.roles) && array['budget.manage', 'budget.verify', 'budget.adjust', 'request.decide', 'cut.record'])
+$$;
+
+/** ใบเบิกแบบสรุปตัวเลข — เหลือเฉพาะที่ใช้คำนวณยอดใช้ไป / จองไว้ / ตัดงบรายเดือน (ไม่มีผู้ขอ รายละเอียด Supplier ไฟล์แนบ ประวัติ) */
+create or replace function public._v2_redact_request(p jsonb) returns jsonb
+language sql immutable set search_path = public as $$
+  select jsonb_build_object(
+    '_redacted', true, 'id', p -> 'id', 'budgetId', p -> 'budgetId', 'type', p -> 'type', 'status', p -> 'status',
+    'useType', p -> 'useType', 'cutRule', p -> 'cutRule', 'amount', p -> 'amount', 'createdAt', p -> 'createdAt', 'approvedAt', p -> 'approvedAt',
+    'lines', coalesce((select jsonb_agg(jsonb_build_object('itemId', l -> 'itemId', 'amount', l -> 'amount', 'investor', l -> 'investor', 'category', l -> 'category'))
+                       from jsonb_array_elements(case when jsonb_typeof(p -> 'lines') = 'array' then p -> 'lines' else '[]'::jsonb end) l), '[]'::jsonb),
+    'cuts', coalesce((select jsonb_agg(jsonb_build_object('amount', c -> 'amount', 'date', c -> 'date', 'at', c -> 'at', 'kind', c -> 'kind'))
+                      from jsonb_array_elements(case when jsonb_typeof(p -> 'cuts') = 'array' then p -> 'cuts' else '[]'::jsonb end) c), '[]'::jsonb))
+$$;
+
 create or replace function public._v2_can_write(p_roles text[], p_kind text) returns boolean
 language sql stable security definer set search_path = public as $$
   select case p_kind
@@ -531,6 +553,7 @@ begin
     is_del := coalesce((d ->> 'deleted')::boolean, false);
     expected := coalesce((d ->> 'version')::integer, 0);
     if not is_del and (d -> 'data' is null or jsonb_typeof(d -> 'data') <> 'object') then raise exception 'ไม่มีข้อมูลเอกสาร'; end if;
+    if not is_del and (d -> 'data') ? '_redacted' then raise exception 'เอกสารนี้แสดงแบบสรุปตัวเลข แก้ไข / บันทึกไม่ได้ (%/%)', v_kind, v_id using errcode = '42501'; end if;
     if not is_del and octet_length((d -> 'data')::text) > 8000000 then raise exception 'เอกสารใหญ่เกินไป (เกิน 8 MB) — ลดขนาดไฟล์แนบ'; end if;
 
     select * into ex from public.v2_docs t0 where t0.kind = v_kind and t0.id = v_id for update;
@@ -633,16 +656,22 @@ end $$;
  */
 create or replace function public.v2_load(p_since timestamptz default null) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
-declare u public.v2_profiles; since timestamptz; docs jsonb; lg jsonb;
+declare u public.v2_profiles; since timestamptz; docs jsonb; lg jsonb; lim boolean; can_po boolean;
 begin
   u := public._v2_user();
   if u.id is null then raise exception 'ไม่มีสิทธิ์ใช้งาน (บัญชีถูกปิดหรือไม่พบ)' using errcode = '42501'; end if;
   since := case when p_since is null then null else p_since - interval '2 minutes' end;
-  select coalesce(jsonb_agg(jsonb_build_object('kind', x.kind, 'id', x.id, 'version', x.version, 'deleted', x.deleted, 'data', x.data) order by x.updated_at), '[]'::jsonb)
+  lim := public._v2_summary_viewer(u);
+  can_po := 'po.record' = any (public._v2_perms(u.roles));
+  select coalesce(jsonb_agg(jsonb_build_object('kind', x.kind, 'id', x.id, 'version', x.version, 'deleted', x.deleted,
+           'data', case when lim and x.kind = 'request' and x.requester_id <> u.id::text and x.owner_id <> u.id::text
+                         and not (can_po and coalesce(x.data ->> 'useType', '') = 'prpo' and coalesce(x.data ->> 'status', '') in ('approved', 'closed'))
+                        then public._v2_redact_request(x.data) else x.data end) order by x.updated_at), '[]'::jsonb)
     into docs
     from public.v2_docs x
     where (case when since is null then not x.deleted else x.updated_at >= since end)
-      and public._v2_doc_readable(u, x.kind, x.company, x.owner_id, x.requester_id, x.department, x.data);
+      and public._v2_doc_readable(u, x.kind, x.company, x.owner_id, x.requester_id, x.department, x.data)
+      and not (lim and x.kind = 'change' and x.owner_id <> u.id::text);
   select coalesce(jsonb_agg(jsonb_build_object('id', y.id, 'at', y.at, 'by', y.by_id, 'action', y.action, 'ref', y.ref, 'detail', y.detail) order by y.id), '[]'::jsonb)
     into lg
     from (select * from public.v2_log z
@@ -707,7 +736,7 @@ select public._v2_migrate_cut_rule();
 -- ---------------------------------------------------------------- สิทธิ์เรียกฟังก์ชัน
 
 revoke all on function public._v2_sees_all(text[]), public._v2_company_ok(public.v2_profiles, text),
-  public._v2_doc_visible(public.v2_profiles, text, text, text, text, text), public._v2_doc_readable(public.v2_profiles, text, text, text, text, text, jsonb), public._v2_can_write(text[], text),
+  public._v2_doc_visible(public.v2_profiles, text, text, text, text, text), public._v2_doc_readable(public.v2_profiles, text, text, text, text, text, jsonb), public._v2_summary_viewer(public.v2_profiles), public._v2_redact_request(jsonb), public._v2_can_write(text[], text),
   public._v2_log_visible(public.v2_profiles, uuid, text), public._v2_enforce(), public._v2_num(text), public._v2_ledger_total(jsonb), public._v2_items_nogl(jsonb),
   public._v2_check_doc(public.v2_profiles, text, jsonb, jsonb, jsonb), public._v2_migrate_cut_rule() from public, anon, authenticated;
 revoke all on function public.v2_save_docs(jsonb, jsonb), public.v2_load(timestamptz) from public, anon, authenticated;
@@ -716,6 +745,6 @@ grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(time
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 10 $$;
+language sql immutable set search_path = public as $$ select 11 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;
