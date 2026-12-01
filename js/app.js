@@ -1082,8 +1082,8 @@
     return head + String(n).padStart(4, '0');
   }
   const nextReqNo = () => nextNo(DOC_PREFIX.req);
-  /** Memo มีตัวบอกประเภท: MEMO-C-ปี-ลำดับ (CAPEX) · MEMO-O-ปี-ลำดับ (OPEX) — ตัวนับแยกกัน */
-  const memoPrefix = (type) => DOC_PREFIX.memo + '-' + (type === 'CBS' ? 'O' : 'C');
+  /** Memo มีตัวบอกประเภท: MEMO-CA-ปี-ลำดับ (CAPEX) · MEMO-OP-ปี-ลำดับ (OPEX) — ตัวนับแยกกัน (Memo ที่ออกก่อนหน้าคงเลขเดิม MEMO-C / MEMO-O) */
+  const memoPrefix = (type) => DOC_PREFIX.memo + '-' + (type === 'CBS' ? 'OP' : 'CA');
   const nextMemoNo = (type) => nextNo(memoPrefix(type));
   const nextDocNo = (r, b, at) => nextNo(DOC_PREFIX[r.type] || 'DOC', at);
 
@@ -2245,7 +2245,8 @@
     const setupEdit = b.setup && waitingOpen(b) && can('budget.manage');
     if (setupEdit) actions.push('<a class="btn" href="#/budget/' + b.id + '/edit">แก้ไขงบ</a>');
     if (canEditBudgetInfo(b)) actions.push('<a class="btn" href="#/budget/' + b.id + '/info">แก้ข้อมูล / โอนงบ</a>');
-    if (!brief && openFlow(b) && groupLead(b).openMemo && b.type === 'CAPEX' && (own || canViewAll() || actsFor(b))) actions.push('<a class="btn" href="#/budget/' + b.id + '/memo' + (canEditOpenMemo(groupLead(b)) ? '' : '?view=1') + '">Memo ขอดำเนินการใช้งบ</a>');
+    // งบที่เปิดใช้แล้วไม่ต้องทำ Memo ขอดำเนินการใช้งบอีก (ไม่มีปุ่มที่หัวหน้า — Memo เดิมยังเปิดดูได้ในส่วน "ขอดำเนินการใช้งบครั้งแรก")
+    if (!brief && !active && openFlow(b) && groupLead(b).openMemo && b.type === 'CAPEX' && (own || canViewAll() || actsFor(b))) actions.push('<a class="btn" href="#/budget/' + b.id + '/memo' + (canEditOpenMemo(groupLead(b)) ? '' : '?view=1') + '">Memo ขอดำเนินการใช้งบ</a>');
     if (!brief && !b.setup && (own || canViewAll() || actsFor(b))) actions.push('<a class="btn" href="#/budget/' + b.id + '/form">พิมพ์แบบฟอร์มขออนุมัติ</a>');
     if (manageSub) actions.push('<a class="btn" href="#/budget/' + b.id + '/items">จัดการ Item ย่อย</a>');
     if (canEditGl(b)) actions.push('<a class="btn" href="#/budget/' + b.id + '/gl">ใส่ GL Code</a>');
@@ -7982,7 +7983,8 @@
 
   function renderUserButton() {
     document.getElementById('userName').textContent = me().name;
-    document.getElementById('userPos').textContent = [me().title, deptsOf(me()).join(', ')].filter(Boolean).join(' · ');
+    // แสดงเฉพาะตำแหน่ง — ไม่แสดงหน่วยงานที่ดูแล (บางคนดูแลหลายหน่วยงาน ยาวเกินหัวหน้า)
+    document.getElementById('userPos').textContent = me().title || '';
   }
 
   /** เมนูผู้ใช้มุมขวาบน: บัญชีของฉัน / ออกจากระบบ (โหมดทดลองมีเครื่องมือล้างข้อมูลทดสอบเพิ่ม) */
@@ -8126,7 +8128,7 @@
   // ข้อมูลหลัก (db.master) ไม่อยู่ในชั้นนี้ — เก็บแยกที่ v2_master (loadRemoteMaster / bindMaster)
   // แอปแก้ข้อมูลใน db แล้วเรียก save() ตามเดิม → save() ตั้งเวลาให้ syncPush() ส่งเฉพาะเอกสารที่เปลี่ยน (เทียบกับ snapshot ล่าสุดที่ตรงกับเซิร์ฟเวอร์)
   // เลขเวอร์ชันสคีมาที่เว็บนี้ต้องการ — ต้องเท่ากับ v2_schema_version() ใน supabase/schema_v2b.sql (ตรวจด้วย supabase/tests/check_schema.js)
-  const SCHEMA_VERSION = 14;
+  const SCHEMA_VERSION = 15;
   let schemaStale = false; // ฐานข้อมูลยังไม่ได้รันสคีมาล่าสุด → แสดงแถบเตือน
   async function checkSchemaVersion() {
     try {
@@ -8139,7 +8141,7 @@
   const SYNC_KINDS = [['budget', 'budgets'], ['request', 'requests'], ['change', 'changes']];
   const sync = { docs: new Map(), since: null, timer: null, retryTimer: null, pollTimer: null, inflight: false, again: false, status: 'idle', error: '' };
   const syncKey = (kind, id) => kind + ':' + id;
-  const tokenRe = /@@NO:[A-Z]{2,10}(?:-[CO])?-[0-9]{4}:[A-Za-z0-9]{4,24}@@/g;
+  const tokenRe = /@@NO:[A-Z]{2,10}(?:-(?:CA|OP|C|O))?-[0-9]{4}:[A-Za-z0-9]{4,24}@@/g;
 
   /** เอกสารทั้งหมดในหน่วยความจำ → [{kind,id,obj}] */
   function syncCollect() {

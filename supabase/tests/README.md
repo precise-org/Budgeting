@@ -25,5 +25,7 @@ PGDATABASE=sp node run.js      # ตั้ง PGHOST / PGPORT / PGUSER ตาม
   `PGDATABASE=sp node web_roles.js`
 - `web_transfer.js` — ผู้คุมงบแก้ข้อมูลงบ / โอนงบ (ใบเบิกเดิมย้ายตามเจ้าของงบคนใหม่) · จัดซื้อแก้ / ลบ PR/PO ที่ตัวเองบันทึก
   `PGDATABASE=sp node web_transfer.js`
+- `web_memo.js` — Memo ขอดำเนินการใช้งบ: งบที่เปิดใช้แล้วไม่มีปุ่ม Memo ที่หัวหน้างบ (ยังเปิดดู Memo เดิมได้) · เลข Memo ใหม่เป็น `MEMO-CA-ปี-ลำดับ` ที่เซิร์ฟเวอร์ออก
+  `PGDATABASE=sp node web_memo.js`
 - `check_schema.js` — ไม่ใช้ฐานข้อมูล: ตรวจว่า `schema_v2_all.sql` เป็นปัจจุบัน และ `SCHEMA_VERSION` ใน js/app.js = `v2_schema_version()` ใน schema_v2b.sql · **รันทุกครั้งที่แก้ supabase/schema_v2*.sql**: `node check_schema.js`
 - `web_users.js` (หน่วยงาน/ผู้ใช้/ฟอร์มงบ/ธุรการ) · `web_schema.js` (แถบเตือนฐานข้อมูลยังไม่อัปเดต) — `PGDATABASE=sp node <ไฟล์>`
