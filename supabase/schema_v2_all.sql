@@ -573,6 +573,7 @@ language sql stable security definer set search_path = public as $$
   select (public._v2_sees_all(u.roles) and public._v2_company_ok(u, p_company))
       or ('business.proxy' = any (public._v2_perms(u.roles)) and p_department <> '' and p_department = any (u.departments))
       or (case when p_kind = 'request' then p_requester else p_owner end) = u.id::text
+      or p_owner = u.id::text   -- เจ้าของงบปัจจุบัน (รวมหลังผู้คุมงบโอนงบ) เห็นใบเบิก / คำขอเพิ่มงบของงบตัวเอง
 $$;
 
 /**
@@ -590,6 +591,7 @@ language sql stable security definer set search_path = public as $$
            coalesce(p_data ->> 'setup', '') = 'true' as setup
   )
   select ((case when p_kind = 'request' then p_requester else p_owner end) = u.id::text)
+      or (p_kind <> 'budget' and p_owner = u.id::text)
       or (public._v2_sees_all(u.roles) and public._v2_company_ok(u, p_company)
           and (p_kind <> 'budget'
                or not (x.st = 'draft' or (x.st = 'cancelled' and not x.submitted and not x.setup))))
@@ -892,10 +894,20 @@ begin
       raise exception 'กฎการตัดงบกำหนดได้ตอนผู้คุมงบอนุมัติเท่านั้น' using errcode = '42501';
     end if;
 
-    -- การตัดงบเดิมแก้ / ลบไม่ได้ · เพิ่มได้ตามชนิดและสิทธิ์
-    if exists (select 1 from jsonb_array_elements(old_cuts) o where not exists (select 1 from jsonb_array_elements(new_cuts) n where n = o)) then
-      raise exception 'รายการตัดงบที่บันทึกแล้วแก้ไข / ลบไม่ได้' using errcode = '42501';
-    end if;
+    -- การตัดงบเดิมแก้ / ลบไม่ได้ — ยกเว้น PR/PO ที่จัดซื้อคนนั้นบันทึกเอง ก่อนปิดยอด (ใบยังเป็น "ออกเอกสารแล้ว") · เพิ่มได้ตามชนิดและสิทธิ์
+    for c in select o from jsonb_array_elements(old_cuts) o where not exists (select 1 from jsonb_array_elements(new_cuts) n where n = o) loop
+      if not (coalesce(c ->> 'kind', '') = 'po' and coalesce(c ->> 'by', '') = me and can_po and st_o = 'approved' and st_n = 'approved') then
+        raise exception 'รายการตัดงบที่บันทึกแล้วแก้ไข / ลบไม่ได้ (จัดซื้อแก้ / ลบได้เฉพาะ PR/PO ที่ตัวเองบันทึก ก่อนปิดยอด)' using errcode = '42501';
+      end if;
+    end loop;
+    -- รายการที่แก้ (id เดิม): ยังต้องเป็น PO ของคนเดิม ยอดมากกว่า 0
+    for c in select n from jsonb_array_elements(new_cuts) n
+             where exists (select 1 from jsonb_array_elements(old_cuts) o where o ->> 'id' = n ->> 'id')
+               and not exists (select 1 from jsonb_array_elements(old_cuts) o where o = n) loop
+      if not (coalesce(c ->> 'kind', '') = 'po' and coalesce(c ->> 'by', '') = me and public._v2_num(c ->> 'amount') > 0) then
+        raise exception 'แก้ PR/PO ต้องเป็นรายการ PO ของตัวเอง และยอดมากกว่า 0' using errcode = '42501';
+      end if;
+    end loop;
     for c in select n from jsonb_array_elements(new_cuts) n where not exists (select 1 from jsonb_array_elements(old_cuts) o where o ->> 'id' = n ->> 'id') loop
       kind_c := coalesce(c ->> 'kind', '');
       if public._v2_num(c ->> 'amount') <= 0 then raise exception 'ยอดตัดงบต้องมากกว่า 0' using errcode = '42501'; end if;
@@ -905,7 +917,7 @@ begin
         end if;
       elsif kind_c = 'clear' then
         if rule2 then
-          if not (use_type = 'advance' and st_o = 'approved' and jsonb_typeof(p_old -> 'advance') = 'object' and (me = coalesce(p_old ->> 'requesterId', '') or is_proxy)) then
+          if not (use_type = 'advance' and st_o = 'approved' and jsonb_typeof(p_old -> 'advance') = 'object' and (me = coalesce(p_old ->> 'requesterId', '') or is_owner or is_proxy)) then
             raise exception 'เคลียร์เงินทดรองได้เฉพาะผู้ขอ (Business) หรือธุรการ หลังผู้คุมงบอนุมัติ = จ่ายเงินทดรองแล้ว' using errcode = '42501';
           end if;
         elsif not (can_cut and st_o = 'approved') then
@@ -946,13 +958,13 @@ begin
         (st_o = 'pending' and st_n in ('approved', 'rejected') and can_decide)
         -- ผู้คุมงบอนุมัติ สำรองจ่าย / จ่ายตรง → ตัดงบ + ปิดยอดทันที (กฎตัดงบใหม่)
         or (st_o = 'pending' and st_n = 'closed' and can_decide and rule2 and use_type in ('reimburse', 'direct'))
-        or (st_o in ('rejected', 'memo') and st_n = 'pending' and (me = coalesce(p_old ->> 'requesterId', '') or is_proxy))
-        or (st_o = 'pending' and st_n = 'memo' and (me = coalesce(p_old ->> 'requesterId', '') or is_proxy))
-        or (st_o in ('memo', 'pending', 'rejected') and st_n = 'cancelled' and (me = coalesce(p_old ->> 'requesterId', '') or is_proxy or can_decide))   -- ใบที่ออกเอกสารแล้ว (approved) ยกเลิกไม่ได้
+        or (st_o in ('rejected', 'memo') and st_n = 'pending' and (me = coalesce(p_old ->> 'requesterId', '') or is_owner or is_proxy))
+        or (st_o = 'pending' and st_n = 'memo' and (me = coalesce(p_old ->> 'requesterId', '') or is_owner or is_proxy))
+        or (st_o in ('memo', 'pending', 'rejected') and st_n = 'cancelled' and (me = coalesce(p_old ->> 'requesterId', '') or is_owner or is_proxy or can_decide))   -- ใบที่ออกเอกสารแล้ว (approved) ยกเลิกไม่ได้
         -- ปิดยอด: PR/PO = ผู้คุมงบ (หรือจัดซื้อ) · เงินทดรอง (กฎใหม่) = ปิดพร้อมการเคลียร์ของ Business / ธุรการ · ใบเก่า = ผู้คุมงบ
         or (st_o = 'approved' and st_n = 'closed' and use_type = 'prpo' and (can_cut or can_po))
         or (st_o = 'approved' and st_n = 'closed' and use_type = 'advance' and rule2
-            and (me = coalesce(p_old ->> 'requesterId', '') or is_proxy)
+            and (me = coalesce(p_old ->> 'requesterId', '') or is_owner or is_proxy)
             and exists (select 1 from jsonb_array_elements(new_cuts) n where n ->> 'kind' = 'clear'))
         or (st_o = 'approved' and st_n = 'closed' and not rule2 and (can_cut or can_po))
       ) then
@@ -1106,6 +1118,12 @@ begin
       if not public._v2_doc_visible(u, v_kind, comp, own, req, dept) then
         raise exception 'ไม่มีสิทธิ์บันทึกเอกสารนี้ (นอกขอบเขตบริษัท/เจ้าของ) (%/%)', v_kind, v_id using errcode = '42501';
       end if;
+      -- ใบเบิกใหม่: เจ้าของงบสร้างในนามคนอื่นไม่ได้ (สิทธิ์ของเจ้าของงบปัจจุบันใช้กับใบเดิมของงบ — เช่นหลังโอนงบ)
+      if v_kind = 'request' and (ex.id is null or ex.deleted) and req <> u.id::text
+         and not (public._v2_sees_all(u.roles) and public._v2_company_ok(u, comp))
+         and not ('business.proxy' = any (public._v2_perms(u.roles)) and dept <> '' and dept = any (u.departments)) then
+        raise exception 'ไม่มีสิทธิ์บันทึกเอกสารนี้ (นอกขอบเขตบริษัท/เจ้าของ) (%/%)', v_kind, v_id using errcode = '42501';
+      end if;
     elsif ex.id is null then
       raise exception 'ลบเอกสารที่ไม่มีอยู่';
     else
@@ -1126,6 +1144,11 @@ begin
     on conflict (kind, id) do update set company = excluded.company, owner_id = excluded.owner_id, requester_id = excluded.requester_id, department = excluded.department,
       budget_id = excluded.budget_id, data = excluded.data, version = excluded.version, deleted = excluded.deleted,
       updated_at = excluded.updated_at, updated_by = excluded.updated_by;
+    if v_kind = 'budget' and not is_del and ex.id is not null and not ex.deleted
+       and (ex.owner_id is distinct from own or ex.department is distinct from dept) then
+      update public.v2_docs set owner_id = own, department = dept, updated_at = clock_timestamp()
+       where budget_id = v_id and kind in ('request', 'change');
+    end if;
     out_docs := out_docs || jsonb_build_object('kind', v_kind, 'id', v_id, 'version', ver);
   end loop;
 
@@ -1239,6 +1262,6 @@ grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(time
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 13 $$;
+language sql immutable set search_path = public as $$ select 14 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;

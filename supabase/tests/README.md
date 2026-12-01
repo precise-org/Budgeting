@@ -23,5 +23,7 @@ PGDATABASE=sp node run.js      # ตั้ง PGHOST / PGPORT / PGUSER ตาม
   `psql -v ON_ERROR_STOP=1 -d sp -f shim.sql -f ../schema_v2.sql -f ../schema_v2b.sql -f v2d_roles_test.sql`
 - `web_roles.js` — **สิทธิ์ทุกบทบาทบนหน้าเว็บจริง** (Business · ธุรการ · ผู้คุมงบ · จัดซื้อ · บัญชี · Admin): เมนูซ้าย · งบที่เห็นในรายการตามสถานะ (ธุรการเห็นเฉพาะที่เปิดใช้แล้ว · จัดซื้อ/Admin/บัญชีไม่เห็นงบร่าง) · หน้า / ปุ่มที่เข้าได้ 15 อย่าง · ยอดคงเหลือ / จองไว้ในหน้างบตรงกันทุกบทบาท · ผู้ดูแบบสรุปไม่เห็นประวัติ / ใบเบิก / หลักฐานอนุมัติ · จัดซื้อเห็นเฉพาะใบ PR/PO · ชีต Excel ที่ส่งออกได้ (125 ข้อ)
   `PGDATABASE=sp node web_roles.js`
+- `web_transfer.js` — ผู้คุมงบแก้ข้อมูลงบ / โอนงบ (ใบเบิกเดิมย้ายตามเจ้าของงบคนใหม่) · จัดซื้อแก้ / ลบ PR/PO ที่ตัวเองบันทึก
+  `PGDATABASE=sp node web_transfer.js`
 - `check_schema.js` — ไม่ใช้ฐานข้อมูล: ตรวจว่า `schema_v2_all.sql` เป็นปัจจุบัน และ `SCHEMA_VERSION` ใน js/app.js = `v2_schema_version()` ใน schema_v2b.sql · **รันทุกครั้งที่แก้ supabase/schema_v2*.sql**: `node check_schema.js`
 - `web_users.js` (หน่วยงาน/ผู้ใช้/ฟอร์มงบ/ธุรการ) · `web_schema.js` (แถบเตือนฐานข้อมูลยังไม่อัปเดต) — `PGDATABASE=sp node <ไฟล์>`

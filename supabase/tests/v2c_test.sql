@@ -403,4 +403,44 @@ select pg_temp.ok(pg_temp.try_save('request', 'vz_req_pd', 1, pg_temp.req('vz_ac
 select pg_temp.ok(pg_temp.try_save('change', 'vz_chg_rv', 1, jsonb_build_object('budgetId', 'vz_active', 'state', 'cancelled', 'createdBy', '00000000-0000-0000-0000-000000000005', 'lines', '[]'::jsonb)) like '%ไม่ถูกขั้นตอน%', 'ผู้คุมงบยกเลิกคำขอเพิ่มงบที่รอตรวจไม่ได้ (ใช้ส่งกลับ)');
 select pg_temp.as_user(5);
 select pg_temp.ok(pg_temp.try_save('change', 'vz_chg_rv', 1, jsonb_build_object('budgetId', 'vz_active', 'state', 'cancelled', 'createdBy', '00000000-0000-0000-0000-000000000005', 'lines', '[]'::jsonb)) like '%ไม่ถูกขั้นตอน%', 'ผู้ขอยกเลิกคำขอเพิ่มงบที่ส่งตรวจแล้วไม่ได้');
+
+-- ================================================================ จัดซื้อแก้ / ลบ PR/PO ที่ตัวเองบันทึก (ก่อนปิดยอด)
+reset role;
+insert into public.v2_docs (kind, id, company, owner_id, requester_id, budget_id, department, data, version, deleted) values
+  ('request', 'pp1', 'PBI', '00000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000005', 'vz_active', 'ฝ่ายวิศวกรรม', pg_temp.req('vz_active', 5, 'prpo', 'approved', jsonb_build_object('cutRule', 2, 'docNo', 'X-1',
+     'cuts', jsonb_build_array(jsonb_build_object('id', 'c1', 'kind', 'po', 'by', '00000000-0000-0000-0000-000000000004', 'amount', 5000, 'poNo', 'P1'),
+                               jsonb_build_object('id', 'c2', 'kind', 'po', 'by', '00000000-0000-0000-0000-000000000002', 'amount', 1000, 'poNo', 'P2')))), 1, false),
+  ('request', 'pp2', 'PBI', '00000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000005', 'vz_active', 'ฝ่ายวิศวกรรม', pg_temp.req('vz_active', 5, 'prpo', 'closed', jsonb_build_object('cutRule', 2, 'docNo', 'X-2',
+     'cuts', jsonb_build_array(jsonb_build_object('id', 'c1', 'kind', 'po', 'by', '00000000-0000-0000-0000-000000000004', 'amount', 5000, 'poNo', 'P1')))), 1, false),
+  ('request', 'pr_rej', 'PBI', '00000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000005', 'vz_active', 'ฝ่ายวิศวกรรม', pg_temp.req('vz_active', 5, 'direct', 'rejected'), 1, false);
+set role authenticated;
+select pg_temp.as_user(4);
+select pg_temp.ok(pg_temp.try_save('request', 'pp1', 1, pg_temp.req('vz_active', 5, 'prpo', 'approved', jsonb_build_object('cutRule', 2, 'docNo', 'X-1',
+  'cuts', jsonb_build_array(jsonb_build_object('id', 'c1', 'kind', 'po', 'by', '00000000-0000-0000-0000-000000000004', 'amount', 6000, 'poNo', 'P1-แก้'),
+                            jsonb_build_object('id', 'c2', 'kind', 'po', 'by', '00000000-0000-0000-0000-000000000002', 'amount', 1000, 'poNo', 'P2'))))) = 'OK', 'จัดซื้อแก้ PO ที่ตัวเองบันทึกได้');
+select pg_temp.ok(pg_temp.try_save('request', 'pp1', 2, pg_temp.req('vz_active', 5, 'prpo', 'approved', jsonb_build_object('cutRule', 2, 'docNo', 'X-1',
+  'cuts', jsonb_build_array(jsonb_build_object('id', 'c1', 'kind', 'po', 'by', '00000000-0000-0000-0000-000000000004', 'amount', 6000, 'poNo', 'P1-แก้'))))) like '%แก้ไข / ลบไม่ได้%', 'จัดซื้อลบ PO ที่คนอื่นบันทึกไม่ได้');
+select pg_temp.ok(pg_temp.try_save('request', 'pp1', 2, pg_temp.req('vz_active', 5, 'prpo', 'approved', jsonb_build_object('cutRule', 2, 'docNo', 'X-1',
+  'cuts', jsonb_build_array(jsonb_build_object('id', 'c1', 'kind', 'po', 'by', '00000000-0000-0000-0000-000000000004', 'amount', 0, 'poNo', 'P1-แก้'),
+                            jsonb_build_object('id', 'c2', 'kind', 'po', 'by', '00000000-0000-0000-0000-000000000002', 'amount', 1000, 'poNo', 'P2'))))) like '%ยอดมากกว่า 0%', 'แก้ PO เป็นยอด 0 ไม่ได้');
+select pg_temp.ok(pg_temp.try_save('request', 'pp1', 2, pg_temp.req('vz_active', 5, 'prpo', 'approved', jsonb_build_object('cutRule', 2, 'docNo', 'X-1',
+  'cuts', jsonb_build_array(jsonb_build_object('id', 'c2', 'kind', 'po', 'by', '00000000-0000-0000-0000-000000000002', 'amount', 1000, 'poNo', 'P2'))))) = 'OK', 'จัดซื้อลบ PO ที่ตัวเองบันทึกได้');
+select pg_temp.ok(pg_temp.try_save('request', 'pp2', 1, pg_temp.req('vz_active', 5, 'prpo', 'closed', jsonb_build_object('cutRule', 2, 'docNo', 'X-2',
+  'cuts', jsonb_build_array(jsonb_build_object('id', 'c1', 'kind', 'po', 'by', '00000000-0000-0000-0000-000000000004', 'amount', 4000, 'poNo', 'P1'))))) like '%แก้ไข / ลบไม่ได้%', 'ปิดยอดแล้วแก้ PO ไม่ได้');
+
+-- ================================================================ ผู้คุมงบโอนงบ: ใบเบิกเดิมย้ายตามเจ้าของงบคนใหม่
+reset role;
+select version as bv, data::text as bd from public.v2_docs where kind = 'budget' and id = 'vz_active' \gset
+set role authenticated;
+select pg_temp.as_user(6);
+select pg_temp.ok(pg_temp.try_save('budget', 'vz_active', :bv, (:'bd'::jsonb) || jsonb_build_object('ownerId', '00000000-0000-0000-0000-000000000006', 'department', 'ฝ่ายขาย')) like '%ไม่มีสิทธิ์%' , 'Business โอนงบของคนอื่นมาเป็นของตัวเองไม่ได้');
+select pg_temp.as_user(2);
+select pg_temp.ok(pg_temp.try_save('budget', 'vz_active', :bv, (:'bd'::jsonb) || jsonb_build_object('ownerId', '00000000-0000-0000-0000-000000000006', 'department', 'ฝ่ายวิศวกรรม')) like '%หน่วยงานของงบต้องเป็นหน่วยงานของเจ้าของงบ%', 'โอนงบต้องเปลี่ยนหน่วยงานเป็นของเจ้าของใหม่');
+select pg_temp.ok(pg_temp.try_save('budget', 'vz_active', :bv, (:'bd'::jsonb) || jsonb_build_object('ownerId', '00000000-0000-0000-0000-000000000006', 'department', 'ฝ่ายขาย', 'name', 'ชื่อใหม่')) = 'OK', 'ผู้คุมงบโอนงบ + แก้ชื่องบที่เปิดใช้แล้วได้');
+reset role;
+select pg_temp.ok((select bool_and(owner_id = '00000000-0000-0000-0000-000000000006' and department = 'ฝ่ายขาย') from public.v2_docs where budget_id = 'vz_active' and kind in ('request', 'change')), 'ใบเบิก / คำขอเพิ่มงบเดิมย้ายตามเจ้าของงบและหน่วยงานใหม่');
+set role authenticated;
+select pg_temp.as_user(6);
+select pg_temp.ok(pg_temp.try_save('request', 'pr_rej', 1, pg_temp.req('vz_active', 5, 'direct', 'pending')) = 'OK', 'เจ้าของงบคนใหม่ส่งใบเบิกเดิมที่ถูกส่งกลับใหม่ได้');
+select pg_temp.ok((select count(*) from jsonb_array_elements(public.v2_load() -> 'docs') d where d ->> 'id' = 'pp1') = 1, 'เจ้าของงบคนใหม่เห็นใบเบิกเดิมของงบ');
 \echo ALL V2C TESTS PASSED
