@@ -39,6 +39,9 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   await sql('grant execute on function public.v2_schema_version() to authenticated');
   p = await open('admin1@example.com');
   ok(!!(await p.$('#schemaWarn')), 'old version number shows warning');
+  // คืนเลขเวอร์ชันปัจจุบัน (ชุดทดสอบอื่น / รันซ้ำจะได้ไม่เจอฐานข้อมูล "เก่า" ค้าง)
+  const cur = Number(/const SCHEMA_VERSION = (\d+)/.exec(require('fs').readFileSync(require('path').resolve(__dirname, '../../js/app.js'), 'utf8'))[1]);
+  await sql('create or replace function public.v2_schema_version() returns integer language sql immutable as $$ select ' + cur + ' $$');
   console.log('pass', pass, 'fail', fail);
   await b.close(); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

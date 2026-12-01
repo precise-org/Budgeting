@@ -893,7 +893,7 @@
   }
   /** รายชื่อสำหรับเลือก / แท็กงานถึงคน: ผู้ใช้ที่เปิดใช้งาน พร้อมตำแหน่ง หน่วยงาน บริษัท (filter: ฟังก์ชันกรองเพิ่มได้) */
   const activeUsers = (filter) => USERS.filter((u) => u.active !== false && (!filter || filter(u)));
-  const userLabel = (u) => (u ? u.name + (u.title ? ' — ' + u.title : '') + (deptsOf(u).length || u.company ? ' · ' + [deptsOf(u).join(', '), u.company].filter(Boolean).join(' / ') : '') : '-');
+  const userLabel = (u) => { if (!u) return '-'; const c = userScopeClean(u); return u.name + (u.title ? ' — ' + u.title : '') + (c.departments.length || c.company ? ' · ' + [c.departments.join(', '), c.company].filter(Boolean).join(' / ') : ''); };
   const userOptions = (selectedId, filter) => '<option value="">— เลือก —</option>' + activeUsers(filter).map((u) => '<option value="' + esc(u.id) + '"' + (u.id === selectedId ? ' selected' : '') + '>' + esc(userLabel(u)) + '</option>').join('');
   // เปิดให้หน้า Admin / ชุดทดสอบเรียกใช้ (ทุกฟังก์ชันตรวจสิทธิ์ user.manage เอง)
   window.AppAccounts = { list: () => USERS.slice(), create: accountCreate, update: accountUpdate, setActive: accountSetActive, resetPassword: accountResetPassword, state: accountState };
@@ -1837,6 +1837,9 @@
       '</div><div class="form-divider"></div><div class="row">' +
       field('กลุ่ม Priority', select('priorityGroup', '<option value="">— เลือก —</option>' + optList(db.master.priorityGroups, 'name', (x) => x.name, v.priorityGroup || ''))) +
       field('กลุ่ม Priority การลงทุน (กลุ่มการลงทุน New)', select('investGroup', '<option value="">— เลือก —</option>' + optList(db.master.investGroups, 'name', (x) => x.name, v.investGroup || '')), ' data-for="CAPEX"') +
+      '</div><div class="row">' +
+      field('กลุ่มรายการ (ใช้จัดกลุ่มในไฟล์สรุปโปรเจ็ค)', select('listGroup', '<option value="">— ไม่ระบุกลุ่ม —</option>' + optList(db.master.listGroups, 'name', (x) => x.name, v.listGroup || ''))) +
+      (setup ? field('เลขที่มติ / อ้างอิงการอนุมัติ', '<input name="meetingNo" value="' + esc((v.meeting && v.meeting.no) || '') + '" placeholder="เช่น เลขที่มติที่ประชุม">') : '') +
       '</div>' +
       field('เหตุผลสนับสนุน Priority (ย่อ)', '<textarea name="priorityReason" rows="2" placeholder="อธิบายเหตุผลและความสำคัญของการลงทุน">' + esc(v.priorityReason || '') + '</textarea>') +
       '<div class="form-divider"></div><div class="row row-3">' +
@@ -1847,8 +1850,6 @@
           select('ownerId', '<option value="">— เลือก —</option>' + requesters.map((x) => opt(x.id, x.name + (x.title ? ' — ' + x.title : ''), v.ownerId)).join('')))
         : '<input type="hidden" name="ownerId" value="' + esc(v.ownerId) + '"><div class="field"><span>' + dual('Owner (หลัก 1 คน)', 'เจ้าของ Action Plan') + ' — Business เจ้าของงบ</span><div class="out left">' + esc(userName(v.ownerId)) + '</div></div>') +
       '</div>' +
-      // ค่าที่ไม่มีในฟอร์มนี้แล้ว (มาจาก Import / ข้อมูลเดิม) เก็บไว้ตามเดิม
-      '<input type="hidden" name="listGroup" value="' + esc(v.listGroup || '') + '">' +
       '</section>';
 
     const card2 = '<section class="card form-section">' +
@@ -2077,7 +2078,7 @@
       };
       const at = new Date().toISOString();
       let target;
-      if (mode === 'setup') data.meeting = existing && existing.meeting ? existing.meeting : { date: '', no: '', note: '', by: '' };
+      if (mode === 'setup') data.meeting = Object.assign({ date: '', no: '', note: '', by: '' }, existing && existing.meeting, f.meetingNo ? { no: f.meetingNo.value.trim() } : {});
       if (existing) {
         target = existing;
         Object.assign(target, data, { updatedAt: at, updatedBy: me().id });
@@ -3473,8 +3474,10 @@
       let removed = 0;
       const keepIds = new Set(b.items.filter((x) => depth(x) === 0).map((x) => x.id));
       const apply = (target, r) => {
+        const glChanged = (target.glCode || '') !== (r.glCode || '');
         Object.assign(target, { code: r.code, name: r.name, qty: r.qty, unit: r.unit, amount: r.amount, vat: r.vat, glCode: r.glCode });
-        target.glName = target.glName || '';
+        // เปลี่ยน / ล้าง GL Code แล้ว ชื่อ GL เดิมไม่ตรง: ใช้ชื่อของ Item อื่นในงบที่มี GL Code เดียวกัน (ไม่มี = ว่าง ให้บัญชีใส่ที่หน้าจัดการ GL)
+        if (glChanged) { const same = r.glCode ? b.items.find((x) => x !== target && x.glCode === r.glCode && x.glName) : null; target.glName = same ? same.glName : ''; } else target.glName = target.glName || '';
       };
       sections().forEach((sec) => {
         readRows(sec).forEach((r) => {
@@ -4767,7 +4770,8 @@
       fields.payments = [];
       fields.cuts = [];
       fields.attachments = files;
-      fields.requesterReason = f.requesterReason ? f.requesterReason.value.trim() : '';
+      const reasonBox = document.querySelector('#overBudget .field');
+      fields.requesterReason = f.requesterReason && !document.getElementById('overBudget').hidden && reasonBox && !reasonBox.hidden ? f.requesterReason.value.trim() : '';
 
       let r;
       if (existing) {
@@ -6961,21 +6965,40 @@
     const work = !admin && roleSeesWork(roles);
     return { affil: business, deptMulti: proxy, companies: work, proxy };
   }
-  /** คอลัมน์ "สังกัด / รับผิดชอบ" ในตารางผู้ใช้ */
+  /** สังกัดที่บทบาทของผู้ใช้ใช้จริง (ตรงกับช่องที่ฟอร์มผู้ใช้แสดง) — ค่าที่บทบาทไม่ใช้ถูกตัดออก */
+  function userScopeClean(u) {
+    const roles = rolesOf(u), need = userNeeds(roles);
+    return {
+      company: need.affil ? u.company || '' : '',
+      departments: need.affil ? deptsOf(u).slice(0, 1) : need.deptMulti ? deptsOf(u) : [],
+      companies: need.companies ? (Array.isArray(u.companies) ? u.companies : []) : [],
+    };
+  }
+  /** ข้อมูลสังกัดที่ค้างอยู่แต่บทบาทปัจจุบันไม่ใช้ และฟอร์มไม่มีช่องให้แก้ (เช่น เปลี่ยนบทบาทจาก Business เป็นผู้คุมงบ) */
+  function userStaleScope(u) {
+    const c = userScopeClean(u), out = [];
+    if ((u.company || '') !== c.company) out.push('บริษัทสังกัด ' + u.company);
+    const extraD = deptsOf(u).filter((d) => !c.departments.includes(d));
+    if (extraD.length) out.push('หน่วยงาน ' + extraD.join(', '));
+    const extraC = (Array.isArray(u.companies) ? u.companies : []).filter((x) => !c.companies.includes(x));
+    if (extraC.length) out.push('บริษัทที่รับผิดชอบ ' + extraC.join(', '));
+    return out;
+  }
+  /** คอลัมน์ "สังกัด / รับผิดชอบ" ในตารางผู้ใช้ — แสดงเฉพาะข้อมูลที่บทบาทใช้ · ข้อมูลค้างที่บทบาทไม่ใช้ขึ้นป้ายเตือน */
   function userScopeCell(u) {
-    const roles = rolesOf(u), need = userNeeds(roles), parts = [];
+    const roles = rolesOf(u), need = userNeeds(roles), c = userScopeClean(u), parts = [];
     if (roles.includes('admin')) parts.push('<span class="muted">ทุกบริษัท</span>');
     if (need.deptMulti) {
-      const ds = deptsOf(u);
-      parts.push(ds.length ? '<div>ช่วยงาน ' + esc(ds.join(', ')) + '</div>' : '<div><span class="badge cancelled">ยังไม่กำหนดหน่วยงานที่ช่วย</span></div>');
-    } else if (need.affil || deptsOf(u).length || u.company) {
-      const t = [u.company, deptsOf(u).join(', ')].filter(Boolean).join(' · ');
-      parts.push(t ? esc(t) : (need.affil ? '<span class="badge cancelled">ยังไม่กำหนดสังกัด</span>' : '–'));
+      parts.push(c.departments.length ? '<div>ช่วยงาน ' + esc(c.departments.join(', ')) + '</div>' : '<div><span class="badge cancelled">ยังไม่กำหนดหน่วยงานที่ช่วย</span></div>');
+    } else if (need.affil) {
+      const t = [c.company, c.departments.join(', ')].filter(Boolean).join(' · ');
+      parts.push(c.company && c.departments.length ? esc(t) : '<span class="badge cancelled">ยังไม่กำหนดสังกัด</span>');
     }
-    if (need.companies && !roles.includes('admin')) {
-      const cs = Array.isArray(u.companies) ? u.companies : [];
-      parts.push(cs.length ? '<div class="muted">รับผิดชอบ ' + esc(cs.join(', ')) + '</div>' : '<div><span class="badge cancelled">ยังไม่กำหนดบริษัทที่รับผิดชอบ</span></div>');
+    if (need.companies) {
+      parts.push(c.companies.length ? '<div class="muted">รับผิดชอบ ' + esc(c.companies.join(', ')) + '</div>' : '<div><span class="badge cancelled">ยังไม่กำหนดบริษัทที่รับผิดชอบ</span></div>');
     }
+    const stale = userStaleScope(u);
+    if (stale.length) parts.push('<div><span class="badge pending" title="' + esc('บทบาทนี้ไม่ใช้: ' + stale.join(' · ')) + '">มีข้อมูลเก่าที่บทบาทไม่ใช้</span></div>');
     return parts.join('') || '–';
   }
 
@@ -7017,7 +7040,9 @@
         '<button type="button" class="btn small" data-user-reset' + (u.active === false ? ' disabled' : '') + '>รีเซ็ตรหัสผ่าน</button> ' +
         '<button type="button" class="btn small' + (u.active === false ? '' : ' bad') + '" data-user-toggle' + (self ? ' disabled title="ปิดบัญชีของตัวเองไม่ได้"' : '') + '>' + (u.active === false ? 'เปิดใช้งาน' : 'ปิดใช้งาน') + '</button></td></tr>';
     }).join('');
-    return (reset ? '<div class="alert warn" id="resetAlert">มี ' + reset + ' บัญชีขอรีเซ็ตรหัสผ่าน — กด "รีเซ็ตรหัสผ่าน" ที่แถวนั้นเพื่อให้ผู้ใช้ตั้งรหัสใหม่เอง <button type="button" class="btn small" data-filter-reset>ดูเฉพาะที่ขอรีเซ็ต</button></div>' : '') +
+    const staleN = USERS.filter((u) => userStaleScope(u).length).length;
+    return (staleN ? '<div class="alert warn" id="staleScopeAlert">มี ' + staleN + ' บัญชีที่มีข้อมูลสังกัด / บริษัทค้างจากบทบาทเดิม แต่บทบาทปัจจุบันไม่ใช้ (ป้าย "มีข้อมูลเก่าที่บทบาทไม่ใช้") — ข้อมูลนี้ไม่มีผลต่อสิทธิ์ แต่ทำให้สับสน <button type="button" class="btn small" data-stale-clean>ล้างข้อมูลที่ไม่ใช้ทั้งหมด</button></div>' : '') +
+      (reset ? '<div class="alert warn" id="resetAlert">มี ' + reset + ' บัญชีขอรีเซ็ตรหัสผ่าน — กด "รีเซ็ตรหัสผ่าน" ที่แถวนั้นเพื่อให้ผู้ใช้ตั้งรหัสใหม่เอง <button type="button" class="btn small" data-filter-reset>ดูเฉพาะที่ขอรีเซ็ต</button></div>' : '') +
       '<div class="page-head"><div class="rr-panel-title">ผู้ใช้ <span class="rr-count" id="userCount">' + USERS.length + '</span></div><div class="head-actions"><button type="button" class="btn primary" data-user-add>+ เพิ่มผู้ใช้</button></div></div>' + form +
       '<div class="admin-filters"><label class="input-wrap search">' + ICON_SEARCH + '<input id="userQ" type="search" placeholder="ค้นหาชื่อ อีเมล ตำแหน่ง หน่วยงาน" aria-label="ค้นหาผู้ใช้"></label>' +
       '<div class="select-wrap"><select id="userRoleF" aria-label="กรองบทบาท">' + opt('', 'บทบาท: ทั้งหมด', '') + roleKeys().map((k) => opt(k, ROLE_LABEL[k] || k, '')).join('') + '</select></div>' +
@@ -7194,6 +7219,18 @@
       document.getElementById('userCount').textContent = n;
     };
     [q, fr, fs].forEach((el) => el.addEventListener('input', filter));
+    const sc = app.querySelector('[data-stale-clean]');
+    if (sc) sc.addEventListener('click', async () => {
+      const list = USERS.filter((u) => userStaleScope(u).length);
+      if (!confirm('ล้างข้อมูลสังกัด / บริษัทที่บทบาทไม่ใช้ของ ' + list.length + ' บัญชี ?\n(ข้อมูลที่บทบาทใช้อยู่ไม่ถูกแตะ)')) return;
+      sc.disabled = true;
+      let n = 0;
+      try {
+        for (const u of list) { const c = userScopeClean(u); await accountUpdate(u.id, { roles: rolesOf(u), company: c.company, departments: c.departments, companies: c.companies }); n += 1; }
+        setFlash('success', 'ล้างข้อมูลที่บทบาทไม่ใช้แล้ว ' + n + ' บัญชี');
+      } catch (ex) { setFlash('error', 'ล้างได้ ' + n + ' บัญชี แล้วติดปัญหา: ' + ex.message); }
+      back();
+    });
     const fa = app.querySelector('[data-filter-reset]');
     if (fa) fa.addEventListener('click', () => { fs.value = 'reset_requested'; filter(); });
     const card = document.getElementById('userFormCard'), form = document.getElementById('userForm');
@@ -8341,7 +8378,7 @@
     const row = (k, v) => '<tr><th scope="row">' + k + '</th><td>' + (v ? esc(v) : '<span class="muted">-</span>') + '</td></tr>';
     return '<div class="page-head"><div><h1>บัญชีของฉัน</h1><div class="page-sub">ข้อมูลบัญชีให้ผู้ดูแลระบบแก้ไข — เปลี่ยนรหัสผ่านได้เอง</div></div></div>' + takeFlash() +
       '<section class="card form-section"><div class="section-head"><h2 class="section-title">ข้อมูลบัญชี</h2></div><div class="table-wrap"><table><tbody>' +
-      row('ชื่อ', u.name) + row('อีเมล', u.email) + row('ตำแหน่ง', u.title) + row('หน่วยงาน', deptsOf(u).join(', ')) + row('บริษัท', u.company) + (Array.isArray(u.companies) && u.role !== 'admin' ? row('บริษัทที่ดูงบ / งานได้', u.companies.join(', ') || 'ยังไม่ได้กำหนด — ติดต่อผู้ดูแลระบบ') : '') + row('บทบาท', roleLabel(u)) +
+      row('ชื่อ', u.name) + row('อีเมล', u.email) + row('ตำแหน่ง', u.title) + (userNeeds(rolesOf(u)).affil || userNeeds(rolesOf(u)).deptMulti ? row(userNeeds(rolesOf(u)).deptMulti ? 'หน่วยงานที่ช่วยงาน' : 'หน่วยงาน', userScopeClean(u).departments.join(', ')) : '') + (userNeeds(rolesOf(u)).affil ? row('บริษัท', u.company) : '') + (userNeeds(rolesOf(u)).companies ? row('บริษัทที่ดูงบ / งานได้', userScopeClean(u).companies.join(', ') || 'ยังไม่ได้กำหนด — ติดต่อผู้ดูแลระบบ') : '') + row('บทบาท', roleLabel(u)) +
       '</tbody></table></div></section>' +
       (REMOTE ? '' : '<section class="card form-section"><div class="section-head"><h2 class="section-title">เปลี่ยนรหัสผ่าน</h2></div>' +
         (u.pwHash ? '<form id="pwForm" class="form-narrow"><div id="pwMsg"></div>' +

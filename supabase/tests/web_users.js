@@ -101,6 +101,22 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok(/เลือกบริษัทที่รับผิดชอบ/.test(await a.evaluate(() => document.getElementById('userFormError').innerText)), 'controller requires companies');
   await a.click('[data-user-cancel]');
 
+  // ---- ข้อมูลสังกัดค้างจากบทบาทเดิม: ไม่แสดงเป็นสังกัด · ขึ้นป้ายเตือน · ปุ่มล้างทั้งหมด (ข้อมูลที่บทบาทใช้ไม่ถูกแตะ)
+  await sql("update public.v2_profiles set company = 'PCC', departments = '{PBI101}', department = 'PBI101' where id = $1", [ctlId]);
+  await sql("update public.v2_profiles set companies = '{PCC}' where id = $1", [bizId]);
+  await a.reload(); await a.waitForTimeout(1200); await go(a, '#/admin');
+  const ctlCell = await a.$eval('tr[data-uid="' + ctlId + '"] td:nth-child(4)', e => e.innerText);
+  ok(!/PCC|PBI101/.test(ctlCell.replace(/รับผิดชอบ[^\n]*/, '')) && /รับผิดชอบ PBI/.test(ctlCell) && /มีข้อมูลเก่าที่บทบาทไม่ใช้/.test(ctlCell), 'controller cell hides stale affiliation: ' + ctlCell);
+  const bizCell = await a.$eval('tr[data-uid="' + bizId + '"] td:nth-child(4)', e => e.innerText);
+  ok(!/รับผิดชอบ/.test(bizCell) && /มีข้อมูลเก่า/.test(bizCell), 'business cell hides stale companies: ' + bizCell);
+  ok(/2 บัญชี/.test(await a.textContent('#staleScopeAlert')), 'stale alert counts 2 accounts');
+  await a.click('[data-stale-clean]'); await a.waitForTimeout(1500);
+  const c2 = (await sql('select company, departments, companies from public.v2_profiles where id=$1', [ctlId]))[0];
+  const b2 = (await sql('select company, departments, companies from public.v2_profiles where id=$1', [bizId]))[0];
+  ok(c2.company === '' && c2.departments.length === 0 && JSON.stringify(c2.companies) === '["PBI"]', 'controller stale cleared, companies kept: ' + JSON.stringify(c2));
+  ok(b2.company === 'PBI' && JSON.stringify(b2.departments) === '["PBI103"]' && b2.companies.length === 0, 'business stale companies cleared, affiliation kept: ' + JSON.stringify(b2));
+  ok(!(await a.$('#staleScopeAlert')), 'alert gone after cleanup');
+
   // ---- Business: ฟอร์มงบ หน่วยงานตามเจ้าของ บริษัทเลือกได้ทุกบริษัท
   const biz = await open('biz@example.com');
   await go(biz, '#/budget/new');
@@ -108,6 +124,8 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok(dopts.length === 1 && dopts[0] === 'PBI103', 'business budget form: only own department: ' + dopts.join());
   const copts = await biz.$$eval('[name=company] option', e => e.map(x => x.value));
   ok(copts.includes('PBI') && copts.includes('PCC'), 'business can pick any company: ' + copts.join());
+  ok(!!(await biz.$('select[name=listGroup]')), 'budget form has a list-group select (no longer a hidden-only value)');
+  ok(!(await biz.$('[name=meetingNo]')), 'meeting-no field only on controller setup form');
   // ---- ธุรการ: ไม่มีปุ่มสร้างงบ
   const ast = await open('ast@example.com');
   await go(ast, '#/my-budgets');
