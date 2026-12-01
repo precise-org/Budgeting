@@ -317,7 +317,7 @@ grant execute on function pg_temp.loaded(text, text) to public;
 insert into public.v2_docs (kind, id, company, owner_id, requester_id, budget_id, department, data, version, deleted) values
   ('budget', 'sv_b', 'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CAPEX', 'active', 5), 1, false),
   ('request', 'sv_r1', 'PBI', '00000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000005', 'sv_b', 'ฝ่ายวิศวกรรม',
-     pg_temp.req('sv_b', 5, 'direct', 'pending', '{"purpose":"ลับ","payee":"ผู้รับเงิน","cuts":[]}'), 1, false),
+     pg_temp.req('sv_b', 5, 'direct', 'pending', '{"purpose":"ลับ","payee":"ผู้รับเงิน","no":"REQ-SV-1","cuts":[],"lines":[{"itemId":"i1","amount":10000,"supplier":"บจก. ผู้ขาย เอ","description":"ค่าซ่อมเครื่อง","amountBeforeVat":9345.79,"vat":654.21}]}'), 1, false),
   ('request', 'sv_r2', 'PBI', '00000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000005', 'sv_b', 'ฝ่ายวิศวกรรม',
      pg_temp.req('sv_b', 5, 'prpo', 'approved', '{"cutRule":2,"docNo":"CAPEX-SV-2","purpose":"ซื้อของ"}'), 1, false),
   ('change', 'sv_c1', 'PBI', '00000000-0000-0000-0000-000000000005', '', 'sv_b', 'ฝ่ายวิศวกรรม', '{"budgetId":"sv_b","state":"review","lines":[]}', 1, false);
@@ -326,6 +326,9 @@ select pg_temp.as_user(4);
 select pg_temp.ok(pg_temp.loaded('request', 'sv_r1') ? '_redacted' and not (pg_temp.loaded('request', 'sv_r1') ? 'requesterId') and not (pg_temp.loaded('request', 'sv_r1') ? 'purpose')
   and (pg_temp.loaded('request', 'sv_r1') -> 'lines' -> 0 ->> 'amount')::numeric = 10000, 'จัดซื้อ: ใบเบิกทั่วไปได้แบบสรุปตัวเลข (ไม่มีผู้ขอ / วัตถุประสงค์ · มียอดตาม Item)');
 select pg_temp.ok(not (pg_temp.loaded('request', 'sv_r2') ? '_redacted') and pg_temp.loaded('request', 'sv_r2') ->> 'purpose' = 'ซื้อของ', 'จัดซื้อ: ใบ PR/PO ที่อนุมัติแล้วเห็นเต็มใบ (งานของตัวเอง)');
+select pg_temp.ok(coalesce(pg_temp.loaded('request', 'sv_r1') ->> 'no' = 'REQ-SV-1' and pg_temp.loaded('request', 'sv_r1') -> 'lines' -> 0 ->> 'supplier' = 'บจก. ผู้ขาย เอ'
+  and pg_temp.loaded('request', 'sv_r1') -> 'lines' -> 0 ->> 'description' = 'ค่าซ่อมเครื่อง'
+  and not (pg_temp.loaded('request', 'sv_r1') ? 'payee') and not (pg_temp.loaded('request', 'sv_r1') -> 'lines' -> 0 ? 'amountBeforeVat'), false), 'จัดซื้อ: ใบเบิกแบบสรุปมีเลขที่ใบเบิก / Supplier / รายละเอียดรายการ (ใช้ทำรายงาน Supplier) แต่ไม่มีผู้รับเงิน / ยอดก่อน VAT');
 select pg_temp.ok(pg_temp.loaded('change', 'sv_c1') is null, 'จัดซื้อ: ไม่เห็นคำขอเพิ่มงบ');
 select pg_temp.ok(pg_temp.loaded('budget', 'sv_b') is not null, 'จัดซื้อ: เห็นงบ');
 select pg_temp.ok(pg_temp.try_save('request', 'sv_r1', 1, pg_temp.loaded('request', 'sv_r1')) like '%แบบสรุปตัวเลข%', 'บันทึกใบเบิกแบบสรุปกลับไม่ได้');

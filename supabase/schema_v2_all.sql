@@ -614,13 +614,14 @@ language sql stable security definer set search_path = public as $$
      and not (public._v2_perms(u.roles) && array['budget.manage', 'budget.verify', 'budget.adjust', 'request.decide', 'cut.record'])
 $$;
 
-/** ใบเบิกแบบสรุปตัวเลข — เหลือเฉพาะที่ใช้คำนวณยอดใช้ไป / จองไว้ / ตัดงบรายเดือน (ไม่มีผู้ขอ รายละเอียด Supplier ไฟล์แนบ ประวัติ) */
+/** ใบเบิกแบบสรุปตัวเลข — เหลือเฉพาะที่ใช้คำนวณยอดใช้ไป / จองไว้ / ตัดงบรายเดือน และรายงาน Supplier (เลขที่เอกสาร + Supplier + รายละเอียดรายการ) · ไม่มีผู้ขอ วัตถุประสงค์ ไฟล์แนบ ประวัติ */
 create or replace function public._v2_redact_request(p jsonb) returns jsonb
 language sql immutable set search_path = public as $$
   select jsonb_build_object(
-    '_redacted', true, 'id', p -> 'id', 'budgetId', p -> 'budgetId', 'type', p -> 'type', 'status', p -> 'status',
+    '_redacted', true, 'id', p -> 'id', 'no', p -> 'no', 'docNo', p -> 'docNo', 'budgetId', p -> 'budgetId', 'type', p -> 'type', 'status', p -> 'status',
     'useType', p -> 'useType', 'cutRule', p -> 'cutRule', 'amount', p -> 'amount', 'createdAt', p -> 'createdAt', 'approvedAt', p -> 'approvedAt',
-    'lines', coalesce((select jsonb_agg(jsonb_build_object('itemId', l -> 'itemId', 'amount', l -> 'amount', 'investor', l -> 'investor', 'category', l -> 'category'))
+    'lines', coalesce((select jsonb_agg(jsonb_build_object('itemId', l -> 'itemId', 'amount', l -> 'amount', 'investor', l -> 'investor', 'category', l -> 'category',
+                                                            'supplier', l -> 'supplier', 'description', l -> 'description'))
                        from jsonb_array_elements(case when jsonb_typeof(p -> 'lines') = 'array' then p -> 'lines' else '[]'::jsonb end) l), '[]'::jsonb),
     'cuts', coalesce((select jsonb_agg(jsonb_build_object('amount', c -> 'amount', 'date', c -> 'date', 'at', c -> 'at', 'kind', c -> 'kind'))
                       from jsonb_array_elements(case when jsonb_typeof(p -> 'cuts') = 'array' then p -> 'cuts' else '[]'::jsonb end) c), '[]'::jsonb))
@@ -1267,6 +1268,6 @@ grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(time
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 17 $$;
+language sql immutable set search_path = public as $$ select 18 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;
