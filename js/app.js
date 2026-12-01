@@ -5955,6 +5955,83 @@
     return groups;
   }
 
+  /**
+   * บรรทัดใบเบิกแยกตาม Supplier (ใบที่นับ: รอ Memo / รอผู้คุมงบตรวจ / ออกเอกสารแล้ว / ปิดยอดแล้ว — ไม่นับที่ส่งกลับ / ยกเลิก)
+   * ตัดงบแล้ว / จองไว้ คิดเหมือน investorGroups (แบ่งยอดที่ตัดตามสัดส่วนของบรรทัด) · บรรทัดที่ไม่ระบุ Supplier (เช่น PR/PO ก่อนออก PO) รวมเป็น SUP_NONE
+   */
+  const SUP_NONE = '__none__';
+  const supName = (n) => (n === SUP_NONE ? '(ไม่ระบุ Supplier)' : n);
+  function supplierLines(budgets) {
+    const ids = new Set(budgets.map((b) => b.id));
+    const out = [];
+    usageReqs().forEach((r) => {
+      if (!ids.has(r.budgetId) || !['memo', 'pending', 'approved', 'closed'].includes(r.status) || !(r.amount > 0)) return;
+      const b = budgetById(r.budgetId);
+      const cut = cutTotal(r);
+      (r.lines || []).forEach((l) => {
+        const amount = Number(l.amount || 0);
+        const share = amount / r.amount;
+        let used = 0, reserved = 0;
+        if (isReserving(r)) reserved = amount;
+        else { used = round2(cut * share); if (r.status === 'approved') reserved = round2(Math.max(amount - cut * share, 0)); }
+        out.push({ r, b, l, name: String(l.supplier || '').trim() || SUP_NONE, amount, used, reserved });
+      });
+    });
+    return out;
+  }
+
+  /** ส่วน Supplier ของหน้ารายงาน: ไม่เลือก = สรุปรายเจ้า (กดชื่อเพื่อดูรายเจ้า) · เลือกรายเจ้า = ยอดรวม + ธุรกรรมทุกใบของ Supplier นั้น */
+  function supplierSection(list, supplier, q, sel, kpi) {
+    const lines = supplierLines(list);
+    const map = {};
+    lines.forEach((x) => {
+      const g = map[x.name] || (map[x.name] = { name: x.name, reqs: new Set(), amount: 0, used: 0, reserved: 0 });
+      g.reqs.add(x.r.id);
+      g.amount = round2(g.amount + x.amount); g.used = round2(g.used + x.used); g.reserved = round2(g.reserved + x.reserved);
+    });
+    const th = (a, b) => String(a).localeCompare(String(b), 'th');
+    const names = uniq((db.master.suppliers || []).map((x) => x.name).concat(Object.keys(map).filter((n) => n !== SUP_NONE)).concat(supplier !== 'all' && supplier !== SUP_NONE ? [supplier] : [])).filter(Boolean).sort(th);
+    const options = [['all', 'ทุก Supplier (สรุปรายเจ้า)']].concat(names.map((n) => [n, n])).concat(map[SUP_NONE] || supplier === SUP_NONE ? [[SUP_NONE, supName(SUP_NONE)]] : []);
+    const head = '<div class="section-head"><h2 class="section-title">Supplier — จ่ายอะไรให้ใครไปเท่าไร</h2></div>' +
+      '<div class="dash-filters">' + sel('supplier', 'Supplier', options, supplier) + '</div>';
+    const note = '<p class="muted small-note dash-note">ตามตัวกรองด้านบน (ปีงบประมาณ / บริษัท / ประเภทงบ) · นับใบเบิกที่รอผู้คุมงบตรวจ ออกเอกสารแล้ว และปิดยอดแล้ว (ไม่นับที่ส่งกลับ / ยกเลิก) · ' +
+      'ยอดที่ขอ = รวม VAT ตามบรรทัดในใบเบิก · ตัดงบแล้ว = ยอดที่ตัดงบ / จ่ายจริง · จองไว้ = ยังไม่ตัดงบ' +
+      (lines.some((x) => x.r._redacted) ? ' · ใบเบิกบางส่วนแสดงแบบสรุป (ไม่มีผู้ขอ / วัตถุประสงค์ / ไฟล์แนบ) จึงไม่มีลิงก์ไปที่ใบเบิก' : '') + '</p>';
+    if (!lines.length) return '<section class="card">' + head + '<p class="muted">ยังไม่มีใบเบิกใช้งบตามเงื่อนไขที่เลือก</p></section>';
+
+    if (supplier === 'all') {
+      const gl = Object.values(map).sort((a, b) => (a.name === SUP_NONE) - (b.name === SUP_NONE) || b.amount - a.amount);
+      const tot = gl.reduce((t, g) => ({ amount: round2(t.amount + g.amount), used: round2(t.used + g.used), reserved: round2(t.reserved + g.reserved) }), { amount: 0, used: 0, reserved: 0 });
+      const reqCount = new Set(lines.map((x) => x.r.id)).size;
+      return '<section class="card">' + head + '<div class="table-wrap"><table><thead><tr><th>Supplier</th><th class="num">ใบเบิก</th><th class="num">ยอดที่ขอ</th><th class="num">ตัดงบแล้ว</th><th class="num">จองไว้</th></tr></thead><tbody>' +
+        gl.map((g) => '<tr><td><a href="' + q({ supplier: g.name }) + '">' + esc(supName(g.name)) + '</a></td><td class="num">' + g.reqs.size + '</td><td class="num">' + money(g.amount) +
+          '</td><td class="num">' + money(g.used) + '</td><td class="num">' + money(g.reserved) + '</td></tr>').join('') +
+        '</tbody><tfoot><tr><td>รวม ' + gl.length + ' รายการ</td><td class="num">' + reqCount + '</td><td class="num">' + money(tot.amount) + '</td><td class="num">' + money(tot.used) + '</td><td class="num">' + money(tot.reserved) + '</td></tr></tfoot></table></div>' + note + '</section>';
+    }
+
+    const mine = lines.filter((x) => x.name === supplier).sort((a, b) => String(b.r.createdAt || '').localeCompare(String(a.r.createdAt || '')));
+    const g = map[supplier] || { reqs: new Set(), amount: 0, used: 0, reserved: 0 };
+    const kpis = '<div class="kpis">' + kpi('ใบเบิก', String(g.reqs.size), mine.length + ' รายการ') + kpi('ยอดที่ขอ', money(g.amount), 'รวม VAT') +
+      kpi('ตัดงบแล้ว', money(g.used), 'จ่าย / ตัดงบจริง') + kpi('จองไว้ (ยังไม่ตัดงบ)', money(g.reserved), '') + '</div>';
+    if (!mine.length) return '<section class="card">' + head + '<p class="muted">ไม่มีธุรกรรมของ ' + esc(supName(supplier)) + ' ตามเงื่อนไขที่เลือก</p></section>';
+    const lastCut = (r) => (r.cuts || []).map((c) => c.date || '').filter(Boolean).sort().pop() || '';
+    const rows = mine.map((x) => {
+      const doc = x.r.docNo || x.r.no || '-';
+      const it = itemById(x.b, x.l.itemId);
+      return '<tr><td class="nowrap">' + (x.r.createdAt ? fmtDay(x.r.createdAt) : '-') + (lastCut(x.r) ? '<div class="muted">ตัดงบ ' + fmtDay(lastCut(x.r)) + '</div>' : '') + '</td>' +
+        '<td class="nowrap">' + (x.r._redacted ? esc(doc) : '<a href="#/request/' + x.r.id + '">' + esc(doc) + '</a>') +
+          ((USE_TYPES[x.r.useType] || {}).short ? '<div class="muted">' + esc(USE_TYPES[x.r.useType].short) + '</div>' : '') + '</td>' +
+        '<td class="nowrap"><a href="#/budget/' + x.b.id + '" title="' + esc(x.b.name || '') + '">' + esc(x.b.code) + '</a></td>' +
+        '<td>' + esc(x.l.description || '-') + '<div class="muted">' + (it ? esc((it.code ? 'Item ' + it.code + ' · ' : '') + (it.name || '')) : '') + '</div></td>' +
+        '<td class="num">' + money(x.amount) + '</td><td class="num">' + money(x.used) + '</td><td class="num">' + money(x.reserved) + '</td>' +
+        '<td>' + badge(x.r.status, statusText(x.r)) + '</td></tr>';
+    }).join('');
+    return '<section class="card">' + head + kpis + '<div class="table-wrap"><table><thead><tr><th>วันที่ขอ / ตัดงบ</th><th>เลขที่ใบเบิก / ประเภทการใช้</th><th>งบ</th><th>รายละเอียด / Item</th>' +
+      '<th class="num">ยอดที่ขอ</th><th class="num">ตัดงบแล้ว</th><th class="num">จองไว้</th><th>สถานะ</th></tr></thead><tbody>' + rows +
+      '</tbody><tfoot><tr><td colspan="4">รวม</td><td class="num">' + money(g.amount) + '</td><td class="num">' + money(g.used) + '</td><td class="num">' + money(g.reserved) + '</td><td></td></tr></tfoot></table></div>' +
+      '<div class="actions"><a class="btn" href="' + q({ supplier: 'all' }) + '">กลับไปสรุปรายเจ้า</a></div>' + note + '</section>';
+  }
+
   function dashDimension(by, b) {
     if (by === 'dept') return { key: b.department || '-', label: b.department || '-' };
     if (by === 'type') return { key: b.type, label: TYPE_LABEL[b.type] };
@@ -5971,7 +6048,8 @@
     const type = TYPE_LABEL[params.get('type')] ? params.get('type') : 'all';
     const by = ['company', 'investor', 'dept', 'type'].includes(params.get('by')) ? params.get('by') : 'company';
     const list = all.filter((b) => (year === 'all' || String(b.fiscalYear) === year) && (company === 'all' || b.company === company) && (type === 'all' || b.type === type));
-    const q = (o) => '#/dashboard?' + Object.entries(Object.assign({ year, company, type, by }, o)).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
+    const supplier = params.get('supplier') || 'all';
+    const q = (o) => '#/dashboard?' + Object.entries(Object.assign({ year, company, type, by }, supplier !== 'all' ? { supplier } : {}, o)).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
 
     // ---- รวมยอด
     const rows = list.map((b) => ({ b, u: usage(b) }));
@@ -6044,6 +6122,7 @@
         '<span class="chart-label">' + monthLabel(k) + '</span></div>').join('') + '</div>';
     }
     const monthly = '<section class="card"><div class="section-head"><h2 class="section-title">ตัดงบรายเดือน (6 เดือนล่าสุด)</h2></div>' + chart + '</section>';
+    const supplierCard = supplierSection(list, supplier, q, sel, kpi);
 
     // ---- งานที่ต้องทำ
     const mineReq = db.requests.filter((r) => r.requesterId === u.id || proxyOf(budgetById(r.budgetId)));
@@ -6097,7 +6176,8 @@
       kpi('จองไว้ (ยังไม่ตัดงบ)', money(tot.reserved), pctText(tot.reserved, tot.approved) + ' ของงบ') +
       kpi('คงเหลือ', moneyCell(tot.remaining), pctText(tot.remaining, tot.approved) + ' ของงบ', tot.remaining < 0 ? 'bad' : '') + '</div>' +
       '<div class="card dash-bar">' + usageBar(Object.assign({}, tot)) + '</div>' +
-      '<div class="dash-grid"><div class="dash-main">' + breakdown + monthly + '</div><aside class="dash-side">' + tasksCard + watchCard + '</aside></div>';
+      '<div class="dash-grid"><div class="dash-main">' + breakdown + monthly + '</div><aside class="dash-side">' + tasksCard + watchCard + '</aside></div>' +
+      supplierCard; // เต็มความกว้าง (ตารางธุรกรรมกว้าง)
   }
 
   function bindDashboard() {
@@ -8213,7 +8293,7 @@
   // ข้อมูลหลัก (db.master) ไม่อยู่ในชั้นนี้ — เก็บแยกที่ v2_master (loadRemoteMaster / bindMaster)
   // แอปแก้ข้อมูลใน db แล้วเรียก save() ตามเดิม → save() ตั้งเวลาให้ syncPush() ส่งเฉพาะเอกสารที่เปลี่ยน (เทียบกับ snapshot ล่าสุดที่ตรงกับเซิร์ฟเวอร์)
   // เลขเวอร์ชันสคีมาที่เว็บนี้ต้องการ — ต้องเท่ากับ v2_schema_version() ใน supabase/schema_v2b.sql (ตรวจด้วย supabase/tests/check_schema.js)
-  const SCHEMA_VERSION = 17;
+  const SCHEMA_VERSION = 18;
   let schemaStale = false; // ฐานข้อมูลยังไม่ได้รันสคีมาล่าสุด → แสดงแถบเตือน
   async function checkSchemaVersion() {
     try {
