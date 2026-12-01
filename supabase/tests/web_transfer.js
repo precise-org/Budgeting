@@ -1,6 +1,7 @@
 /*
  * ทดสอบ (หน้าเว็บจริง ↔ Supabase จำลอง ↔ Postgres · เปิดกฎฐานข้อมูล):
  *   ผู้คุมงบแก้ข้อมูลงบที่เปิดใช้แล้ว + โอนงบให้ Business คนอื่น → ใบเบิกเดิมย้ายตาม · เจ้าของใหม่เห็นใบเบิกเดิม
+ *   งบที่ยังไม่มีเจ้าของในระบบ (Import ใส่ชื่อเป็นข้อความ): ช่องเจ้าของงบมีให้เลือก → หน่วยงานขึ้นตามเจ้าของ → โอนได้
  *   จัดซื้อแก้ / ลบ PR/PO ที่ตัวเองบันทึก (ก่อนปิดยอด) · ไม่เห็นปุ่มกับ PO ของคนอื่น
  *   PGDATABASE=sp node web_transfer.js
  */
@@ -33,6 +34,10 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
     items: [{ id: 'cai', code: 'CPX-1-01', name: 'รายการ', qty: '', unit: '', amount: 100000, vat: 0 }], history: [], attachments: [], meeting: { no: 'มติ 1' }, createdBy: ids.biz, createdAt: now,
     financeOwner: '', submittedAt: now, revisions: [{ no: 0, at: now, by: ids.ctrl, note: '', total: 100000, items: [] }], activatedAt: now };
   await sql("insert into public.v2_docs (kind,id,company,owner_id,requester_id,budget_id,department,data,version,deleted,updated_by) values ('budget','ca','PBI',$1::text,'','','ฝ่ายเก่า',$2::jsonb,1,false,$1::uuid)", [ids.biz, JSON.stringify(budget)]);
+  // งบที่ยังไม่มีเจ้าของในระบบ (ชื่อจากไฟล์ Import)
+  const noOwner = Object.assign({}, budget, { id: 'cn', code: 'CPX-NO', name: 'งบไม่มีเจ้าของ', ownerId: '', ownerName: 'คุณนำเข้า', department: '',
+    items: [{ id: 'cni', code: 'CPX-NO-01', name: 'รายการ', qty: '', unit: '', amount: 50000, vat: 0 }] });
+  await sql("insert into public.v2_docs (kind,id,company,owner_id,requester_id,budget_id,department,data,version,deleted,updated_by) values ('budget','cn','PBI','','','','',$1::jsonb,1,false,$2::uuid)", [JSON.stringify(noOwner), ids.ctrl]);
   const req = (id, status, cuts) => ({ id, no: 'REQ-' + id, docNo: 'CAPEX-2026-' + id, budgetId: 'ca', type: 'CAPEX', itemId: 'cai', useType: 'prpo', requesterId: ids.biz, createdAt: now, status, cutRule: 2,
     purpose: 'ทดสอบ', payee: 'ผู้รับเงิน', lines: [{ itemId: 'cai', description: 'รายการ', amountBeforeVat: 5000, vat: 0, amount: 5000, supplier: 'ผู้รับเงิน' }], amountBeforeVat: 5000, vat: 0, amount: 5000,
     paymentPlan: { mode: 'single', installments: [] }, paymentTerms: 'จ่ายครั้งเดียว', payments: [], cuts, attachments: [], history: [], events: [],
@@ -87,6 +92,15 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
     'budget info + transfer saved: ' + JSON.stringify({ name: bd.data.name, owner: bd.data.ownerId === ids.biz2, dept: bd.data.department }));
   const rd = await doc('request', 'rq');
   ok(rd.owner_id === ids.biz2 && rd.department === 'ฝ่ายใหม่', 'existing request moved to new owner/department');
+  // งบที่ยังไม่มีเจ้าของ: มีช่องว่างให้เลือก (ไม่แสดงคนแรกแบบไม่ได้เลือกจริง) → เลือกแล้วหน่วยงานขึ้น → บันทึกได้
+  await go(ctl, '#/budget/cn/info');
+  ok(await ctl.inputValue('#budgetInfoForm [name=ownerId]') === '' && /คุณนำเข้า/.test(await ctl.textContent('#budgetInfoForm [name=ownerId]')), 'no-owner budget: owner select starts empty and shows the imported name');
+  await ctl.selectOption('#budgetInfoForm [name=ownerId]', ids.biz2);
+  ok(await ctl.inputValue('#budgetInfoForm [name=department]') === 'ฝ่ายใหม่', 'no-owner budget: department fills from chosen owner');
+  await ctl.click('#budgetInfoForm button[type=submit]'); await ctl.waitForTimeout(1500);
+  const cn = await doc('budget', 'cn');
+  ok(cn.owner_id === ids.biz2 && cn.data.ownerId === ids.biz2 && cn.data.department === 'ฝ่ายใหม่' && cn.department === 'ฝ่ายใหม่' && !cn.data.ownerName
+    && /คุณนำเข้า → บิสใหม่/.test(JSON.stringify(cn.data.history)), 'no-owner budget assigned on server: ' + JSON.stringify({ owner: cn.owner_id === ids.biz2, dept: cn.department }));
   ok(!ctl.errs.length, 'controller page errors: ' + ctl.errs.join(' | '));
 
   // ---- เจ้าของงบคนใหม่เห็นงบและใบเบิกเดิม

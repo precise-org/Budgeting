@@ -1819,7 +1819,7 @@
       ? '<section class="card copy-card" id="copyPanel"' + (copySrc ? '' : ' hidden') + '><div class="copy-row"><label class="field"><span>คัดลอกจากงบที่มีอยู่</span><div class="select-wrap"><select id="copyFrom" aria-label="งบที่จะคัดลอก">' +
         '<option value="">— เลือกงบ —</option>' + copyList.map((x) => opt(x.id, TYPE_SHORT[x.type] + ' · ' + x.code + ' · ' + x.name + ' · ปี ' + x.fiscalYear, copySrc ? copySrc.id : '')).join('') + '</select></div></label>' +
         '<button type="button" class="btn" id="copyBtn" disabled>คัดลอก</button></div>' +
-        '<p class="muted small-note">ใช้งบเดิมเป็นต้นแบบ: ดึงประเภทงบ บริษัท หน่วยงาน ข้อมูล Priority ชื่อ และรายการหลักพร้อมวงเงินมาใส่ฟอร์ม · รหัสโครงการต้องกรอกใหม่ · ไม่คัดลอก Item ย่อย / ข้อมูลการอนุมัติ / ไฟล์แนบ</p></section>'
+        '<p class="muted small-note">ใช้งบเดิมเป็นต้นแบบ: ดึงประเภทงบ บริษัท หน่วยงาน ข้อมูล Priority ชื่อ และรายการหลักพร้อมวงเงินมาใส่ฟอร์ม · รหัสโครงการต้องกรอกใหม่ · ไม่คัดลอก Item ย่อย / ข้อมูลการอนุมัติ / ไฟล์แนบ · <strong>OPEX (Business)</strong>: คัดลอกทุกอย่าง (รวม Item ย่อยและ GL) เป็นงบร่างทันที รหัสเติม -COPY ให้แก้ก่อนส่ง</p></section>'
       : '';
     const copyNote = copySrc
       ? '<div class="alert info">คัดลอกจาก <strong>' + esc(copySrc.code) + '</strong> ' + esc(copySrc.name) + ' แล้ว — กรอกรหัสโครงการใหม่ และปรับชื่อ / วงเงินตามงบนี้ได้ · <a href="#/budget/new">เริ่มใหม่โดยไม่คัดลอก</a></div>'
@@ -1927,6 +1927,34 @@
     const sel = current || (ds.length === 1 ? ds[0] : '');
     return (ds.length === 1 && !extra.length ? '' : '<option value="">— เลือกหน่วยงาน —</option>') + ds.concat(extra).map((d) => opt(d, d + (ds.includes(d) ? '' : ' (ไม่ตรงกับหน่วยงานของเจ้าของงบ)'), sel)).join('');
   }
+  /** คัดลอกงบ OPEX เป็นงบร่างทันที (Business เจ้าของงบ): ทุกอย่างของงบ (Item หลัก + Item ย่อย + วงเงิน + GL + ข้อมูลโครงการ / Priority / ปีงบ) ·
+   *  ไม่ติดไป: หลักฐานการอนุมัติ / ไฟล์แนบ / ประวัติ / Plan Cashflow / การใช้งบ · รหัสโครงการเติม -COPY (ต้องไม่ซ้ำ) · ตั้งเป็น "ยังกรอกไม่ครบ" ให้ตรวจผ่านฟอร์มก่อนส่ง */
+  const copiesAsDraft = (src) => !!src && src.type === 'CBS' && budgetFormMode(null) === 'draft';
+  function copyOpexAsDraft(src) {
+    if (!copiesAsDraft(src)) return;
+    const taken = (c) => db.budgets.some((x) => x.code === c && x.state !== 'cancelled');
+    let code = src.code + '-COPY';
+    for (let n = 2; taken(code); n++) code = src.code + '-COPY' + n;
+    if (!confirm('คัดลอก ' + src.code + ' เป็นงบร่างใหม่ (รหัส ' + code + ') ?')) return;
+    let items = sortedItems(src).filter((it) => String(it.code || '').trim());
+    if (!items.length) items = [{ code: '1', name: src.name, amount: budgetTotal(src), vat: 0 }];
+    items = items.map((it) => Object.assign(JSON.parse(JSON.stringify(it)), { id: nextId('i') }));
+    const at = new Date().toISOString();
+    const ownerId = isProxy() ? src.ownerId : me().id;
+    const target = {
+      id: nextId('b'), createdAt: at, createdBy: me().id, attachments: [], history: [], revisions: [], state: 'draft',
+      type: 'CBS', structure: 'items', code, name: src.name, company: src.company, fiscalYear: src.fiscalYear,
+      department: deptsOf(user(ownerId)).includes(src.department) ? src.department : '', ownerId, ownerName: '', note: src.note || '',
+      listGroup: src.listGroup || '', priorityGroup: src.priorityGroup || '', investGroup: '', priorityReason: src.priorityReason || '', financeOwner: src.financeOwner || '',
+      items, incomplete: true, copiedFrom: src.code
+    };
+    addHistory(target, 'คัดลอกจากงบ ' + src.code + ' เป็นงบร่าง', '', 'งบ ' + code);
+    db.budgets.push(target);
+    save();
+    setFlash('success', 'คัดลอก ' + src.code + ' เป็นงบร่าง ' + code + ' แล้ว — แก้รหัสโครงการ / ปีงบ / วงเงินตามต้องการ แล้วกด "บันทึกและสร้างงบ"');
+    go('#/budget/' + target.id + '/edit');
+  }
+
   function bindBudgetForm() {
     const form = document.getElementById('budgetForm');
     if (!form) return;
@@ -1939,6 +1967,8 @@
       copySel.addEventListener('change', () => { copyBtn.disabled = !copySel.value; });
       copyBtn.addEventListener('click', () => {
         if (!copySel.value) return;
+        const src = budgetById(copySel.value);
+        if (copiesAsDraft(src)) { copyOpexAsDraft(src); return; }
         if (form.elements.code.value.trim() && !confirm('ข้อมูลที่กรอกไว้ในฟอร์มนี้จะถูกแทนที่ด้วยข้อมูลที่คัดลอก ต้องการดำเนินการต่อ?')) return;
         go('#/budget/new?copy=' + copySel.value);
       });
@@ -2241,7 +2271,11 @@
     }
     if (editable) actions.push('<a class="btn" href="#/budget/' + b.id + '/edit">แก้ไขร่าง</a>');
     // คัดลอกเป็นงบใหม่: Business เจ้าของงบ (ทุกประเภท) · ผู้คุมงบ (ทุกงบ — ลงให้ Business)
-    if (state !== 'cancelled' && ((acts && can('budget.create') && !proxyOnly()) || (!can('budget.create') && can('budget.manage')))) actions.push('<a class="btn" href="#/budget/new?copy=' + b.id + '">คัดลอกเป็นงบใหม่</a>');
+    if (state !== 'cancelled' && ((acts && can('budget.create') && !proxyOnly()) || (!can('budget.create') && can('budget.manage')))) {
+      // OPEX ของ Business: คัดลอกทุกอย่างเป็นงบร่างทันที (copyOpexAsDraft) · อื่นๆ เปิดฟอร์มสร้างงบที่เติมข้อมูลไว้
+      actions.push(copiesAsDraft(b) ? '<button type="button" class="btn" id="copyOpexDraft" data-id="' + b.id + '">คัดลอกเป็นงบใหม่</button>'
+        : '<a class="btn" href="#/budget/new?copy=' + b.id + '">คัดลอกเป็นงบใหม่</a>');
+    }
     const setupEdit = b.setup && waitingOpen(b) && can('budget.manage');
     if (setupEdit) actions.push('<a class="btn" href="#/budget/' + b.id + '/edit">แก้ไขงบ</a>');
     if (canEditBudgetInfo(b)) actions.push('<a class="btn" href="#/budget/' + b.id + '/info">แก้ข้อมูล / โอนงบ</a>');
@@ -2373,7 +2407,9 @@
     // ---- หลักฐานการอนุมัติ (CAPEX: มติที่ประชุม · CBS: เอกสารอนุมัติผู้บริหาร)
     const ap = apprOf(b.type);
     let evidence = '<h2>' + ap.title + ' / หลักฐานการอนุมัติ</h2><section class="card evidence-card">';
-    if (editable && b.incomplete) {
+    if (editable && b.incomplete && b.copiedFrom) {
+      evidence += '<div class="alert warn">ร่างนี้คัดลอกมาจาก ' + esc(b.copiedFrom) + ' — <a href="#/budget/' + b.id + '/edit">แก้ไขร่าง</a> ตรวจรหัสโครงการ (ระบบเติม -COPY ไว้) ปีงบประมาณ ชื่อ และวงเงิน แล้วกด "บันทึกและสร้างงบ" ก่อน จึงจะแนบเอกสารอนุมัติและส่งให้ผู้คุมงบตรวจได้</div>';
+    } else if (editable && b.incomplete) {
       evidence += '<div class="alert warn">ร่างนี้ยังกรอกไม่ครบ — <a href="#/budget/' + b.id + '/edit">แก้ไขร่าง</a> ให้ครบแล้วกด "บันทึกและสร้างงบ" ก่อน จึงจะแนบหลักฐานและส่งอนุมัติได้</div>';
     } else if (editable) {
       evidence += '<form id="submitBudget" data-id="' + b.id + '"><div class="form-grid">' +
@@ -2464,6 +2500,8 @@
 
   function bindBudgetDetail() {
     bindOpenSection();
+    const copyDraft = document.getElementById('copyOpexDraft');
+    if (copyDraft) copyDraft.addEventListener('click', () => copyOpexAsDraft(budgetById(copyDraft.dataset.id)));
     const sub = document.getElementById('submitBudget');
     const cancel = document.getElementById('cancelBudget');
     const verify = document.getElementById('verifyBudget');
@@ -4242,7 +4280,9 @@
       field('หมายเหตุ', '<textarea name="note" rows="2">' + esc(b.note || '') + '</textarea>', ' class="field full"') +
       '</div></section>' +
       '<section class="card form-section"><h2 class="section-title">โอนงบ (เจ้าของงบ)</h2><p class="muted section-hint">เปลี่ยนเจ้าของงบ = Business คนใหม่เห็นและทำรายการของงบนี้ต่อ (รวมใบเบิก / คำขอเพิ่มงบเดิม) · หน่วยงานของงบต้องเป็นหน่วยงานของเจ้าของงบคนใหม่</p><div class="form-grid">' +
-      field('Business เจ้าของงบ', select('ownerId', requesters.map((x) => opt(x.id, x.name + (x.title ? ' — ' + x.title : '') + (x.id === b.ownerId ? ' (ปัจจุบัน)' : ''), b.ownerId)).join(''), ' required')) +
+      // งบที่ยังไม่มีเจ้าของในระบบ (เช่น Import ที่ใส่ชื่อเป็นข้อความ): ต้องมีช่องว่างให้เลือก — ไม่งั้นแสดงคนแรกแต่ไม่ได้เลือกจริง หน่วยงานไม่ขึ้น
+      field('Business เจ้าของงบ', select('ownerId', (requesters.some((x) => x.id === b.ownerId) ? '' : '<option value="">— เลือก Business เจ้าของงบ —' + (b.ownerName ? ' (เดิม: ' + esc(b.ownerName) + ')' : '') + '</option>') +
+        requesters.map((x) => opt(x.id, x.name + (x.title ? ' — ' + x.title : '') + (x.id === b.ownerId ? ' (ปัจจุบัน)' : ''), b.ownerId)).join(''), ' required')) +
       field('หน่วยงานของงบ', select('department', budgetDeptOptions(b.ownerId, b.department), ' required')) +
       '</div></section>' +
       '<div class="actions"><button class="btn primary" type="submit">บันทึก</button><a class="btn" data-back href="#/budget/' + esc(b.id) + '">ยกเลิก</a></div></form>';
@@ -4267,7 +4307,7 @@
       if (f.meetingNo && (b.meeting.no || '') !== f.meetingNo.value.trim()) changed.push('meeting');
       const transfer = f.ownerId.value !== b.ownerId, deptMove = f.department.value !== b.department;
       if (!changed.length && !transfer && !deptMove) { go('#/budget/' + b.id); return; }
-      const oldOwner = userName(b.ownerId);
+      const oldOwner = b.ownerId ? userName(b.ownerId) : (b.ownerName || 'ยังไม่มีเจ้าของ');
       Object.assign(b, next, { department: f.department.value, updatedAt: new Date().toISOString(), updatedBy: me().id });
       if (f.meetingNo) b.meeting = Object.assign({}, b.meeting, { no: f.meetingNo.value.trim() });
       if (changed.length) addHistory(b, 'ผู้คุมงบแก้ข้อมูลงบ', changed.length + ' ช่อง', 'งบ ' + b.code);
@@ -7495,7 +7535,7 @@
       ['ตั้งงบ', 'หลักฐานที่ต้องแนบ', 'ไฟล์มติที่ประชุมอย่างน้อย 1 ไฟล์ + เลขที่มติ'],
       ['ปรับงบ', 'ผู้คุมงบลดงบได้ไหม', 'ได้ ต้องใส่เหตุผล ลดไม่ได้เกินยอดคงเหลือ'],
       ['ปรับงบ', 'ผู้บริหารสั่งตัดงบต้องแนบเอกสารไหม', 'ยังไม่บังคับแนบ (ใส่เหตุผลอย่างเดียว)'],
-      ['ปรับงบ', 'ปิดปีงบ: งบเหลือหมดสิทธิ์หรือยกไป', 'ยังไม่ได้ทำ — งบปีก่อนยังใช้ต่อได้เหมือนเดิม'],
+      ['ปรับงบ', 'ปิดปีงบ: งบเหลือหมดสิทธิ์หรือยกไป', 'ยกไปปีถัดไป — งบที่เปิดใช้แล้วใช้ต่อได้ข้ามปีจนกว่ายอดคงเหลือจะหมด (ไม่มีวันหมดอายุตามปีงบ) · รายการ / รายงานยังจัดอยู่ในปีงบเดิมของงบนั้น'],
       ['ปรับงบ', 'มีงบกลาง/งบสำรองไหม', 'ไม่มี — โยกตรงจากรายการ/โครงการหนึ่งไปอีกที่'],
       ['ปรับงบ', 'โยก/ลดงบแล้วแจ้งเจ้าของงบไหม', 'บันทึกในประวัติของงบทั้งสองฝั่ง (ยังไม่มีแจ้งเตือน)'],
       ['ระบบ', 'ส่งออกข้อมูล (Excel)', 'เมนู "ส่งออกข้อมูล (Excel)" สำหรับผู้คุมงบและ Admin (สิทธิ์ data.export) · กรองปีงบ / บริษัท / ประเภทงบ · แผ่นงาน: งบประมาณ, Item, เบิกใช้งบ, รายการในใบ, ตัดงบ-จ่ายเงิน, ปรับงบ (INC/TRF/DEC), Plan Cashflow · ตัวเลขเป็นตัวเลขจริงใน Excel (รวม/กรองได้) · รอยืนยันกับฝ่ายบัญชีว่าต้องการคอลัมน์ / รูปแบบเพิ่มเติม (เช่น รูปแบบนำเข้าระบบบัญชี)'],
@@ -7517,7 +7557,7 @@
       ['ใช้งบ', 'รายการของงบรวมโครงการ', 'งบที่ไม่มี Item (CAPEX / OPEX) ตอนขอเบิกพิมพ์ชื่อรายการเอง ไม่ต้องเลือกหมวด · ถ้าชื่อตรงกับหมวดค่าใช้จ่ายในข้อมูลหลัก OPEX จะได้ GL ตั้งต้นของหมวดนั้น'],
       ['OPEX', 'Item ของงบ OPEX', 'ต้องมี Item เสมอ (ไม่มีงบรวมทั้งโครงการ) · Item หลัก (1, 2, 3) กำหนดตอนตั้งงบพร้อมวงเงิน ไม่มีจำนวน/หน่วย · Item ย่อยได้ 3 ระดับ (1 → 1.1 → 1.1.1) เพิ่มได้เรื่อย ๆ หลังงบเปิดใช้แล้ว · รหัสโครงการและรหัส Item ผู้สร้างงบตั้งเอง โดย Business เจ้าของงบหรือผู้คุมงบ (ไม่ต้องอนุมัติซ้ำ ยอดงบรวมไม่เปลี่ยน)'],
       ['OPEX', 'วงเงินของ Item ย่อย', 'เงื่อนไขเดียว: รวมกันต้องไม่เกินวงเงิน Item หลัก (ถ้า 1.1 กำหนดวงเงินไว้ 1.1.x ต้องรวมไม่เกิน 1.1 ด้วย เพื่อให้ยอดคงเหลือสอดคล้องกัน) · จะกำหนดหรือไม่กำหนดวงเงินของ Item ย่อยก็ได้ (ไม่กำหนด = ใช้วงเงินของ Item แม่) · จำนวน/หน่วย กรอกที่ Item ย่อย · Item ย่อยที่กำหนดวงเงินถูกตรวจทั้งวงเงินตัวเองและวงเงิน Item หลัก · Item ย่อยที่มีการขอใช้แล้ว แก้รหัส/ลบไม่ได้'],
-      ['ตั้งงบ', 'คัดลอกงบอื่น', 'หน้าสร้างงบมีปุ่ม "คัดลอกงบอื่น" (และปุ่ม "คัดลอกเป็นงบใหม่" ในหน้างบ) — Business คัดลอกได้จากงบของตนเองทั้ง CAPEX และ OPEX · ผู้คุมงบคัดลอกได้จากทุกงบ · ดึงประเภท บริษัท หน่วยงาน ข้อมูล Priority ชื่อ และรายการหลักพร้อมวงเงิน · รหัสโครงการต้องกรอกใหม่ · ไม่คัดลอก Item ย่อย / ข้อมูลอนุมัติ / ไฟล์แนบ'],
+      ['ตั้งงบ', 'คัดลอกงบอื่น', 'หน้าสร้างงบมีปุ่ม "คัดลอกงบอื่น" (และปุ่ม "คัดลอกเป็นงบใหม่" ในหน้างบ) — Business คัดลอกได้จากงบของตนเองทั้ง CAPEX และ OPEX · ผู้คุมงบคัดลอกได้จากทุกงบ · ดึงประเภท บริษัท หน่วยงาน ข้อมูล Priority ชื่อ และรายการหลักพร้อมวงเงิน · รหัสโครงการต้องกรอกใหม่ · ไม่คัดลอก Item ย่อย / ข้อมูลอนุมัติ / ไฟล์แนบ · OPEX ของ Business: คัดลอกทุกอย่าง (Item หลัก + Item ย่อย + วงเงิน + GL + ปีงบ / ชื่อ / Priority) เป็นงบร่างทันที รหัสโครงการเติม -COPY — แก้ในฟอร์มแล้วกด "บันทึกและสร้างงบ" ก่อนส่ง (ไม่ติดหลักฐานอนุมัติ / ไฟล์แนบ / Plan Cashflow)'],
       ['OPEX', 'ขั้นตอนการใช้งบ OPEX', 'เหมือน CAPEX ทุกขั้น: ขอเบิกใช้งบ (4 ประเภท) → ผู้คุมงบตรวจสอบ → ตัดงบตามประเภท → ปิดยอดคืนส่วนต่าง · ขอเกินงบรายการต้องมี Note · ไม่ใช้ Memo'],
       ['OPEX', 'การอนุมัติงบ OPEX (ตั้งงบ / เพิ่มงบ)', 'ไม่เข้าบอร์ด — ให้ผู้บริหารอนุมัติ: แนบเอกสารอนุมัติ + เลขที่เอกสาร + ชื่อผู้บริหารที่อนุมัติ แล้วผู้คุมงบตรวจสอบและยืนยัน (ต้นแบบนี้ผู้บริหารอนุมัตินอกระบบ แล้วแนบหลักฐาน)'],
       ['OPEX', 'ผู้บริหารที่อนุมัติ ต้องเป็นผู้ใช้ในระบบไหม', 'ไม่ — พิมพ์ชื่อ/ตำแหน่งและแนบหลักฐาน (ถ้าต้องการให้ผู้บริหารกดอนุมัติในระบบ จะเพิ่มบทบาท "ผู้บริหาร" ภายหลัง)'],
@@ -8128,7 +8168,7 @@
   // ข้อมูลหลัก (db.master) ไม่อยู่ในชั้นนี้ — เก็บแยกที่ v2_master (loadRemoteMaster / bindMaster)
   // แอปแก้ข้อมูลใน db แล้วเรียก save() ตามเดิม → save() ตั้งเวลาให้ syncPush() ส่งเฉพาะเอกสารที่เปลี่ยน (เทียบกับ snapshot ล่าสุดที่ตรงกับเซิร์ฟเวอร์)
   // เลขเวอร์ชันสคีมาที่เว็บนี้ต้องการ — ต้องเท่ากับ v2_schema_version() ใน supabase/schema_v2b.sql (ตรวจด้วย supabase/tests/check_schema.js)
-  const SCHEMA_VERSION = 15;
+  const SCHEMA_VERSION = 16;
   let schemaStale = false; // ฐานข้อมูลยังไม่ได้รันสคีมาล่าสุด → แสดงแถบเตือน
   async function checkSchemaVersion() {
     try {

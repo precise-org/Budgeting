@@ -279,12 +279,15 @@ insert into public.v2_docs (kind, id, company, owner_id, requester_id, budget_id
   ('budget', 'vz_setup',  'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CAPEX', 'pending_open', 5, '{"setup":true}'), 1, false),
   ('budget', 'vz_active', 'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CBS', 'active', 5), 1, false),
   ('budget', 'vz_cxl_d',  'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CBS', 'cancelled', 5), 1, false),
-  ('budget', 'vz_cxl_s',  'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CBS', 'cancelled', 5, '{"submittedAt":"2026-01-01"}'), 1, false);
+  ('budget', 'vz_cxl_s',  'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CBS', 'cancelled', 5, '{"submittedAt":"2026-01-01"}'), 1, false),
+  -- ส่งกลับให้แก้ (ขั้นอนุมัติ / ขั้นขอดำเนินการใช้งบ): เรื่องระหว่างผู้คุมงบกับเจ้าของงบ — ผู้ดูแบบสรุปไม่เห็น
+  ('budget', 'vz_ret2',   'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CBS', 'returned', 5, '{"submittedAt":"2026-01-01"}'), 1, false),
+  ('budget', 'vz_oret',   'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CAPEX', 'open_returned', 5, '{"setup":true}'), 1, false);
 set role authenticated;
 select pg_temp.as_user(5);
-select pg_temp.ok(pg_temp.bids() = 'vz_active,vz_cxl_d,vz_cxl_s,vz_draft,vz_return,vz_review,vz_setup', 'เจ้าของงบเห็นงบของตัวเองทุกสถานะ (' || pg_temp.bids() || ')');
+select pg_temp.ok(pg_temp.bids() = 'vz_active,vz_cxl_d,vz_cxl_s,vz_draft,vz_oret,vz_ret2,vz_return,vz_review,vz_setup', 'เจ้าของงบเห็นงบของตัวเองทุกสถานะ (' || pg_temp.bids() || ')');
 select pg_temp.as_user(2);
-select pg_temp.ok(pg_temp.bids() = 'vz_active,vz_cxl_s,vz_return,vz_review,vz_setup', 'ผู้คุมงบเห็นเฉพาะงบที่ส่งแล้ว — ไม่เห็นร่างที่ยังไม่ส่ง (เจ้าของงบเห็นคนเดียว) (' || pg_temp.bids() || ')');
+select pg_temp.ok(pg_temp.bids() = 'vz_active,vz_cxl_s,vz_oret,vz_ret2,vz_return,vz_review,vz_setup', 'ผู้คุมงบเห็นเฉพาะงบที่ส่งแล้ว — ไม่เห็นร่างที่ยังไม่ส่ง (เจ้าของงบเห็นคนเดียว) (' || pg_temp.bids() || ')');
 -- ร่างที่ยังไม่ส่ง: ผู้คุมงบแก้ / ส่ง / ยกเลิก / ลบ / สร้างแทนไม่ได้
 select pg_temp.ok(pg_temp.try_save('budget', 'vz_draft', 1, pg_temp.bud('CBS', 'draft', 5, '{"name":"ผู้คุมงบแก้ร่าง"}')) like '%ร่างงบที่ยังไม่ส่งแก้ได้เฉพาะเจ้าของงบ%', 'ผู้คุมงบแก้ร่างที่ยังไม่ส่งไม่ได้');
 select pg_temp.ok(pg_temp.try_save('budget', 'vz_draft', 1, pg_temp.bud('CBS', 'review', 5)) like '%ร่างงบที่ยังไม่ส่งแก้ได้เฉพาะเจ้าของงบ%', 'ผู้คุมงบส่งร่างของ Business เข้ารออนุมัติแทนไม่ได้');
@@ -295,11 +298,11 @@ select pg_temp.ok(pg_temp.try_save('budget', 'vz_new_draft', 0, pg_temp.bud('CBS
 select pg_temp.ok(pg_temp.try_save('budget', 'vz_return', 1, pg_temp.bud('CBS', 'cancelled', 5, '{"submittedAt":"2026-01-01"}')) = 'OK', 'ผู้คุมงบยกเลิกงบที่ส่งกลับแล้วได้');
 select pg_temp.ok(pg_temp.try_save('budget', 'vz_setup', 1, pg_temp.bud('CAPEX', 'cancelled', 5, '{"setup":true}')) = 'OK', 'ผู้คุมงบยกเลิกงบที่ลงไว้ยังไม่เปิดใช้ได้');
 select pg_temp.as_user(4);
-select pg_temp.ok(pg_temp.bids() = 'vz_active,vz_cxl_s,vz_return,vz_review,vz_setup', 'จัดซื้อเห็นเฉพาะงบที่ส่งตรวจแล้ว ไม่เห็นงบร่าง / งบที่ยกเลิกทั้งที่ไม่เคยส่ง (' || pg_temp.bids() || ')');
+select pg_temp.ok(pg_temp.bids() = 'vz_active,vz_cxl_s,vz_return,vz_review,vz_setup', 'จัดซื้อไม่เห็นงบที่ถูกส่งกลับให้แก้ (vz_ret2 / vz_oret) · เห็นเฉพาะงบที่ส่งตรวจแล้ว ไม่เห็นงบร่าง / งบที่ยกเลิกทั้งที่ไม่เคยส่ง (' || pg_temp.bids() || ')');
 select pg_temp.as_user(1);
-select pg_temp.ok(pg_temp.bids() = 'vz_active,vz_cxl_s,vz_return,vz_review,vz_setup', 'Admin เห็นเฉพาะงบที่ส่งตรวจแล้ว (' || pg_temp.bids() || ')');
+select pg_temp.ok(pg_temp.bids() = 'vz_active,vz_cxl_s,vz_return,vz_review,vz_setup', 'Adminไม่เห็นงบที่ถูกส่งกลับให้แก้ (vz_ret2 / vz_oret) ·  เห็นเฉพาะงบที่ส่งตรวจแล้ว (' || pg_temp.bids() || ')');
 select pg_temp.as_user(10);
-select pg_temp.ok(pg_temp.bids() = 'vz_active,vz_cxl_s,vz_return,vz_review,vz_setup', 'บัญชีเห็นเฉพาะงบที่ส่งตรวจแล้ว (' || pg_temp.bids() || ')');
+select pg_temp.ok(pg_temp.bids() = 'vz_active,vz_cxl_s,vz_return,vz_review,vz_setup', 'บัญชีไม่เห็นงบที่ถูกส่งกลับให้แก้ (vz_ret2 / vz_oret) · เห็นเฉพาะงบที่ส่งตรวจแล้ว (' || pg_temp.bids() || ')');
 select pg_temp.as_user(9);
 select pg_temp.ok(pg_temp.bids() = 'vz_active', 'ธุรการเห็นเฉพาะงบที่เปิดใช้แล้วของหน่วยงาน (' || pg_temp.bids() || ')');
 select pg_temp.as_user(6);

@@ -111,7 +111,11 @@ language sql stable security definer set search_path = public as $$
       or (p_kind <> 'budget' and p_owner = u.id::text)
       or (public._v2_sees_all(u.roles) and public._v2_company_ok(u, p_company)
           and (p_kind <> 'budget'
-               or not (x.st = 'draft' or (x.st = 'cancelled' and not x.submitted and not x.setup))))
+               or not (x.st = 'draft' or (x.st = 'cancelled' and not x.submitted and not x.setup)))
+          -- งบที่ผู้คุมงบส่งกลับให้แก้ เป็นเรื่องระหว่างผู้คุมงบกับ Business เจ้าของงบ — ผู้ดูแบบสรุป (จัดซื้อ / บัญชี / Admin) ไม่เห็น
+          -- (เงื่อนไขเดียวกับ _v2_summary_viewer — ใส่ตรงนี้เพราะฟังก์ชันนั้นประกาศทีหลัง)
+          and not (p_kind = 'budget' and x.st in ('returned', 'open_returned')
+                   and not (x.perms && array['budget.manage', 'budget.verify', 'budget.adjust', 'request.decide', 'cut.record'])))
       or (x.perms @> array['business.proxy'] and p_department <> '' and p_department = any (u.departments)
           and (p_kind <> 'budget' or x.st = 'active'))
   from x
@@ -779,6 +783,6 @@ grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(time
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 15 $$;
+language sql immutable set search_path = public as $$ select 16 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;
