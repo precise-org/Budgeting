@@ -1351,7 +1351,7 @@
   /** ผู้คุมงบต้องบันทึกการตัดงบหรือปิดยอด (ใบกฎเก่า + PR/PO ที่จัดซื้อออก PO แล้วรอผู้คุมงบยืนยันยอด) */
   const needsCut = (r) => r.status === 'approved' && !needsPO(r) && !needsClear(r);
   /** ผู้ขอ (Business) หรือธุรการในบริษัทที่มีสิทธิ์ */
-  const isRequesterOrProxy = (r) => r.requesterId === me().id || proxyOf(budgetById(r.budgetId));
+  const isRequesterOrProxy = (r) => { const b = budgetById(r.budgetId); return r.requesterId === me().id || (!!b && b.ownerId === me().id) || proxyOf(b); };
   /** ข้อความสถานะของเอกสาร */
   function statusText(r) {
     if (r.status === 'approved') return 'ออกใบเบิกใช้งบแล้ว';
@@ -2244,6 +2244,7 @@
     if (state !== 'cancelled' && ((acts && can('budget.create') && !proxyOnly()) || (!can('budget.create') && can('budget.manage')))) actions.push('<a class="btn" href="#/budget/new?copy=' + b.id + '">คัดลอกเป็นงบใหม่</a>');
     const setupEdit = b.setup && waitingOpen(b) && can('budget.manage');
     if (setupEdit) actions.push('<a class="btn" href="#/budget/' + b.id + '/edit">แก้ไขงบ</a>');
+    if (canEditBudgetInfo(b)) actions.push('<a class="btn" href="#/budget/' + b.id + '/info">แก้ข้อมูล / โอนงบ</a>');
     if (!brief && openFlow(b) && groupLead(b).openMemo && b.type === 'CAPEX' && (own || canViewAll() || actsFor(b))) actions.push('<a class="btn" href="#/budget/' + b.id + '/memo' + (canEditOpenMemo(groupLead(b)) ? '' : '?view=1') + '">Memo ขอดำเนินการใช้งบ</a>');
     if (!brief && !b.setup && (own || canViewAll() || actsFor(b))) actions.push('<a class="btn" href="#/budget/' + b.id + '/form">พิมพ์แบบฟอร์มขออนุมัติ</a>');
     if (manageSub) actions.push('<a class="btn" href="#/budget/' + b.id + '/items">จัดการ Item ย่อย</a>');
@@ -4173,9 +4174,12 @@
     }
     return { code: '', name: '', own: false };
   }
-  /** GL ของบรรทัด: ที่บันทึกในบรรทัด หรือ GL ปัจจุบันของ Item (บัญชีใส่ทีหลัง) */
-  const lineGl = (b, l) => (l.glCode ? { code: l.glCode, name: l.glName || '' }
-    : b.structure === 'project' && l.category ? { code: '', name: '' } : itemGl(b, itemById(b, l.itemId) || { code: '' }));
+  /** GL ของบรรทัด: GL ปัจจุบันของ Item (บัญชีจับคู่ / แก้ได้ทุกเมื่อ → เอกสารและ Export ตามค่าล่าสุด) · Item ไม่มี GL ค่อยใช้ค่าที่บันทึกในบรรทัดตอนอนุมัติ */
+  const lineGl = (b, l) => {
+    const it = !(b.structure === 'project' && l.category) ? itemById(b, l.itemId) : null;
+    const g = it ? itemGl(b, it) : { code: '' };
+    return g.code ? { code: g.code, name: g.name || '' } : { code: l.glCode || '', name: l.glCode ? l.glName || '' : '' };
+  };
   /** Item หลักของ OPEX ที่ยังไม่มี GL */
   const missingGl = (b) => (b.type === 'CBS' && b.structure !== 'project' ? b.items.filter((it) => isMainItem(b, it) && !it.glCode) : []);
   /**
@@ -4212,6 +4216,69 @@
       '<h2>ใส่ GL ครบแล้ว <span class="muted">(' + done.length + ')</span></h2>' + glTable(done);
   }
 
+
+  /** ผู้คุมงบแก้ข้อมูลหัวงบ / โอนงบให้ Business คนอื่น — งบที่ส่งตรวจแล้วทุกสถานะ (ยกเว้นร่าง / ยกเลิก · งบที่ลงไว้รอเปิดใช้ใช้ฟอร์ม "แก้ไขงบ")
+   *  วงเงิน / Item แก้ผ่านปรับงบ · ขอเพิ่มงบ เหมือนเดิม */
+  const canEditBudgetInfo = (b) => !!b && can('budget.manage') && budgetScoped(b) && !['draft', 'cancelled'].includes(b.state || 'active') && !(b.setup && waitingOpen(b));
+  function viewBudgetInfo(id) {
+    const b = budgetById(id);
+    if (!b) return notFound();
+    if (!canEditBudgetInfo(b)) return '<div class="alert error">แก้ข้อมูล / โอนงบได้เฉพาะผู้คุมงบ กับงบที่ส่งตรวจแล้วในบริษัทที่รับผิดชอบ</div>';
+    const field = (label, inner, extra) => '<label class="field"' + (extra || '') + '><span>' + label + '</span>' + inner + '</label>';
+    const select = (name, inner, attrs) => '<div class="select-wrap"><select name="' + name + '"' + (attrs || '') + '>' + inner + '</select></div>';
+    const requesters = USERS.filter((x) => canRequestUser(x) && x.active !== false || x.id === b.ownerId);
+    const finNames = uniq(USERS.filter((x) => permsOf(x).includes('budget.manage')).map((x) => x.name).concat(db.budgets.map((x) => x.financeOwner).filter(Boolean)).concat(b.financeOwner ? [b.financeOwner] : []));
+    return '<div class="page-head"><div><h1>แก้ข้อมูลงบ / โอนงบ · ' + esc(b.code) + '</h1><div class="page-sub">ผู้คุมงบแก้ชื่อและข้อมูลทั่วไป หรือโอนงบให้ Business คนอื่น — วงเงิน / Item แก้ผ่าน "ปรับปรุงงบ" หรือ "ขอเพิ่มงบ"</div></div></div>' +
+      '<div id="formError"></div>' +
+      '<form id="budgetInfoForm" data-id="' + esc(b.id) + '" novalidate><section class="card form-section"><h2 class="section-title">ข้อมูลงบ</h2><div class="form-grid">' +
+      field('ชื่องบ / โครงการ', '<input name="name" required value="' + esc(b.name || '') + '">', ' class="field full"') +
+      field('กลุ่มรายการ', select('listGroup', '<option value="">— ไม่ระบุกลุ่ม —</option>' + optList(db.master.listGroups, 'name', (x) => x.name, b.listGroup || ''))) +
+      field('กลุ่ม Priority', select('priorityGroup', '<option value="">— เลือก —</option>' + optList(db.master.priorityGroups, 'name', (x) => x.name, b.priorityGroup || ''))) +
+      (b.type === 'CAPEX' ? field('กลุ่ม Priority การลงทุน', select('investGroup', '<option value="">— เลือก —</option>' + optList(db.master.investGroups, 'name', (x) => x.name, b.investGroup || ''))) : '') +
+      field('เจ้าของฝ่ายการเงิน (ติดตามร่วม)', select('financeOwner', '<option value="">— เลือก —</option>' + finNames.map((n) => opt(n, n, b.financeOwner || '')).join(''))) +
+      field('เหตุผลสนับสนุน Priority (ย่อ)', '<textarea name="priorityReason" rows="2">' + esc(b.priorityReason || '') + '</textarea>', ' class="field full"') +
+      (b.meeting ? field('เลขที่มติ / อ้างอิงการอนุมัติ', '<input name="meetingNo" value="' + esc(b.meeting.no || '') + '">') : '') +
+      field('หมายเหตุ', '<textarea name="note" rows="2">' + esc(b.note || '') + '</textarea>', ' class="field full"') +
+      '</div></section>' +
+      '<section class="card form-section"><h2 class="section-title">โอนงบ (เจ้าของงบ)</h2><p class="muted section-hint">เปลี่ยนเจ้าของงบ = Business คนใหม่เห็นและทำรายการของงบนี้ต่อ (รวมใบเบิก / คำขอเพิ่มงบเดิม) · หน่วยงานของงบต้องเป็นหน่วยงานของเจ้าของงบคนใหม่</p><div class="form-grid">' +
+      field('Business เจ้าของงบ', select('ownerId', requesters.map((x) => opt(x.id, x.name + (x.title ? ' — ' + x.title : '') + (x.id === b.ownerId ? ' (ปัจจุบัน)' : ''), b.ownerId)).join(''), ' required')) +
+      field('หน่วยงานของงบ', select('department', budgetDeptOptions(b.ownerId, b.department), ' required')) +
+      '</div></section>' +
+      '<div class="actions"><button class="btn primary" type="submit">บันทึก</button><a class="btn" data-back href="#/budget/' + esc(b.id) + '">ยกเลิก</a></div></form>';
+  }
+  function bindBudgetInfo() {
+    const form = document.getElementById('budgetInfoForm');
+    if (!form) return;
+    const b = budgetById(form.dataset.id);
+    const f = form.elements;
+    f.ownerId.addEventListener('change', () => { f.department.innerHTML = budgetDeptOptions(f.ownerId.value, ''); });
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const errs = [];
+      if (!f.name.value.trim()) errs.push('กรุณาระบุชื่องบ');
+      if (!f.ownerId.value) errs.push('เลือก Business เจ้าของงบ');
+      if (!f.department.value) errs.push('เลือกหน่วยงานของงบ');
+      if (f.ownerId.value && f.department.value && !deptsOf(user(f.ownerId.value)).includes(f.department.value)) errs.push('หน่วยงานของงบต้องเป็นหน่วยงานของเจ้าของงบ');
+      if (errs.length) { document.getElementById('formError').innerHTML = '<div class="alert error" role="alert">' + errs.map(esc).join('<br>') + '</div>'; window.scrollTo(0, 0); return; }
+      const next = { name: f.name.value.trim(), listGroup: f.listGroup.value, priorityGroup: f.priorityGroup.value, investGroup: f.investGroup ? f.investGroup.value : b.investGroup || '',
+        financeOwner: f.financeOwner.value, priorityReason: f.priorityReason.value.trim(), note: f.note.value.trim() };
+      const changed = Object.keys(next).filter((k) => (b[k] || '') !== next[k]);
+      if (f.meetingNo && (b.meeting.no || '') !== f.meetingNo.value.trim()) changed.push('meeting');
+      const transfer = f.ownerId.value !== b.ownerId, deptMove = f.department.value !== b.department;
+      if (!changed.length && !transfer && !deptMove) { go('#/budget/' + b.id); return; }
+      const oldOwner = userName(b.ownerId);
+      Object.assign(b, next, { department: f.department.value, updatedAt: new Date().toISOString(), updatedBy: me().id });
+      if (f.meetingNo) b.meeting = Object.assign({}, b.meeting, { no: f.meetingNo.value.trim() });
+      if (changed.length) addHistory(b, 'ผู้คุมงบแก้ข้อมูลงบ', changed.length + ' ช่อง', 'งบ ' + b.code);
+      if (transfer) {
+        b.ownerId = f.ownerId.value; b.ownerName = '';
+        addHistory(b, 'โอนงบ', oldOwner + ' → ' + userName(b.ownerId) + ' · หน่วยงาน ' + b.department, 'งบ ' + b.code);
+      } else if (deptMove) addHistory(b, 'เปลี่ยนหน่วยงานของงบ', b.department, 'งบ ' + b.code);
+      if (!save()) return;
+      setFlash('success', transfer ? 'โอนงบ ' + b.code + ' ให้ ' + userName(b.ownerId) + ' แล้ว' : 'บันทึกข้อมูลงบ ' + b.code + ' แล้ว');
+      go('#/budget/' + b.id);
+    });
+  }
 
   function viewGl(id) {
     const b = budgetById(id);
@@ -4959,13 +5026,17 @@
     }
 
     if ((r.cuts || []).length) {
-      html += '<div class="table-wrap"><table><thead><tr><th>วันที่</th><th>รายการ</th><th>เลขที่อ้างอิง</th><th class="num">ยอด (รวม VAT)</th><th>ไฟล์</th><th>ผู้บันทึก</th></tr></thead><tbody>' +
+      const ownPo = (c) => !closed && c.kind === 'po' && c.by === me().id && can('po.record');
+      const anyOwn = r.cuts.some(ownPo);
+      html += '<div class="table-wrap"><table><thead><tr><th>วันที่</th><th>รายการ</th><th>เลขที่อ้างอิง</th><th class="num">ยอด (รวม VAT)</th><th>ไฟล์</th><th>ผู้บันทึก</th>' + (anyOwn ? '<th></th>' : '') + '</tr></thead><tbody>' +
         r.cuts.map((c) => '<tr><td class="nowrap">' + fmtDay(c.date) + '</td><td>' + esc(CUT_KIND[c.kind] || c.kind) +
           (c.asset || c.expense ? '<div class="muted">Asset ' + money(c.asset || 0) + ' · Expense ' + money(c.expense || 0) + '</div>' : '') +
           (c.note ? '<div class="muted">' + esc(c.note) + '</div>' : '') + '</td>' +
           '<td>' + (c.prNo ? 'PR ' + esc(c.prNo) + '<br>' : '') + (c.poNo ? 'PO ' + esc(c.poNo) : esc(c.ref || '-')) + '</td>' +
           '<td class="num">' + money(c.amount) + '</td><td>' + ((c.attachments || []).length ? attachList(c.attachments) : '<span class="muted">-</span>') + '</td>' +
-          '<td class="nowrap">' + esc(userName(c.by)) + '</td></tr>').join('') + '</tbody></table></div>';
+          '<td class="nowrap">' + esc(userName(c.by)) + (c.editedAt ? '<div class="muted">แก้ไข ' + fmtDate(c.editedAt) + '</div>' : '') + '</td>' +
+          (anyOwn ? '<td class="nowrap">' + (ownPo(c) ? '<button type="button" class="btn small" data-cut-edit="' + esc(c.id) + '">แก้ไข</button> <button type="button" class="btn small bad" data-cut-del="' + esc(c.id) + '">ลบ</button>' : '') + '</td>' : '') +
+          '</tr>').join('') + '</tbody></table></div>';
     } else if (!(t === 'advance' && !r.advance)) {
       html += '<p class="muted">ยังไม่มีการตัดงบ' + (t === 'prpo' ? ' — รอจัดซื้อบันทึก PO' : '') + '</p>';
     }
@@ -5026,8 +5097,35 @@
         go('#/request/' + r.id);
       });
     }
+    // จัดซื้อแก้ / ลบ PR/PO ที่ตัวเองบันทึก (ก่อนปิดยอด)
+    const cutRef = (c) => (c.poNo ? 'PO ' + c.poNo : '') + (c.prNo ? ' · PR ' + c.prNo : '');
+    document.querySelectorAll('[data-cut-del]').forEach((btn) => btn.addEventListener('click', () => {
+      const r = requestById(btn.closest('[data-req-id]') ? btn.closest('[data-req-id]').dataset.reqId : location.hash.split('?')[0].split('/')[2]);
+      const c = r && (r.cuts || []).find((x) => x.id === btn.dataset.cutDel);
+      if (!c || !confirm('ลบรายการ ' + cutRef(c) + ' ยอด ' + money(c.amount) + ' บาท ?\nยอดนี้จะกลับเป็น "จองไว้" ของงบ')) return;
+      r.cuts = r.cuts.filter((x) => x !== c);
+      r.poNo = r.cuts.filter((x) => x.kind === 'po').map((x) => x.poNo).join(', ');
+      addEvent(r, 'ลบ' + CUT_KIND.po, money(c.amount) + ' บาท · ' + cutRef(c));
+      if (!save()) return;
+      setFlash('success', 'ลบรายการ ' + cutRef(c) + ' แล้ว');
+      go('#/request/' + r.id);
+    }));
     const cf = document.getElementById('cutForm');
     if (cf) {
+      document.querySelectorAll('[data-cut-edit]').forEach((btn) => btn.addEventListener('click', () => {
+        const r = requestById(cf.dataset.id);
+        const c = (r.cuts || []).find((x) => x.id === btn.dataset.cutEdit);
+        if (!c) return;
+        const f = cf.elements;
+        cf.dataset.edit = c.id;
+        f.prNo.value = c.prNo || ''; f.poNo.value = c.poNo || ''; f.date.value = c.date || ''; f.amount.value = c.amount; f.note.value = c.note || '';
+        cf.querySelector('h3').textContent = 'แก้ไข ' + cutRef(c);
+        cf.querySelector('button[type=submit]').textContent = 'บันทึกการแก้ไข';
+        if (!cf.querySelector('[data-cut-edit-cancel]')) cf.querySelector('.actions').insertAdjacentHTML('beforeend', '<button type="button" class="btn" data-cut-edit-cancel>ยกเลิกการแก้ไข</button>');
+        cf.querySelector('[data-cut-edit-cancel]').onclick = () => go('#/request/' + r.id);
+        f.amount.dispatchEvent(new Event('input', { bubbles: true })); // ให้ตัวตรวจช่องที่ขาดคำนวณใหม่
+        cf.scrollIntoView({ block: 'center' }); f.poNo.focus();
+      }));
       cf.addEventListener('submit', async (e) => {
         e.preventDefault();
         const r = requestById(cf.dataset.id);
@@ -5036,6 +5134,23 @@
         const amount = round2(f.amount.value);
         const note = f.note.value.trim();
         if (!(amount > 0)) { alert('จำนวนเงินต้องมากกว่า 0'); return; }
+        const editing = cf.dataset.edit ? (r.cuts || []).find((x) => x.id === cf.dataset.edit) : null;
+        if (editing) {
+          const others = round2(cutTotal(r) - editing.amount);
+          if (round2(others + amount) > r.amount + 0.005 && !note) { alert('ยอดรวมเกินที่ขอ ' + money(round2(others + amount - r.amount)) + ' บาท — กรุณาระบุหมายเหตุ'); return; }
+          const files = await readFiles(f.files, kind);
+          if (f.files.files.length && !files.length) return;
+          const before = cutRef(editing) + ' ' + money(editing.amount);
+          const next = Object.assign({}, editing, { prNo: f.prNo.value.trim(), poNo: f.poNo.value.trim(), date: f.date.value, amount, note,
+            attachments: (editing.attachments || []).concat(files), editedAt: new Date().toISOString() });
+          r.cuts = r.cuts.map((x) => (x === editing ? next : x));
+          r.poNo = r.cuts.filter((x) => x.kind === 'po').map((x) => x.poNo).join(', ');
+          addEvent(r, 'แก้ไข' + CUT_KIND.po, before + ' → ' + cutRef(next) + ' ' + money(amount) + ' บาท');
+          if (!save()) return;
+          setFlash('success', 'แก้ไขรายการ ' + cutRef(next) + ' แล้ว');
+          go('#/request/' + r.id);
+          return;
+        }
         if (round2(cutTotal(r) + amount) > r.amount + 0.005 && !note) { alert('ยอดรวมเกินที่ขอ ' + money(round2(cutTotal(r) + amount - r.amount)) + ' บาท — กรุณาระบุหมายเหตุ'); return; }
         const asset = f.asset && f.asset.value !== '' ? round2(f.asset.value) : 0;
         const expense = f.expense && f.expense.value !== '' ? round2(f.expense.value) : 0;
@@ -5077,7 +5192,7 @@
     const u = me();
     const step = currentStep(r);
     const isCapex = true; // ชื่อเดิม: OPEX ใช้ขั้นตอนเดียวกับ CAPEX จึงเป็น true เสมอ
-    const isOwner = r.requesterId === u.id || proxyOf(b);
+    const isOwner = r.requesterId === u.id || (!!b && b.ownerId === u.id) || proxyOf(b); // เจ้าของงบปัจจุบัน (รวมหลังโอนงบ)
 
     // ---- ปุ่มคำสั่งของหน้า (อยู่บนหัวหน้า เห็นได้ทันที)
     const actions = [];
@@ -6969,15 +7084,14 @@
   function userScopeClean(u) {
     const roles = rolesOf(u), need = userNeeds(roles);
     return {
-      company: need.affil ? u.company || '' : '',
+      company: u.company || '', // ทุกบทบาทมีบริษัทสังกัดได้
       departments: need.affil ? deptsOf(u).slice(0, 1) : need.deptMulti ? deptsOf(u) : [],
       companies: need.companies ? (Array.isArray(u.companies) ? u.companies : []) : [],
     };
   }
-  /** ข้อมูลสังกัดที่ค้างอยู่แต่บทบาทปัจจุบันไม่ใช้ และฟอร์มไม่มีช่องให้แก้ (เช่น เปลี่ยนบทบาทจาก Business เป็นผู้คุมงบ) */
+  /** ข้อมูลที่ค้างอยู่แต่บทบาทปัจจุบันไม่ใช้ และฟอร์มไม่มีช่องให้แก้ (เช่น หน่วยงานของผู้ที่เปลี่ยนจาก Business เป็นผู้คุมงบ) — บริษัทสังกัดใส่ได้ทุกบทบาท จึงไม่นับ */
   function userStaleScope(u) {
     const c = userScopeClean(u), out = [];
-    if ((u.company || '') !== c.company) out.push('บริษัทสังกัด ' + u.company);
     const extraD = deptsOf(u).filter((d) => !c.departments.includes(d));
     if (extraD.length) out.push('หน่วยงาน ' + extraD.join(', '));
     const extraC = (Array.isArray(u.companies) ? u.companies : []).filter((x) => !c.companies.includes(x));
@@ -6990,10 +7104,11 @@
     if (roles.includes('admin')) parts.push('<span class="muted">ทุกบริษัท</span>');
     if (need.deptMulti) {
       parts.push(c.departments.length ? '<div>ช่วยงาน ' + esc(c.departments.join(', ')) + '</div>' : '<div><span class="badge cancelled">ยังไม่กำหนดหน่วยงานที่ช่วย</span></div>');
-    } else if (need.affil) {
-      const t = [c.company, c.departments.join(', ')].filter(Boolean).join(' · ');
-      parts.push(c.company && c.departments.length ? esc(t) : '<span class="badge cancelled">ยังไม่กำหนดสังกัด</span>');
     }
+    if (need.affil) {
+      const t = [c.company, c.departments.join(', ')].filter(Boolean).join(' · ');
+      parts.push(c.company && c.departments.length ? '<div>' + esc(t) + '</div>' : '<div><span class="badge cancelled">ยังไม่กำหนดสังกัด</span></div>');
+    } else if (c.company) parts.push('<div>สังกัด ' + esc(c.company) + '</div>');
     if (need.companies) {
       parts.push(c.companies.length ? '<div class="muted">รับผิดชอบ ' + esc(c.companies.join(', ')) + '</div>' : '<div><span class="badge cancelled">ยังไม่กำหนดบริษัทที่รับผิดชอบ</span></div>');
     }
@@ -7015,9 +7130,9 @@
       '<div class="field full req" id="roleField"><span>บทบาท (เลือกได้หลายบทบาท — สิทธิ์รวมกัน · แสดงบทบาทหลักเป็นบทบาทแรกตามลำดับในรายการ)</span><div class="actions" id="roleChecks">' +
       roleKeys().map((k) => '<label class="chip"><input type="checkbox" name="roles" value="' + esc(k) + '"> ' + esc(ROLE_LABEL[k] || k) + '</label>').join('') + '</div></div>' +
       // ฝั่ง Business: สังกัดของตัวเอง — บริษัท 1 บริษัท + หน่วยงาน 1 หน่วยงาน (หน่วยงานต้องอยู่ใต้บริษัทที่เลือก)
-      '<div class="field full" id="affilField" style="display:none"><span>สังกัดของผู้ใช้ (Business — งบที่ขอจะขึ้นเป็นหน่วยงานนี้ · เลือกบริษัทอื่นตอนขอใช้งบได้)</span><div class="form-grid">' +
+      '<div class="field full" id="affilField"><span id="affilLabel">สังกัดของผู้ใช้</span><div class="form-grid">' +
       fld('บริษัทสังกัด', '<div class="select-wrap"><select name="company"><option value="">— เลือกบริษัท —</option>' + db.master.companies.map((c) => opt(c.code, c.code + (c.name ? ' — ' + c.name : ''), '')).join('') + '</select></div>') +
-      fld('หน่วยงาน', '<div class="select-wrap"><select name="department"><option value="">— เลือกหน่วยงาน —</option></select></div>') + '</div></div>' +
+      '<label class="field" id="affilDept" style="display:none"><span>หน่วยงาน (Business)</span><div class="select-wrap"><select name="department"><option value="">— เลือกหน่วยงาน —</option></select></div></label></div></div>' +
       // ธุรการ: ช่วยงานตามหน่วยงาน (เลือกหลายหน่วยงานได้ แยกตามบริษัทของหน่วยงาน) — เห็นและทำแทนเฉพาะงบของหน่วยงานที่เลือก ที่เปิดใช้งานแล้ว (บริษัทของงบเป็นบริษัทไหนก็ได้)
       '<div class="field full" id="deptMultiField" style="display:none"><span>หน่วยงานที่ช่วยงาน (ธุรการ — เลือกได้หลายหน่วยงาน · เห็นและทำแทนเฉพาะงบของหน่วยงานที่เลือกซึ่งเปิดใช้งานแล้ว)</span><div id="deptChecks">' +
       db.master.companies.map((c) => ({ label: c.code + (c.name ? ' — ' + c.name : ''), list: db.master.departments.filter((d) => d.company === c.code) }))
@@ -7041,7 +7156,7 @@
         '<button type="button" class="btn small' + (u.active === false ? '' : ' bad') + '" data-user-toggle' + (self ? ' disabled title="ปิดบัญชีของตัวเองไม่ได้"' : '') + '>' + (u.active === false ? 'เปิดใช้งาน' : 'ปิดใช้งาน') + '</button></td></tr>';
     }).join('');
     const staleN = USERS.filter((u) => userStaleScope(u).length).length;
-    return (staleN ? '<div class="alert warn" id="staleScopeAlert">มี ' + staleN + ' บัญชีที่มีข้อมูลสังกัด / บริษัทค้างจากบทบาทเดิม แต่บทบาทปัจจุบันไม่ใช้ (ป้าย "มีข้อมูลเก่าที่บทบาทไม่ใช้") — ข้อมูลนี้ไม่มีผลต่อสิทธิ์ แต่ทำให้สับสน <button type="button" class="btn small" data-stale-clean>ล้างข้อมูลที่ไม่ใช้ทั้งหมด</button></div>' : '') +
+    return (staleN ? '<div class="alert warn" id="staleScopeAlert">มี ' + staleN + ' บัญชีที่มีข้อมูลหน่วยงาน / บริษัทที่รับผิดชอบค้างจากบทบาทเดิม แต่บทบาทปัจจุบันไม่ใช้ (ป้าย "มีข้อมูลเก่าที่บทบาทไม่ใช้") — ข้อมูลนี้ไม่มีผลต่อสิทธิ์ แต่ทำให้สับสน <button type="button" class="btn small" data-stale-clean>ล้างข้อมูลที่ไม่ใช้ทั้งหมด</button></div>' : '') +
       (reset ? '<div class="alert warn" id="resetAlert">มี ' + reset + ' บัญชีขอรีเซ็ตรหัสผ่าน — กด "รีเซ็ตรหัสผ่าน" ที่แถวนั้นเพื่อให้ผู้ใช้ตั้งรหัสใหม่เอง <button type="button" class="btn small" data-filter-reset>ดูเฉพาะที่ขอรีเซ็ต</button></div>' : '') +
       '<div class="page-head"><div class="rr-panel-title">ผู้ใช้ <span class="rr-count" id="userCount">' + USERS.length + '</span></div><div class="head-actions"><button type="button" class="btn primary" data-user-add>+ เพิ่มผู้ใช้</button></div></div>' + form +
       '<div class="admin-filters"><label class="input-wrap search">' + ICON_SEARCH + '<input id="userQ" type="search" placeholder="ค้นหาชื่อ อีเมล ตำแหน่ง หน่วยงาน" aria-label="ค้นหาผู้ใช้"></label>' +
@@ -7222,7 +7337,7 @@
     const sc = app.querySelector('[data-stale-clean]');
     if (sc) sc.addEventListener('click', async () => {
       const list = USERS.filter((u) => userStaleScope(u).length);
-      if (!confirm('ล้างข้อมูลสังกัด / บริษัทที่บทบาทไม่ใช้ของ ' + list.length + ' บัญชี ?\n(ข้อมูลที่บทบาทใช้อยู่ไม่ถูกแตะ)')) return;
+      if (!confirm('ล้างข้อมูลหน่วยงาน / บริษัทที่รับผิดชอบที่บทบาทไม่ใช้ของ ' + list.length + ' บัญชี ?\n(ข้อมูลที่บทบาทใช้อยู่ไม่ถูกแตะ)')) return;
       sc.disabled = true;
       let n = 0;
       try {
@@ -7243,7 +7358,9 @@
     const showIf = (id, on) => { document.getElementById(id).style.display = on ? '' : 'none'; };
     const syncProxyField = () => {
       const need = userNeeds(checkedRoles());
-      showIf('affilField', need.affil);
+      // บริษัทสังกัด: ทุกบทบาทใส่ได้ · หน่วยงาน: เฉพาะ Business (งบที่ขอจะขึ้นเป็นหน่วยงานนี้)
+      showIf('affilDept', need.affil);
+      document.getElementById('affilLabel').textContent = need.affil ? 'สังกัดของผู้ใช้ (Business — ต้องระบุบริษัทและหน่วยงาน · งบที่ขอจะขึ้นเป็นหน่วยงานนี้ · เลือกบริษัทอื่นตอนขอใช้งบได้)' : 'บริษัทสังกัด (ไม่บังคับ — หน่วยงานระบุเฉพาะ Business)';
       showIf('deptMultiField', need.deptMulti);
       showIf('coField', need.companies);
     };
@@ -7293,9 +7410,8 @@
       const roles = checkedRoles();
       if (!roles.length) { errModal('เลือกบทบาทอย่างน้อย 1 บทบาท'); return; }
       const need = userNeeds(roles);
-      const data = { email: f.email.value, name: f.name.value, title: f.title.value, roles, company: '', departments: [], companies: [] };
+      const data = { email: f.email.value, name: f.name.value, title: f.title.value, roles, company: f.company.value, departments: [], companies: [] };
       if (need.affil) {
-        data.company = f.company.value;
         data.departments = f.department.value ? [f.department.value] : [];
         if (!data.company) { errModal('เลือกบริษัทสังกัดของผู้ใช้'); return; }
         if (!data.departments.length) { errModal('เลือกหน่วยงานของผู้ใช้ (1 หน่วยงาน) — งบที่ผู้ใช้ขอจะขึ้นเป็นหน่วยงานนี้'); return; }
@@ -7571,7 +7687,8 @@
         const e = f.elements;
         const amt = Number(e.amount.value || 0);
         return [e.prNo && !filled(e.prNo) && 'เลขที่ PR', e.poNo && !filled(e.poNo) && 'เลขที่ PO', !filled(e.date) && 'วันที่',
-          !(amt > 0) && 'ยอดเงิน', amt > 0 && round2(cutTotal(r) + amt) > r.amount + 0.005 && !filled(e.note) && 'หมายเหตุ (ยอดรวมเกินที่ขอ)'];
+          // แก้ PO เดิม: ไม่นับยอดเดิมของรายการที่กำลังแก้
+          !(amt > 0) && 'ยอดเงิน', amt > 0 && round2(cutTotal(r) - ((r.cuts || []).find((x) => x.id === f.dataset.edit) || { amount: 0 }).amount + amt) > r.amount + 0.005 && !filled(e.note) && 'หมายเหตุ (ยอดรวมเกินที่ขอ)'];
       } }]);
     }
     const clf = document.getElementById('closeForm');
@@ -7636,7 +7753,7 @@
   /** หน้าฟอร์ม (สร้าง/แก้ไข) ไม่ใช่ที่ที่ควรย้อนกลับมา — หลังส่งหรือยกเลิกแล้วจะถูกตัดออกจาก stack */
   function isFormHash(hash) {
     const p = navPath(hash).slice(2).split('/');
-    return (p[0] === 'budget' && (p[1] === 'new' || p[1] === 'import' || p[2] === 'edit' || p[2] === 'items' || p[2] === 'cashflow' || p[2] === 'gl' || p[2] === 'breakdown')) || (p[0] === 'request' && (p[1] === 'new' || p[2] === 'edit')) ||
+    return (p[0] === 'budget' && (p[1] === 'new' || p[1] === 'import' || p[2] === 'edit' || p[2] === 'items' || p[2] === 'cashflow' || p[2] === 'gl' || p[2] === 'info' || p[2] === 'breakdown')) || (p[0] === 'request' && (p[1] === 'new' || p[2] === 'edit')) ||
       (p[0] === 'change' && (p[1] === 'new' || p[2] === 'edit')) || p[0] === 'adjust';
   }
   /** หน้าที่อ้างถึงข้อมูลที่ถูกลบไปแล้วไม่ใช้เป็นปลายทางย้อนกลับ */
@@ -7704,7 +7821,7 @@
   function backTarget(parts) {
     const budgetList = lastBudgetList || (canViewAll() ? '#/budgets' : '#/my-budgets');
     if (parts[0] === 'budget' && (parts[1] === 'new' || parts[1] === 'import')) return budgetList;
-    if (parts[0] === 'budget' && (parts[2] === 'edit' || parts[2] === 'form' || parts[2] === 'items' || parts[2] === 'cashflow' || parts[2] === 'gl' || parts[2] === 'memo' || parts[2] === 'breakdown')) return '#/budget/' + parts[1];
+    if (parts[0] === 'budget' && (parts[2] === 'edit' || parts[2] === 'form' || parts[2] === 'items' || parts[2] === 'cashflow' || parts[2] === 'gl' || parts[2] === 'info' || parts[2] === 'memo' || parts[2] === 'breakdown')) return '#/budget/' + parts[1];
     if (parts[0] === 'budget') return budgetList;
     if (parts[0] === 'request' && parts[1] === 'new') return '#/budget/' + parts[2];
     if (parts[0] === 'request' && (parts[2] === 'edit' || parts[2] === 'memo')) return '#/request/' + parts[1];
@@ -7772,6 +7889,7 @@
     else if (parts[0] === 'budget' && parts[2] === 'cashflow') html = viewCashflow(parts[1]);
     else if (parts[0] === 'budget' && parts[2] === 'breakdown') html = viewBreakdown(parts[1]);
     else if (parts[0] === 'budget' && parts[2] === 'gl') html = viewGl(parts[1]);
+    else if (parts[0] === 'budget' && parts[2] === 'info') html = viewBudgetInfo(parts[1]);
     else if (parts[0] === 'budget') html = viewBudgetDetail(parts[1]);
     else if (parts[0] === 'request' && parts[1] === 'new') html = viewRequestForm(parts[2], null, params);
     else if (parts[0] === 'request' && parts[2] === 'edit') html = viewRequestForm(null, parts[1], params);
@@ -7822,6 +7940,7 @@
     bindOpenPick();
     bindCashflowTask();
     bindGl();
+    bindBudgetInfo();
     bindImport();
     bindExport();
     bindChangeDetail();
@@ -8007,7 +8126,7 @@
   // ข้อมูลหลัก (db.master) ไม่อยู่ในชั้นนี้ — เก็บแยกที่ v2_master (loadRemoteMaster / bindMaster)
   // แอปแก้ข้อมูลใน db แล้วเรียก save() ตามเดิม → save() ตั้งเวลาให้ syncPush() ส่งเฉพาะเอกสารที่เปลี่ยน (เทียบกับ snapshot ล่าสุดที่ตรงกับเซิร์ฟเวอร์)
   // เลขเวอร์ชันสคีมาที่เว็บนี้ต้องการ — ต้องเท่ากับ v2_schema_version() ใน supabase/schema_v2b.sql (ตรวจด้วย supabase/tests/check_schema.js)
-  const SCHEMA_VERSION = 13;
+  const SCHEMA_VERSION = 14;
   let schemaStale = false; // ฐานข้อมูลยังไม่ได้รันสคีมาล่าสุด → แสดงแถบเตือน
   async function checkSchemaVersion() {
     try {
@@ -8378,7 +8497,7 @@
     const row = (k, v) => '<tr><th scope="row">' + k + '</th><td>' + (v ? esc(v) : '<span class="muted">-</span>') + '</td></tr>';
     return '<div class="page-head"><div><h1>บัญชีของฉัน</h1><div class="page-sub">ข้อมูลบัญชีให้ผู้ดูแลระบบแก้ไข — เปลี่ยนรหัสผ่านได้เอง</div></div></div>' + takeFlash() +
       '<section class="card form-section"><div class="section-head"><h2 class="section-title">ข้อมูลบัญชี</h2></div><div class="table-wrap"><table><tbody>' +
-      row('ชื่อ', u.name) + row('อีเมล', u.email) + row('ตำแหน่ง', u.title) + (userNeeds(rolesOf(u)).affil || userNeeds(rolesOf(u)).deptMulti ? row(userNeeds(rolesOf(u)).deptMulti ? 'หน่วยงานที่ช่วยงาน' : 'หน่วยงาน', userScopeClean(u).departments.join(', ')) : '') + (userNeeds(rolesOf(u)).affil ? row('บริษัท', u.company) : '') + (userNeeds(rolesOf(u)).companies ? row('บริษัทที่ดูงบ / งานได้', userScopeClean(u).companies.join(', ') || 'ยังไม่ได้กำหนด — ติดต่อผู้ดูแลระบบ') : '') + row('บทบาท', roleLabel(u)) +
+      row('ชื่อ', u.name) + row('อีเมล', u.email) + row('ตำแหน่ง', u.title) + (userNeeds(rolesOf(u)).affil || userNeeds(rolesOf(u)).deptMulti ? row(userNeeds(rolesOf(u)).deptMulti ? 'หน่วยงานที่ช่วยงาน' : 'หน่วยงาน', userScopeClean(u).departments.join(', ')) : '') + row('บริษัทสังกัด', u.company) + (userNeeds(rolesOf(u)).companies ? row('บริษัทที่ดูงบ / งานได้', userScopeClean(u).companies.join(', ') || 'ยังไม่ได้กำหนด — ติดต่อผู้ดูแลระบบ') : '') + row('บทบาท', roleLabel(u)) +
       '</tbody></table></div></section>' +
       (REMOTE ? '' : '<section class="card form-section"><div class="section-head"><h2 class="section-title">เปลี่ยนรหัสผ่าน</h2></div>' +
         (u.pwHash ? '<form id="pwForm" class="form-narrow"><div id="pwMsg"></div>' +

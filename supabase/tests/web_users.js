@@ -66,7 +66,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   await go(a, '#/admin');
   await a.click('tr[data-uid="' + bizId + '"] [data-user-edit]');
   const vis = async (id) => a.$eval('#' + id, e => e.style.display !== 'none');
-  ok(await vis('affilField') && !(await vis('deptMultiField')) && !(await vis('coField')), 'business: affil only');
+  ok(await vis('affilField') && await vis('affilDept') && !(await vis('deptMultiField')) && !(await vis('coField')), 'business: company + department');
   const opts = await a.$$eval('#userForm [name=department] option', e => e.map(x => x.value));
   ok(opts.includes('PBI101') && !opts.includes('ฝ่ายโครงการ'), 'dept list filtered by company PBI: ' + opts.join());
   await a.selectOption('#userForm [name=company]', 'PCC');
@@ -83,7 +83,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
 
   // ---- ธุรการ: หลายหน่วยงาน + บริษัทที่รับผิดชอบ
   await a.click('tr[data-uid="' + astId + '"] [data-user-edit]');
-  ok(!(await vis('affilField')) && await vis('deptMultiField') && !(await vis('coField')) && !(await a.$('#proxyField')), 'assistant: multi dept only (no companies, no pick-a-person field)');
+  ok(await vis('affilField') && !(await vis('affilDept')) && await vis('deptMultiField') && !(await vis('coField')) && !(await a.$('#proxyField')), 'assistant: company (optional) + multi dept (no own department, no pick-a-person field)');
   const groups = await a.$$eval('#deptChecks .muted', (e) => e.map((x) => x.innerText));
   ok(groups.some((g) => /^PBI/.test(g)) && groups.some((g) => /^PCC/.test(g)), 'assistant departments grouped under companies: ' + groups.join(' | '));
   await a.click('#userForm button[type=submit]'); await a.waitForTimeout(400);
@@ -95,7 +95,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
 
   // ---- ผู้คุมงบ: บริษัทที่รับผิดชอบเท่านั้น
   await a.click('tr[data-uid="' + ctlId + '"] [data-user-edit]');
-  ok(!(await vis('affilField')) && !(await vis('deptMultiField')) && await vis('coField'), 'controller: companies only');
+  ok(await vis('affilField') && !(await vis('affilDept')) && !(await vis('deptMultiField')) && await vis('coField'), 'controller: company (optional) + responsible companies, no department');
   await a.uncheck('#userForm [name=companies][value=PBI]');
   await a.click('#userForm button[type=submit]'); await a.waitForTimeout(400);
   ok(/เลือกบริษัทที่รับผิดชอบ/.test(await a.evaluate(() => document.getElementById('userFormError').innerText)), 'controller requires companies');
@@ -106,14 +106,14 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   await sql("update public.v2_profiles set companies = '{PCC}' where id = $1", [bizId]);
   await a.reload(); await a.waitForTimeout(1200); await go(a, '#/admin');
   const ctlCell = await a.$eval('tr[data-uid="' + ctlId + '"] td:nth-child(4)', e => e.innerText);
-  ok(!/PCC|PBI101/.test(ctlCell.replace(/รับผิดชอบ[^\n]*/, '')) && /รับผิดชอบ PBI/.test(ctlCell) && /มีข้อมูลเก่าที่บทบาทไม่ใช้/.test(ctlCell), 'controller cell hides stale affiliation: ' + ctlCell);
+  ok(/สังกัด PCC/.test(ctlCell) && !/PBI101/.test(ctlCell) && /รับผิดชอบ PBI/.test(ctlCell) && /มีข้อมูลเก่าที่บทบาทไม่ใช้/.test(ctlCell), 'controller cell: own company shown, stale department hidden: ' + ctlCell);
   const bizCell = await a.$eval('tr[data-uid="' + bizId + '"] td:nth-child(4)', e => e.innerText);
   ok(!/รับผิดชอบ/.test(bizCell) && /มีข้อมูลเก่า/.test(bizCell), 'business cell hides stale companies: ' + bizCell);
   ok(/2 บัญชี/.test(await a.textContent('#staleScopeAlert')), 'stale alert counts 2 accounts');
   await a.click('[data-stale-clean]'); await a.waitForTimeout(1500);
   const c2 = (await sql('select company, departments, companies from public.v2_profiles where id=$1', [ctlId]))[0];
   const b2 = (await sql('select company, departments, companies from public.v2_profiles where id=$1', [bizId]))[0];
-  ok(c2.company === '' && c2.departments.length === 0 && JSON.stringify(c2.companies) === '["PBI"]', 'controller stale cleared, companies kept: ' + JSON.stringify(c2));
+  ok(c2.company === 'PCC' && c2.departments.length === 0 && JSON.stringify(c2.companies) === '["PBI"]', 'controller stale department cleared, company + responsible companies kept: ' + JSON.stringify(c2));
   ok(b2.company === 'PBI' && JSON.stringify(b2.departments) === '["PBI103"]' && b2.companies.length === 0, 'business stale companies cleared, affiliation kept: ' + JSON.stringify(b2));
   ok(!(await a.$('#staleScopeAlert')), 'alert gone after cleanup');
 
