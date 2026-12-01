@@ -666,8 +666,9 @@ begin
       budget_id = excluded.budget_id, data = excluded.data, version = excluded.version, deleted = excluded.deleted,
       updated_at = excluded.updated_at, updated_by = excluded.updated_by;
     if v_kind = 'budget' and not is_del and ex.id is not null and not ex.deleted
-       and (ex.owner_id is distinct from own or ex.department is distinct from dept) then
-      update public.v2_docs set owner_id = own, department = dept, updated_at = clock_timestamp()
+       and (ex.owner_id is distinct from own or ex.department is distinct from dept or ex.company is distinct from comp) then
+      -- ใบเบิก / คำขอเพิ่มงบย้ายตามงบ (เจ้าของ / หน่วยงาน / บริษัท) — ใครเห็นใบเบิกเดิมก็เปลี่ยนตามงบ
+      update public.v2_docs set owner_id = own, department = dept, company = comp, updated_at = clock_timestamp()
        where budget_id = v_id and kind in ('request', 'change');
     end if;
     out_docs := out_docs || jsonb_build_object('kind', v_kind, 'id', v_id, 'version', ver);
@@ -783,6 +784,6 @@ grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(time
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 16 $$;
+language sql immutable set search_path = public as $$ select 17 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;

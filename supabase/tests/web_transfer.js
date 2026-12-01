@@ -26,8 +26,10 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   await mk('biz', 'biz@example.com', 'บิสเดิม', 'business', 'ฝ่ายเก่า');
   await mk('biz2', 'biz2@example.com', 'บิสใหม่', 'business', 'ฝ่ายใหม่');
   await mk('ctrl', 'ctrl@example.com', 'คุมงบ', 'controller');
+  await sql("update public.v2_profiles set companies = '{PBI,PCC}' where id = $1::uuid", [ids.ctrl]); // ผู้คุมงบดูแล 2 บริษัท — ย้ายงบข้ามบริษัทได้
   await mk('pur', 'pur@example.com', 'จัดซื้อ', 'purchasing');
   await sql("insert into public.v2_master (key, items) values ('listGroups', $1)", [JSON.stringify([{ name: 'กลุ่ม A' }, { name: 'กลุ่ม B' }])]);
+  await sql("insert into public.v2_master (key, items) values ('companies', $1)", [JSON.stringify([{ code: 'PBI', name: 'บริษัท ก' }, { code: 'PCC', name: 'บริษัท ข' }, { code: 'PXX', name: 'บริษัทที่ไม่ได้ดูแล' }])]);
 
   const now = new Date().toISOString(); const year = new Date().getFullYear();
   const budget = { id: 'ca', type: 'CAPEX', code: 'CPX-1', name: 'งบเดิม', company: 'PBI', fiscalYear: year, department: 'ฝ่ายเก่า', ownerId: ids.biz, structure: 'items', state: 'active',
@@ -57,7 +59,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
     return p;
   };
   const go = async (p, h) => { await p.evaluate((x) => { location.hash = x; }, h); await p.waitForTimeout(700); };
-  const doc = async (kind, id) => (await sql('select owner_id, department, data from public.v2_docs where kind=$1 and id=$2', [kind, id]))[0];
+  const doc = async (kind, id) => (await sql('select owner_id, department, company, data from public.v2_docs where kind=$1 and id=$2', [kind, id]))[0];
 
   // ---- จัดซื้อ: แก้ / ลบ PO ของตัวเอง
   const pur = await open('pur@example.com');
@@ -78,25 +80,40 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   // ---- ผู้คุมงบ: แก้ข้อมูล + โอนงบ
   const ctl = await open('ctrl@example.com');
   await go(ctl, '#/budget/ca');
-  ok(!!(await ctl.$('a[href="#/budget/ca/info"]')), 'controller has edit-info / transfer button');
+  ok(!!(await ctl.$('a[href="#/budget/ca/info"]')) && /แก้ไขงบ/.test(await ctl.textContent('a[href="#/budget/ca/info"]')), 'controller has "แก้ไขงบ" button');
   await go(ctl, '#/budget/ca/info');
+  // หน้าตาเดียวกับฟอร์มสร้างงบ · Item / วงเงินแสดงอย่างเดียว · ช่องชื่อ "เจ้าของงบ"
+  ok(!!(await ctl.$('#budgetInfoForm.budget-form .form-section .step')) && !(await ctl.$('#budgetInfoForm .item-table input')) && /CPX-1-01/.test(await ctl.textContent('#budgetInfoForm .item-table')),
+    'edit page uses the budget form layout with read-only items');
+  if (process.env.SHOT_DIR) await ctl.screenshot({ path: process.env.SHOT_DIR + '/budget_info.png', fullPage: true }); // ภาพหน้าจอไว้ตรวจหน้าตา (ไม่บังคับ)
+  const labels = await ctl.$$eval('#budgetInfoForm label.field > span', (e) => e.map((x) => x.textContent.trim()));
+  ok(labels.includes('เจ้าของงบ') && labels.includes('บริษัท') && labels.includes('หน่วยงานของงบ') && !/โอนงบ/.test(await ctl.textContent('#budgetInfoForm')), 'field named เจ้าของงบ (no โอนงบ section): ' + labels.join(' | '));
+  const copt = await ctl.$$eval('#budgetInfoForm [name=company] option', (e) => e.map((x) => x.value));
+  ok(JSON.stringify(copt) === '["PBI","PCC"]', 'company list = companies the controller manages: ' + copt.join());
   await ctl.fill('#budgetInfoForm [name=name]', 'งบชื่อใหม่');
+  await ctl.fill('#budgetInfoForm [name=code]', 'CPX-1A');
+  await ctl.fill('#budgetInfoForm [name=fiscalYear]', String(year + 1));
+  await ctl.selectOption('#budgetInfoForm [name=company]', 'PCC');
   await ctl.selectOption('#budgetInfoForm [name=listGroup]', 'กลุ่ม B');
   await ctl.fill('#budgetInfoForm [name=meetingNo]', 'มติ 2');
-  await ctl.selectOption('#budgetInfoForm [name=ownerId]', ids.biz2);
+  // เลือกหน่วยงานก่อน → เจ้าของงบเหลือเฉพาะ Business ในหน่วยงานนั้น
   const dopt = await ctl.$$eval('#budgetInfoForm [name=department] option', (e) => e.map((x) => x.value));
-  ok(dopt.includes('ฝ่ายใหม่') && !dopt.includes('ฝ่ายเก่า'), 'department list follows new owner: ' + dopt.join());
+  ok(dopt.includes('ฝ่ายใหม่') && dopt.includes('ฝ่ายเก่า'), 'department list has every department: ' + dopt.join());
+  await ctl.selectOption('#budgetInfoForm [name=department]', 'ฝ่ายใหม่');
+  const oopt = await ctl.$$eval('#budgetInfoForm [name=ownerId] option', (e) => e.map((x) => x.value).filter(Boolean));
+  ok(JSON.stringify(oopt) === JSON.stringify([ids.biz2]) && await ctl.inputValue('#budgetInfoForm [name=ownerId]') === ids.biz2, 'owner list filtered to the chosen department (single → selected)');
   await ctl.click('#budgetInfoForm button[type=submit]'); await ctl.waitForTimeout(1500);
   const bd = await doc('budget', 'ca');
-  ok(bd.data.name === 'งบชื่อใหม่' && bd.data.listGroup === 'กลุ่ม B' && bd.data.meeting.no === 'มติ 2' && bd.data.ownerId === ids.biz2 && bd.data.department === 'ฝ่ายใหม่' && bd.owner_id === ids.biz2,
-    'budget info + transfer saved: ' + JSON.stringify({ name: bd.data.name, owner: bd.data.ownerId === ids.biz2, dept: bd.data.department }));
+  ok(bd.data.name === 'งบชื่อใหม่' && bd.data.code === 'CPX-1A' && bd.data.fiscalYear === year + 1 && bd.data.company === 'PCC' && bd.data.listGroup === 'กลุ่ม B' && bd.data.meeting.no === 'มติ 2'
+    && bd.data.ownerId === ids.biz2 && bd.data.department === 'ฝ่ายใหม่' && bd.owner_id === ids.biz2 && bd.company === 'PCC' && bd.data.items.length === 1 && bd.data.items[0].amount === 100000,
+    'budget edit + owner change saved (items untouched): ' + JSON.stringify({ name: bd.data.name, code: bd.data.code, co: bd.company, owner: bd.data.ownerId === ids.biz2, dept: bd.data.department }));
   const rd = await doc('request', 'rq');
-  ok(rd.owner_id === ids.biz2 && rd.department === 'ฝ่ายใหม่', 'existing request moved to new owner/department');
+  ok(rd.owner_id === ids.biz2 && rd.department === 'ฝ่ายใหม่' && rd.company === 'PCC', 'existing request moved to new owner/department/company: ' + JSON.stringify({ co: rd.company, dept: rd.department }));
   // งบที่ยังไม่มีเจ้าของ: มีช่องว่างให้เลือก (ไม่แสดงคนแรกแบบไม่ได้เลือกจริง) → เลือกแล้วหน่วยงานขึ้น → บันทึกได้
   await go(ctl, '#/budget/cn/info');
-  ok(await ctl.inputValue('#budgetInfoForm [name=ownerId]') === '' && /คุณนำเข้า/.test(await ctl.textContent('#budgetInfoForm [name=ownerId]')), 'no-owner budget: owner select starts empty and shows the imported name');
-  await ctl.selectOption('#budgetInfoForm [name=ownerId]', ids.biz2);
-  ok(await ctl.inputValue('#budgetInfoForm [name=department]') === 'ฝ่ายใหม่', 'no-owner budget: department fills from chosen owner');
+  ok(await ctl.inputValue('#budgetInfoForm [name=ownerId]') === '' && await ctl.inputValue('#budgetInfoForm [name=department]') === '', 'no-owner budget: department / owner start empty');
+  await ctl.selectOption('#budgetInfoForm [name=department]', 'ฝ่ายใหม่');
+  ok(await ctl.inputValue('#budgetInfoForm [name=ownerId]') === ids.biz2, 'no-owner budget: owner offered from the chosen department');
   await ctl.click('#budgetInfoForm button[type=submit]'); await ctl.waitForTimeout(1500);
   const cn = await doc('budget', 'cn');
   ok(cn.owner_id === ids.biz2 && cn.data.ownerId === ids.biz2 && cn.data.department === 'ฝ่ายใหม่' && cn.department === 'ฝ่ายใหม่' && !cn.data.ownerName

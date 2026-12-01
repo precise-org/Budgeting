@@ -2278,7 +2278,7 @@
     }
     const setupEdit = b.setup && waitingOpen(b) && can('budget.manage');
     if (setupEdit) actions.push('<a class="btn" href="#/budget/' + b.id + '/edit">แก้ไขงบ</a>');
-    if (canEditBudgetInfo(b)) actions.push('<a class="btn" href="#/budget/' + b.id + '/info">แก้ข้อมูล / โอนงบ</a>');
+    if (canEditBudgetInfo(b)) actions.push('<a class="btn" href="#/budget/' + b.id + '/info">แก้ไขงบ</a>');
     // งบที่เปิดใช้แล้วไม่ต้องทำ Memo ขอดำเนินการใช้งบอีก (ไม่มีปุ่มที่หัวหน้า — Memo เดิมยังเปิดดูได้ในส่วน "ขอดำเนินการใช้งบครั้งแรก")
     if (!brief && !active && openFlow(b) && groupLead(b).openMemo && b.type === 'CAPEX' && (own || canViewAll() || actsFor(b))) actions.push('<a class="btn" href="#/budget/' + b.id + '/memo' + (canEditOpenMemo(groupLead(b)) ? '' : '?view=1') + '">Memo ขอดำเนินการใช้งบ</a>');
     if (!brief && !b.setup && (own || canViewAll() || actsFor(b))) actions.push('<a class="btn" href="#/budget/' + b.id + '/form">พิมพ์แบบฟอร์มขออนุมัติ</a>');
@@ -4259,64 +4259,109 @@
   /** ผู้คุมงบแก้ข้อมูลหัวงบ / โอนงบให้ Business คนอื่น — งบที่ส่งตรวจแล้วทุกสถานะ (ยกเว้นร่าง / ยกเลิก · งบที่ลงไว้รอเปิดใช้ใช้ฟอร์ม "แก้ไขงบ")
    *  วงเงิน / Item แก้ผ่านปรับงบ · ขอเพิ่มงบ เหมือนเดิม */
   const canEditBudgetInfo = (b) => !!b && can('budget.manage') && budgetScoped(b) && !['draft', 'cancelled'].includes(b.state || 'active') && !(b.setup && waitingOpen(b));
+  /** ผู้คุมงบแก้ไขงบที่ส่งตรวจแล้ว / เปิดใช้แล้ว — หน้าตาเดียวกับฟอร์มสร้างงบ แก้ข้อมูลโครงการ บริษัท หน่วยงาน เจ้าของงบ (โอนงบ) ได้ ·
+   *  ประเภท / โครงสร้าง / Item / วงเงิน แสดงอย่างเดียว (ปรับผ่าน "ปรับปรุงงบ" / "ขอเพิ่มงบ" เพื่อให้ยอดใช้ไป / จองไว้ไม่เพี้ยน)
+   *  เลือกหน่วยงานก่อน แล้วเลือกเจ้าของงบจาก Business ในหน่วยงานนั้น (ฐานข้อมูลบังคับ: หน่วยงานของงบต้องเป็นหน่วยงานของเจ้าของงบ) ·
+   *  บริษัทเลือกได้เฉพาะบริษัทที่ผู้คุมงบดูแล */
+  const infoOwners = (dept, keepId) => USERS.filter((x) => (canRequestUser(x) && x.active !== false && deptsOf(x).includes(dept)) || (x.id === keepId && deptsOf(x).includes(dept)));
+  function infoOwnerOptions(dept, current, ownerName) {
+    if (!dept) return '<option value="">— เลือกหน่วยงานก่อน —</option>';
+    const list = infoOwners(dept, current);
+    if (!list.length) return '<option value="">— ไม่มี Business ในหน่วยงานนี้ —</option>';
+    const sel = list.some((x) => x.id === current) ? current : list.length === 1 ? list[0].id : '';
+    return (list.length === 1 && sel ? '' : '<option value="">— เลือกเจ้าของงบ —' + (!current && ownerName ? ' (เดิม: ' + esc(ownerName) + ')' : '') + '</option>') +
+      list.map((x) => opt(x.id, x.name + (x.title ? ' — ' + x.title : '') + (x.id === current ? ' (ปัจจุบัน)' : ''), sel)).join('');
+  }
   function viewBudgetInfo(id) {
     const b = budgetById(id);
     if (!b) return notFound();
-    if (!canEditBudgetInfo(b)) return '<div class="alert error">แก้ข้อมูล / โอนงบได้เฉพาะผู้คุมงบ กับงบที่ส่งตรวจแล้วในบริษัทที่รับผิดชอบ</div>';
+    if (!canEditBudgetInfo(b)) return '<div class="alert error">แก้ไขงบได้เฉพาะผู้คุมงบ กับงบที่ส่งตรวจแล้วในบริษัทที่รับผิดชอบ</div>';
     const field = (label, inner, extra) => '<label class="field"' + (extra || '') + '><span>' + label + '</span>' + inner + '</label>';
     const select = (name, inner, attrs) => '<div class="select-wrap"><select name="' + name + '"' + (attrs || '') + '>' + inner + '</select></div>';
-    const requesters = USERS.filter((x) => canRequestUser(x) && x.active !== false || x.id === b.ownerId);
+    const capex = b.type === 'CAPEX';
+    const dual = (c, o) => (capex ? c : o);
     const finNames = uniq(USERS.filter((x) => permsOf(x).includes('budget.manage')).map((x) => x.name).concat(db.budgets.map((x) => x.financeOwner).filter(Boolean)).concat(b.financeOwner ? [b.financeOwner] : []));
-    return '<div class="page-head"><div><h1>แก้ข้อมูลงบ / โอนงบ · ' + esc(b.code) + '</h1><div class="page-sub">ผู้คุมงบแก้ชื่อและข้อมูลทั่วไป หรือโอนงบให้ Business คนอื่น — วงเงิน / Item แก้ผ่าน "ปรับปรุงงบ" หรือ "ขอเพิ่มงบ"</div></div></div>' +
-      '<div id="formError"></div>' +
-      '<form id="budgetInfoForm" data-id="' + esc(b.id) + '" novalidate><section class="card form-section"><h2 class="section-title">ข้อมูลงบ</h2><div class="form-grid">' +
-      field('ชื่องบ / โครงการ', '<input name="name" required value="' + esc(b.name || '') + '">', ' class="field full"') +
-      field('กลุ่มรายการ', select('listGroup', '<option value="">— ไม่ระบุกลุ่ม —</option>' + optList(db.master.listGroups, 'name', (x) => x.name, b.listGroup || ''))) +
+    // หน่วยงาน: ทุกหน่วยงานในข้อมูลหลัก + หน่วยงานของ Business ทุกคน (+ หน่วยงานเดิมของงบ)
+    const depts = uniq(db.master.departments.map((d) => d.name).concat(...USERS.filter(canRequestUser).map(deptsOf)).concat(b.department ? [b.department] : [])).filter(Boolean);
+    const items = sortedItems(b);
+    const card1 = '<section class="card form-section">' +
+      '<div class="section-head"><div><h2 class="section-title"><span class="step">1</span>ข้อมูลโครงการ</h2><div class="section-sub">ข้อมูลตาม ' + dual('Capex Request', 'Opex Request') + ' (Capex / Opex Governance Framework)</div></div>' +
+      '<div>' + badge(b.type, TYPE_SHORT[b.type]) + ' <span class="muted">' + (capex ? 'งบลงทุน' : 'งบดำเนินการ') + ' (เปลี่ยนประเภทไม่ได้)</span></div></div>' +
+      '<div class="row">' +
+      field(dual('Capex ID', 'Opex ID') + ' (รหัสโครงการ)', '<input name="code" required value="' + esc(b.code) + '">') +
+      field(dual('ชื่อโครงการ', 'ชื่อรายการ/โครงการ'), '<input name="name" required value="' + esc(b.name || '') + '">') +
+      '</div><div class="row row-3">' +
+      field('บริษัท', select('company', optList(db.master.companies.filter((c) => scopeOk(c.code) || c.code === b.company), 'code', (c) => c.code + (c.name ? ' — ' + c.name : ''), b.company), ' required')) +
+      field('หน่วยงานของงบ', select('department', (b.department ? '' : '<option value="">— เลือกหน่วยงาน —</option>') + depts.map((d) => opt(d, d, b.department)).join(''), ' required')) +
+      field('เจ้าของงบ', select('ownerId', infoOwnerOptions(b.department, b.ownerId, b.ownerName), ' required')) +
+      '</div><div class="form-divider"></div><div class="row">' +
       field('กลุ่ม Priority', select('priorityGroup', '<option value="">— เลือก —</option>' + optList(db.master.priorityGroups, 'name', (x) => x.name, b.priorityGroup || ''))) +
-      (b.type === 'CAPEX' ? field('กลุ่ม Priority การลงทุน', select('investGroup', '<option value="">— เลือก —</option>' + optList(db.master.investGroups, 'name', (x) => x.name, b.investGroup || ''))) : '') +
-      field('เจ้าของฝ่ายการเงิน (ติดตามร่วม)', select('financeOwner', '<option value="">— เลือก —</option>' + finNames.map((n) => opt(n, n, b.financeOwner || '')).join(''))) +
-      field('เหตุผลสนับสนุน Priority (ย่อ)', '<textarea name="priorityReason" rows="2">' + esc(b.priorityReason || '') + '</textarea>', ' class="field full"') +
+      (capex ? field('กลุ่ม Priority การลงทุน (กลุ่มการลงทุน New)', select('investGroup', '<option value="">— เลือก —</option>' + optList(db.master.investGroups, 'name', (x) => x.name, b.investGroup || ''))) : '') +
+      '</div><div class="row">' +
+      field('กลุ่มรายการ (ใช้จัดกลุ่มในไฟล์สรุปโปรเจ็ค)', select('listGroup', '<option value="">— ไม่ระบุกลุ่ม —</option>' + optList(db.master.listGroups, 'name', (x) => x.name, b.listGroup || ''))) +
       (b.meeting ? field('เลขที่มติ / อ้างอิงการอนุมัติ', '<input name="meetingNo" value="' + esc(b.meeting.no || '') + '">') : '') +
-      field('หมายเหตุ', '<textarea name="note" rows="2">' + esc(b.note || '') + '</textarea>', ' class="field full"') +
-      '</div></section>' +
-      '<section class="card form-section"><h2 class="section-title">โอนงบ (เจ้าของงบ)</h2><p class="muted section-hint">เปลี่ยนเจ้าของงบ = Business คนใหม่เห็นและทำรายการของงบนี้ต่อ (รวมใบเบิก / คำขอเพิ่มงบเดิม) · หน่วยงานของงบต้องเป็นหน่วยงานของเจ้าของงบคนใหม่</p><div class="form-grid">' +
-      // งบที่ยังไม่มีเจ้าของในระบบ (เช่น Import ที่ใส่ชื่อเป็นข้อความ): ต้องมีช่องว่างให้เลือก — ไม่งั้นแสดงคนแรกแต่ไม่ได้เลือกจริง หน่วยงานไม่ขึ้น
-      field('Business เจ้าของงบ', select('ownerId', (requesters.some((x) => x.id === b.ownerId) ? '' : '<option value="">— เลือก Business เจ้าของงบ —' + (b.ownerName ? ' (เดิม: ' + esc(b.ownerName) + ')' : '') + '</option>') +
-        requesters.map((x) => opt(x.id, x.name + (x.title ? ' — ' + x.title : '') + (x.id === b.ownerId ? ' (ปัจจุบัน)' : ''), b.ownerId)).join(''), ' required')) +
-      field('หน่วยงานของงบ', select('department', budgetDeptOptions(b.ownerId, b.department), ' required')) +
-      '</div></section>' +
-      '<div class="actions"><button class="btn primary" type="submit">บันทึก</button><a class="btn" data-back href="#/budget/' + esc(b.id) + '">ยกเลิก</a></div></form>';
+      '</div>' +
+      field('เหตุผลสนับสนุน Priority (ย่อ)', '<textarea name="priorityReason" rows="2">' + esc(b.priorityReason || '') + '</textarea>') +
+      '<div class="form-divider"></div><div class="row">' +
+      field(dual('ปีที่ลงทุน', 'ปีงบประมาณ'), '<input name="fiscalYear" type="number" required value="' + esc(b.fiscalYear) + '">') +
+      field('เจ้าของฝ่ายการเงิน (ติดตามร่วม)', select('financeOwner', '<option value="">— เลือก —</option>' + finNames.map((n) => opt(n, n, b.financeOwner || '')).join(''))) +
+      '</div></section>';
+    const card2 = '<section class="card form-section">' +
+      '<div class="section-head"><div><h2 class="section-title"><span class="step">2</span>โครงสร้างงบและรายการย่อย</h2>' +
+      '<div class="section-sub">' + (b.structure === 'project' ? 'งบรวมทั้งโครงการ' : 'แยกรายการย่อย') + ' — Item / วงเงินแก้ที่นี่ไม่ได้: ใช้ "ปรับปรุงงบ" หรือ "ขอเพิ่มงบ"' + (capex ? '' : ' · Item ย่อยใช้ "จัดการ Item ย่อย"') + '</div></div></div>' +
+      '<div class="table-wrap"><table class="edit-table group-table item-table"><colgroup><col class="c-code"><col><col class="c-amt"></colgroup>' +
+      '<thead><tr><th>รหัสรายการย่อย</th><th>ชื่อรายการ</th><th class="num">วงเงิน (รวม VAT)</th></tr></thead><tbody>' +
+      items.map((it) => '<tr><td class="nowrap">' + esc(it.code || '-') + '</td><td style="padding-left:' + (0.75 + (capex ? 0 : depth(it)) * 1.1) + 'rem">' + esc(it.name || '') + '</td>' +
+        '<td class="num">' + money(Number(it.amount || 0) + Number(it.vat || 0)) + '</td></tr>').join('') +
+      '<tr><td colspan="2" class="right"><strong>รวม</strong></td><td class="num"><strong>' + money(budgetTotal(b)) + '</strong></td></tr></tbody></table></div></section>';
+    const side = '<aside class="detail-side"><div class="card total-card"><h3 class="side-title">สรุปงบ</h3>' +
+      '<div class="sum-box"><span>' + dual('มูลค่า Capex รวม (บาท)', 'มูลค่ารวม (บาท)') + '</span><div class="total-amount">' + money(budgetTotal(b)) + '</div><small>รวม VAT แล้ว</small></div>' +
+      '<dl class="kv compact"><dt>ประเภทงบ</dt><dd>' + esc(TYPE_SHORT[b.type]) + '</dd><dt>รายการย่อย</dt><dd>' + items.length + '</dd><dt>สถานะ</dt><dd>' + budgetStateBadge(b) + '</dd></dl></div>' +
+      '<div class="card"><h3 class="side-title">หมายเหตุ / ความจำเป็นของโครงการ</h3><textarea name="note" rows="5" aria-label="หมายเหตุ / ความจำเป็นของโครงการ">' + esc(b.note || '') + '</textarea></div></aside>';
+    const bar = '<div class="card form-bar"><p class="muted bar-hint">เปลี่ยนเจ้าของงบ = Business คนใหม่เห็นและทำรายการของงบนี้ต่อ (รวมใบเบิก / คำขอเพิ่มงบเดิม)</p><div class="actions">' +
+      '<a class="btn" data-back href="#/budget/' + esc(b.id) + '">ยกเลิก</a><button class="btn primary" type="submit">บันทึกงบ</button></div></div>';
+    return '<div class="page-head"><div><h1>แก้ไขงบ ' + esc(b.code) + '</h1><div class="page-sub">ผู้คุมงบแก้ข้อมูลงบที่ส่งตรวจแล้ว / เปิดใช้แล้ว และเปลี่ยนเจ้าของงบได้ — วงเงิน / Item ปรับผ่าน "ปรับปรุงงบ" หรือ "ขอเพิ่มงบ"</div></div></div>' +
+      '<div id="formError"></div>' +
+      '<form id="budgetInfoForm" class="budget-form" data-id="' + esc(b.id) + '" novalidate>' +
+      '<div class="detail-layout"><div class="detail-main form-main">' + card1 + card2 + '</div>' + side + '</div>' + bar + '</form>';
   }
   function bindBudgetInfo() {
     const form = document.getElementById('budgetInfoForm');
     if (!form) return;
     const b = budgetById(form.dataset.id);
     const f = form.elements;
-    f.ownerId.addEventListener('change', () => { f.department.innerHTML = budgetDeptOptions(f.ownerId.value, ''); });
+    f.department.addEventListener('change', () => { f.ownerId.innerHTML = infoOwnerOptions(f.department.value, b.ownerId, b.ownerName); });
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const errs = [];
+      const code = f.code.value.trim();
+      const fy = Number(f.fiscalYear.value);
+      if (!code) errs.push('กรุณาระบุรหัสโครงการ');
+      else if (db.budgets.some((x) => x.code === code && x.id !== b.id && x.state !== 'cancelled')) errs.push('รหัส "' + code + '" มีอยู่แล้ว');
       if (!f.name.value.trim()) errs.push('กรุณาระบุชื่องบ');
-      if (!f.ownerId.value) errs.push('เลือก Business เจ้าของงบ');
+      if (!f.company.value) errs.push('เลือกบริษัท');
+      if (!(fy > 0)) errs.push('กรุณาระบุ' + (b.type === 'CAPEX' ? 'ปีที่ลงทุน' : 'ปีงบประมาณ'));
       if (!f.department.value) errs.push('เลือกหน่วยงานของงบ');
+      if (!f.ownerId.value) errs.push('เลือกเจ้าของงบ');
       if (f.ownerId.value && f.department.value && !deptsOf(user(f.ownerId.value)).includes(f.department.value)) errs.push('หน่วยงานของงบต้องเป็นหน่วยงานของเจ้าของงบ');
       if (errs.length) { document.getElementById('formError').innerHTML = '<div class="alert error" role="alert">' + errs.map(esc).join('<br>') + '</div>'; window.scrollTo(0, 0); return; }
-      const next = { name: f.name.value.trim(), listGroup: f.listGroup.value, priorityGroup: f.priorityGroup.value, investGroup: f.investGroup ? f.investGroup.value : b.investGroup || '',
-        financeOwner: f.financeOwner.value, priorityReason: f.priorityReason.value.trim(), note: f.note.value.trim() };
-      const changed = Object.keys(next).filter((k) => (b[k] || '') !== next[k]);
+      const next = { code, name: f.name.value.trim(), company: f.company.value, fiscalYear: fy, listGroup: f.listGroup.value, priorityGroup: f.priorityGroup.value,
+        investGroup: f.investGroup ? f.investGroup.value : b.investGroup || '', financeOwner: f.financeOwner.value, priorityReason: f.priorityReason.value.trim(), note: f.note.value.trim() };
+      const changed = Object.keys(next).filter((k) => String(b[k] === undefined ? '' : b[k]) !== String(next[k]));
       if (f.meetingNo && (b.meeting.no || '') !== f.meetingNo.value.trim()) changed.push('meeting');
       const transfer = f.ownerId.value !== b.ownerId, deptMove = f.department.value !== b.department;
       if (!changed.length && !transfer && !deptMove) { go('#/budget/' + b.id); return; }
       const oldOwner = b.ownerId ? userName(b.ownerId) : (b.ownerName || 'ยังไม่มีเจ้าของ');
+      const oldCode = b.code;
       Object.assign(b, next, { department: f.department.value, updatedAt: new Date().toISOString(), updatedBy: me().id });
       if (f.meetingNo) b.meeting = Object.assign({}, b.meeting, { no: f.meetingNo.value.trim() });
-      if (changed.length) addHistory(b, 'ผู้คุมงบแก้ข้อมูลงบ', changed.length + ' ช่อง', 'งบ ' + b.code);
+      if (changed.length) addHistory(b, 'ผู้คุมงบแก้ไขงบ', changed.length + ' ช่อง' + (oldCode !== code ? ' · รหัส ' + oldCode + ' → ' + code : ''), 'งบ ' + b.code);
       if (transfer) {
         b.ownerId = f.ownerId.value; b.ownerName = '';
-        addHistory(b, 'โอนงบ', oldOwner + ' → ' + userName(b.ownerId) + ' · หน่วยงาน ' + b.department, 'งบ ' + b.code);
+        addHistory(b, 'เปลี่ยนเจ้าของงบ', oldOwner + ' → ' + userName(b.ownerId) + ' · หน่วยงาน ' + b.department, 'งบ ' + b.code);
       } else if (deptMove) addHistory(b, 'เปลี่ยนหน่วยงานของงบ', b.department, 'งบ ' + b.code);
       if (!save()) return;
-      setFlash('success', transfer ? 'โอนงบ ' + b.code + ' ให้ ' + userName(b.ownerId) + ' แล้ว' : 'บันทึกข้อมูลงบ ' + b.code + ' แล้ว');
+      setFlash('success', transfer ? 'เปลี่ยนเจ้าของงบ ' + b.code + ' เป็น ' + userName(b.ownerId) + ' แล้ว' : 'บันทึกงบ ' + b.code + ' แล้ว');
       go('#/budget/' + b.id);
     });
   }
@@ -8168,7 +8213,7 @@
   // ข้อมูลหลัก (db.master) ไม่อยู่ในชั้นนี้ — เก็บแยกที่ v2_master (loadRemoteMaster / bindMaster)
   // แอปแก้ข้อมูลใน db แล้วเรียก save() ตามเดิม → save() ตั้งเวลาให้ syncPush() ส่งเฉพาะเอกสารที่เปลี่ยน (เทียบกับ snapshot ล่าสุดที่ตรงกับเซิร์ฟเวอร์)
   // เลขเวอร์ชันสคีมาที่เว็บนี้ต้องการ — ต้องเท่ากับ v2_schema_version() ใน supabase/schema_v2b.sql (ตรวจด้วย supabase/tests/check_schema.js)
-  const SCHEMA_VERSION = 16;
+  const SCHEMA_VERSION = 17;
   let schemaStale = false; // ฐานข้อมูลยังไม่ได้รันสคีมาล่าสุด → แสดงแถบเตือน
   async function checkSchemaVersion() {
     try {
