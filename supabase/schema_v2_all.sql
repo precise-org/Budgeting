@@ -487,7 +487,7 @@ grant execute on function public.v2_master_get(), public.v2_master_save(text, js
 --
 -- โมเดล
 --   * เก็บเป็น "เอกสาร" รายตัว (งบ 1 ใบ = 1 แถว ฯลฯ) เนื้อหาเป็น jsonb พร้อมเลขเวอร์ชัน — หลายคนบันทึกพร้อมกันแล้วไม่เขียนทับกัน (เวอร์ชันไม่ตรง = CONFLICT)
---   * เลขที่เอกสารออกโดยเซิร์ฟเวอร์ (ตัวนับ ไม่ซ้ำ ไม่มีช่องว่าง): เบราว์เซอร์ใส่ token @@NO:REQ-2026:xxxx@@ ในข้อมูล เซิร์ฟเวอร์แทนที่เป็นเลขจริงตอนบันทึก (Memo มีตัวบอกประเภท: @@NO:MEMO-C-2026:xxxx@@ → MEMO-C-2026-0001 · C = CAPEX · O = OPEX · ตัวนับแยกกัน)
+--   * เลขที่เอกสารออกโดยเซิร์ฟเวอร์ (ตัวนับ ไม่ซ้ำ ไม่มีช่องว่าง): เบราว์เซอร์ใส่ token @@NO:REQ-2026:xxxx@@ ในข้อมูล เซิร์ฟเวอร์แทนที่เป็นเลขจริงตอนบันทึก (Memo มีตัวบอกประเภท: @@NO:MEMO-CA-2026:xxxx@@ → MEMO-CA-2026-0001 · CA = CAPEX · OP = OPEX · ตัวนับแยกกัน · รับ C / O แบบเดิมด้วย)
 --   * การมองเห็น (RLS แบบฟังก์ชัน) — ตารางเปิด RLS และไม่มี policy จึงเข้าได้ผ่านฟังก์ชัน v2_load / v2_save_docs เท่านั้น
 --       - ผู้ใช้ที่ "เห็นงานของคนอื่น" (มีสิทธิ์ดูทั้งหมด/ตรวจ/อนุมัติ/ตัดงบ/PO) เห็นเฉพาะบริษัทใน companies ของบัญชี · Admin เห็นทุกบริษัท
 --       - ผู้ใช้อื่น (Business) เห็นเฉพาะงบที่ตนเป็นเจ้าของ และคำขอที่ตนเป็นผู้ขอ
@@ -1032,10 +1032,10 @@ begin
   -- 1) ออกเลขที่แทน token (ตัวนับรายคำนำหน้า-ปี · ไม่ซ้ำ ไม่มีช่องว่าง เพราะอยู่ในธุรกรรมเดียวกับการบันทึก)
   txt_docs := coalesce(p_docs, '[]')::text;
   txt_log := coalesce(p_log, '[]')::text;
-  for rec in select m[1] as t from regexp_matches(txt_docs || ' ' || txt_log, '(@@NO:[A-Z]{2,10}(?:-[CO])?-[0-9]{4}:[A-Za-z0-9]{4,24}@@)', 'g') as m loop
+  for rec in select m[1] as t from regexp_matches(txt_docs || ' ' || txt_log, '(@@NO:[A-Z]{2,10}(?:-(?:CA|OP|C|O))?-[0-9]{4}:[A-Za-z0-9]{4,24}@@)', 'g') as m loop
     tok := rec.t;
     if tmap ? tok then continue; end if;
-    v_key := substring(tok from '@@NO:([A-Z]{2,10}(?:-[CO])?-[0-9]{4}):');
+    v_key := substring(tok from '@@NO:([A-Z]{2,10}(?:-(?:CA|OP|C|O))?-[0-9]{4}):');
     insert into public.v2_counters as c (key, n) values (v_key, 1)
       on conflict (key) do update set n = c.n + 1 returning c.n into v_n;
     tmap := tmap || jsonb_build_object(tok, v_key || '-' || lpad(v_n::text, 4, '0'));
@@ -1262,6 +1262,6 @@ grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(time
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 14 $$;
+language sql immutable set search_path = public as $$ select 15 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;
