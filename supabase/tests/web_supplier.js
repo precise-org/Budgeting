@@ -3,7 +3,7 @@
  *   - ไม่เลือก Supplier = ตารางสรุปรายเจ้า (ใบเบิก / ยอดที่ขอ / ตัดงบแล้ว / จองไว้) · กดชื่อ = ดูรายเจ้า
  *   - เลือกรายเจ้า = ยอดรวม + ธุรกรรมทุกใบ (วันที่ เลขที่ใบเบิก งบ Item รายละเอียด ยอด สถานะ)
  *   - ตัวกรองปี / บริษัท / ประเภท ใช้กับส่วนนี้ · ใบที่ส่งกลับไม่นับ
- *   - ผู้คุมงบเห็นทุกใบ · Business เห็นเฉพาะของตน · บัญชี (ผู้ดูแบบสรุป) เห็นยอดและธุรกรรมแบบสรุป ไม่มีลิงก์ไปใบเบิก
+ *   - เฉพาะผู้คุมงบ (เห็นทุกใบ) กับ Business (เฉพาะของตน) · ธุรการ / จัดซื้อ / บัญชี / Admin ไม่เห็นส่วนนี้
  *   PGDATABASE=sp node web_supplier.js     (ฐานข้อมูลต้องรัน shim.sql + schema_v2.sql + schema_v2b.sql แล้ว)
  */
 const path = require('path');
@@ -29,6 +29,9 @@ const num = (t) => Number(String(t).replace(/[^0-9.\-]/g, ''));
   await mk('biz2', 'biz2@example.com', 'บิสสอง', 'business', 'ฝ่ายบี');
   await mk('ctrl', 'ctrl@example.com', 'คุมงบ', 'controller');
   await mk('acc', 'acc@example.com', 'บัญชี', 'accountant');
+  await mk('pur', 'pur@example.com', 'จัดซื้อ', 'purchasing');
+  await mk('adm', 'adm@example.com', 'แอดมิน', 'admin');
+  await mk('ast', 'ast@example.com', 'ธุรการ', 'assistant', 'ฝ่ายเอ');
 
   const now = new Date().toISOString(); const year = new Date().getFullYear();
   const bud = (id, code, owner, dept) => ({ id, type: 'CBS', code, name: 'งบ ' + code, company: 'PBI', fiscalYear: year, department: dept, ownerId: owner, structure: 'items', state: 'active',
@@ -112,22 +115,19 @@ const num = (t) => Number(String(t).replace(/[^0-9.\-]/g, ''));
     ok(errs.length === 0, 'biz2: ไม่มี JS error ' + errs.join('|'));
     await ctx.close();
   }
-  // ---- บัญชี (ผู้ดูแบบสรุป): เห็นยอด / ธุรกรรมแบบสรุป ไม่มีลิงก์ไปใบเบิก ไม่เห็นผู้ขอ / วัตถุประสงค์
-  {
-    const { ctx, p, errs, go } = await login('acc@example.com');
+  // ---- ธุรการ / จัดซื้อ / บัญชี / Admin: ไม่เห็นส่วน Supplier (ฐานข้อมูลก็ไม่ส่งชื่อ Supplier ให้ผู้ดูแบบสรุป)
+  for (const [k, email] of [['ast', 'ast@example.com'], ['pur', 'pur@example.com'], ['acc', 'acc@example.com'], ['adm', 'adm@example.com']]) {
+    const { ctx, p, errs, go } = await login(email);
     await go('#/dashboard?year=all');
-    const rows = await supTable(p);
-    const a = rows.find((r) => r[0] === 'บจก. ผู้ขาย เอ') || [];
-    ok(num(a[1]) === 4 && num(a[2]) === 24000 && num(a[3]) === 19500 && num(a[4]) === 4500, 'acc: ยอดรวมรายเจ้าเท่าผู้คุมงบ — ได้ ' + a.join(' / '));
-    await p.selectOption('[data-dash="supplier"]', 'บจก. ผู้ขาย เอ'); await p.waitForTimeout(900);
-    const tx = await supTable(p);
-    const txt = tx.map((r) => r.join(' ')).join(' | ');
-    ok(tx.length === 4 && txt.includes('ค่าซ่อมเครื่อง') && txt.includes('OPEX-' + year + '-r1'), 'acc: เห็นธุรกรรม 4 รายการ พร้อมรายละเอียดและเลขที่ใบเบิก — ได้ ' + tx.length);
-    ok(!(await p.$('#app section.card:has([data-dash="supplier"]) a[href^="#/request/"]')), 'acc: ไม่มีลิงก์ไปใบเบิก (ใบเบิกแบบสรุป)');
-    ok(!/ผู้รับเงินลับ|ลับ r1|บิสหนึ่ง/.test(await p.textContent('#app')), 'acc: ไม่เห็นผู้รับเงิน / วัตถุประสงค์ / ผู้ขอ');
-    ok(/แบบสรุป/.test(await p.textContent('#app section.card:has([data-dash="supplier"]) .dash-note')), 'acc: มีหมายเหตุว่าใบเบิกแสดงแบบสรุป');
-    ok(errs.length === 0, 'acc: ไม่มี JS error ' + errs.join('|'));
-    if (process.env.SHOT_DIR) await p.screenshot({ path: process.env.SHOT_DIR + '/supplier_acc.png', fullPage: true });
+    const txt = await p.textContent('#app');
+    ok(/รายงาน/.test(txt) && !(await p.$('[data-dash="supplier"]')) && !/Supplier — จ่ายอะไร/.test(txt), k + ': หน้ารายงานเปิดได้ แต่ไม่มีส่วน Supplier');
+    await go('#/dashboard?year=all&supplier=' + encodeURIComponent('บจก. ผู้ขาย เอ'));
+    ok(!(await p.$('[data-dash="supplier"]')) && !/ค่าซ่อมเครื่อง/.test(await p.textContent('#app')), k + ': ใส่ supplier ใน URL ก็ไม่เห็นธุรกรรม');
+    if (k === 'acc' || k === 'pur' || k === 'adm') {
+      const leaked = await sql("select count(*)::int as n from public.v2_docs where kind = 'request' and data::text like '%ค่าซ่อมเครื่อง%'");
+      ok(leaked[0].n > 0, 'ข้อมูลทดสอบมีรายละเอียดใบเบิกอยู่ในฐานข้อมูลจริง (ตรวจเทียบ)');
+    }
+    ok(errs.length === 0, k + ': ไม่มี JS error ' + errs.join('|'));
     await ctx.close();
   }
   await b.close(); await fake.close();

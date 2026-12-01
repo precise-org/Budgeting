@@ -5995,8 +5995,7 @@
     const head = '<div class="section-head"><h2 class="section-title">Supplier — จ่ายอะไรให้ใครไปเท่าไร</h2></div>' +
       '<div class="dash-filters">' + sel('supplier', 'Supplier', options, supplier) + '</div>';
     const note = '<p class="muted small-note dash-note">ตามตัวกรองด้านบน (ปีงบประมาณ / บริษัท / ประเภทงบ) · นับใบเบิกที่รอผู้คุมงบตรวจ ออกเอกสารแล้ว และปิดยอดแล้ว (ไม่นับที่ส่งกลับ / ยกเลิก) · ' +
-      'ยอดที่ขอ = รวม VAT ตามบรรทัดในใบเบิก · ตัดงบแล้ว = ยอดที่ตัดงบ / จ่ายจริง · จองไว้ = ยังไม่ตัดงบ' +
-      (lines.some((x) => x.r._redacted) ? ' · ใบเบิกบางส่วนแสดงแบบสรุป (ไม่มีผู้ขอ / วัตถุประสงค์ / ไฟล์แนบ) จึงไม่มีลิงก์ไปที่ใบเบิก' : '') + '</p>';
+      'ยอดที่ขอ = รวม VAT ตามบรรทัดในใบเบิก · ตัดงบแล้ว = ยอดที่ตัดงบ / จ่ายจริง · จองไว้ = ยังไม่ตัดงบ</p>';
     if (!lines.length) return '<section class="card">' + head + '<p class="muted">ยังไม่มีใบเบิกใช้งบตามเงื่อนไขที่เลือก</p></section>';
 
     if (supplier === 'all') {
@@ -6019,7 +6018,7 @@
       const doc = x.r.docNo || x.r.no || '-';
       const it = itemById(x.b, x.l.itemId);
       return '<tr><td class="nowrap">' + (x.r.createdAt ? fmtDay(x.r.createdAt) : '-') + (lastCut(x.r) ? '<div class="muted">ตัดงบ ' + fmtDay(lastCut(x.r)) + '</div>' : '') + '</td>' +
-        '<td class="nowrap">' + (x.r._redacted ? esc(doc) : '<a href="#/request/' + x.r.id + '">' + esc(doc) + '</a>') +
+        '<td class="nowrap"><a href="#/request/' + x.r.id + '">' + esc(doc) + '</a>' +
           ((USE_TYPES[x.r.useType] || {}).short ? '<div class="muted">' + esc(USE_TYPES[x.r.useType].short) + '</div>' : '') + '</td>' +
         '<td class="nowrap"><a href="#/budget/' + x.b.id + '" title="' + esc(x.b.name || '') + '">' + esc(x.b.code) + '</a></td>' +
         '<td>' + esc(x.l.description || '-') + '<div class="muted">' + (it ? esc((it.code ? 'Item ' + it.code + ' · ' : '') + (it.name || '')) : '') + '</div></td>' +
@@ -6122,7 +6121,8 @@
         '<span class="chart-label">' + monthLabel(k) + '</span></div>').join('') + '</div>';
     }
     const monthly = '<section class="card"><div class="section-head"><h2 class="section-title">ตัดงบรายเดือน (6 เดือนล่าสุด)</h2></div>' + chart + '</section>';
-    const supplierCard = supplierSection(list, supplier, q, sel, kpi);
+    // ส่วน Supplier: เฉพาะผู้คุมงบกับ Business (ธุรการ / บัญชี / จัดซื้อ / Admin ไม่เห็น — ใบเบิกของผู้ดูแบบสรุปไม่มีชื่อ Supplier อยู่แล้ว)
+    const supplierCard = can('budget.manage') || can('budget.create') ? supplierSection(list, supplier, q, sel, kpi) : '';
 
     // ---- งานที่ต้องทำ
     const mineReq = db.requests.filter((r) => r.requesterId === u.id || proxyOf(budgetById(r.budgetId)));
@@ -8293,7 +8293,7 @@
   // ข้อมูลหลัก (db.master) ไม่อยู่ในชั้นนี้ — เก็บแยกที่ v2_master (loadRemoteMaster / bindMaster)
   // แอปแก้ข้อมูลใน db แล้วเรียก save() ตามเดิม → save() ตั้งเวลาให้ syncPush() ส่งเฉพาะเอกสารที่เปลี่ยน (เทียบกับ snapshot ล่าสุดที่ตรงกับเซิร์ฟเวอร์)
   // เลขเวอร์ชันสคีมาที่เว็บนี้ต้องการ — ต้องเท่ากับ v2_schema_version() ใน supabase/schema_v2b.sql (ตรวจด้วย supabase/tests/check_schema.js)
-  const SCHEMA_VERSION = 18;
+  const SCHEMA_VERSION = 19;
   let schemaStale = false; // ฐานข้อมูลยังไม่ได้รันสคีมาล่าสุด → แสดงแถบเตือน
   async function checkSchemaVersion() {
     try {
