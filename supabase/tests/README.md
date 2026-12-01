@@ -31,5 +31,7 @@ PGDATABASE=sp node run.js      # ตั้ง PGHOST / PGPORT / PGUSER ตาม
   `PGDATABASE=sp node web_copy.js`
 - `web_supplier.js` — ส่วน Supplier ในหน้ารายงาน: สรุปรายเจ้า (ใบเบิก / ยอดที่ขอ / ตัดงบแล้ว / จองไว้ ไม่นับใบที่ส่งกลับ) · เลือกรายเจ้าดูธุรกรรม · ผู้คุมงบเห็นทุกใบ · Business เฉพาะของตน · ธุรการ / บัญชี / จัดซื้อ / Admin ไม่เห็นส่วนนี้
   `PGDATABASE=sp node web_supplier.js`
+- `web_notice.js` — แจ้งงานใหม่ในเว็บ: ชื่อแท็บแสดงจำนวนงาน · งานใหม่เข้าแล้วมีข้อความเด้ง (ไม่เด้งตอนเข้าระบบครั้งแรก / ไม่เด้งซ้ำ) · อยู่คนละแท็บอัปเดตชื่อแท็บแต่ไม่วาดหน้า กลับมาแล้วเด้ง + วาดใหม่ · ออกจากระบบล้างชื่อแท็บ
+  `PGDATABASE=sp node web_notice.js`
 - `check_schema.js` — ไม่ใช้ฐานข้อมูล: ตรวจว่า `schema_v2_all.sql` เป็นปัจจุบัน และ `SCHEMA_VERSION` ใน js/app.js = `v2_schema_version()` ใน schema_v2b.sql · **รันทุกครั้งที่แก้ supabase/schema_v2*.sql**: `node check_schema.js`
 - `web_users.js` (หน่วยงาน/ผู้ใช้/ฟอร์มงบ/ธุรการ) · `web_schema.js` (แถบเตือนฐานข้อมูลยังไม่อัปเดต) — `PGDATABASE=sp node <ไฟล์>`
