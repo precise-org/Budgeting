@@ -578,8 +578,7 @@ $$;
 /**
  * เอกสารที่ผู้ใช้ "อ่านได้" (ใช้ใน v2_load) = ขอบเขตการมองเห็น + สถานะของงบ
  *   เจ้าของ / ผู้ขอ                      → เห็นของตัวเองทุกสถานะ
- *   ผู้คุมงบ (budget.manage / verify)     → เห็นทุกสถานะในบริษัทที่มีสิทธิ์
- *   บทบาทอื่นที่ดูทั้งหมด (จัดซื้อ / Admin / บัญชี ฯลฯ) → เห็นเฉพาะงบที่ส่งตรวจแล้ว (ไม่เห็นงบร่าง และงบที่ยกเลิกทั้งที่ไม่เคยส่ง)
+ *   ผู้คุมงบ และบทบาทอื่นที่ดูทั้งหมด (จัดซื้อ / Admin / บัญชี ฯลฯ) → เห็นเฉพาะงบที่ส่งตรวจแล้วในบริษัทที่มีสิทธิ์ (ร่างที่ยังไม่ส่ง = เจ้าของงบเห็นคนเดียว) (ไม่เห็นงบร่าง และงบที่ยกเลิกทั้งที่ไม่เคยส่ง)
  *   ธุรการ (business.proxy)               → เห็นเฉพาะงบที่เปิดใช้งานแล้วของหน่วยงานที่ดูแล
  */
 create or replace function public._v2_doc_readable(u public.v2_profiles, p_kind text, p_company text, p_owner text, p_requester text, p_department text, p_data jsonb) returns boolean
@@ -593,7 +592,6 @@ language sql stable security definer set search_path = public as $$
   select ((case when p_kind = 'request' then p_requester else p_owner end) = u.id::text)
       or (public._v2_sees_all(u.roles) and public._v2_company_ok(u, p_company)
           and (p_kind <> 'budget'
-               or x.perms && array['budget.manage', 'budget.verify']
                or not (x.st = 'draft' or (x.st = 'cancelled' and not x.submitted and not x.setup))))
       or (x.perms @> array['business.proxy'] and p_department <> '' and p_department = any (u.departments)
           and (p_kind <> 'budget' or x.st = 'active'))
@@ -709,6 +707,9 @@ begin
       raise exception 'บัญชีลบงบไม่ได้ — ทำได้เฉพาะใส่ / แก้ GL Code ของ Item' using errcode = '42501';
     end if;
     st_o := coalesce(p_old ->> 'state', p_old ->> 'status', '');
+    if p_kind = 'budget' and st_o = 'draft' and coalesce(p_old ->> 'ownerId', '') <> me then
+      raise exception 'ร่างงบที่ยังไม่ส่งลบได้เฉพาะเจ้าของงบ' using errcode = '42501';
+    end if;
     if p_kind = 'budget' and st_o in ('active', 'review', 'open_review') then
       raise exception 'ลบงบที่เปิดใช้งาน / อยู่ระหว่างตรวจไม่ได้' using errcode = '42501';
     end if;
@@ -741,6 +742,9 @@ begin
       end if;
     end if;
     if is_new then
+      if st_n = 'draft' and not is_owner then
+        raise exception 'สร้างร่างงบได้เฉพาะเจ้าของงบ — ร่างที่ยังไม่ส่งเจ้าของงบเห็นคนเดียว' using errcode = '42501';
+      end if;
       -- สร้างใหม่ได้เฉพาะ ร่าง / ส่งอนุมัติ (Business) หรือ รอเปิดใช้ที่ผู้คุมงบลงไว้ (setup)
       if not (st_n in ('draft', 'review') or (st_n = 'pending_open' and coalesce(p_new ->> 'setup', '') = 'true' and can_manage)) then
         raise exception 'สร้างงบด้วยสถานะ "%" ไม่ได้ — งบใหม่ต้องเป็นร่าง/ส่งอนุมัติ หรือผู้คุมงบลงไว้ (รอเปิดใช้)', st_n using errcode = '42501';
@@ -749,6 +753,10 @@ begin
     end if;
 
     st_o := coalesce(p_old ->> 'state', 'active');
+    -- ร่างที่ยังไม่ส่ง: เจ้าของงบเท่านั้นที่เห็นและแก้ได้ (ผู้คุมงบก็ไม่เห็น)
+    if st_o = 'draft' and coalesce(p_old ->> 'ownerId', '') <> me then
+      raise exception 'ร่างงบที่ยังไม่ส่งแก้ได้เฉพาะเจ้าของงบ' using errcode = '42501';
+    end if;
     -- เปลี่ยนเจ้าของงบ: ผู้คุมงบเท่านั้น
     if coalesce(p_old ->> 'ownerId', '') is distinct from owner_id and not can_manage then
       raise exception 'เปลี่ยนเจ้าของงบได้เฉพาะผู้คุมงบ' using errcode = '42501';
@@ -757,9 +765,12 @@ begin
     -- ขั้นตอนของสถานะ
     if st_o is distinct from st_n and st_o in ('draft', 'review', 'returned', 'pending_open', 'open_review', 'open_returned', 'active', 'cancelled') then
       if not (
-        -- Business ส่งอนุมัติ / ยกเลิกร่าง (เจ้าของงบ หรือผู้คุมงบแทน)
-        (st_o in ('draft', 'returned') and st_n = 'review' and (is_owner or can_manage))
-        or (st_o in ('draft', 'returned', 'pending_open') and st_n = 'cancelled' and (is_owner or can_manage))
+        -- ส่งอนุมัติ: ร่าง = เจ้าของงบเท่านั้น · ส่งกลับแล้วแก้ส่งใหม่ = เจ้าของงบ หรือผู้คุมงบแทน
+        (st_o = 'draft' and st_n = 'review' and is_owner)
+        or (st_o = 'returned' and st_n = 'review' and (is_owner or can_manage))
+        -- ยกเลิก: ร่าง = เจ้าของงบเท่านั้น · ส่งกลับแล้ว / ผู้คุมงบลงไว้ยังไม่เปิดใช้ = เจ้าของงบ หรือผู้คุมงบ
+        or (st_o = 'draft' and st_n = 'cancelled' and is_owner)
+        or (st_o in ('returned', 'pending_open') and st_n = 'cancelled' and (is_owner or can_manage))
         -- ผู้คุมงบตรวจงบที่ Business ส่งมา: ผ่าน (CAPEX → รอเปิดใช้ · OPEX → เปิดใช้เลย) หรือส่งกลับ
         or (st_o = 'review' and st_n = 'pending_open' and can_verify and typ = 'CAPEX')
         or (st_o = 'review' and st_n = 'active' and can_verify and typ = 'CBS')
@@ -937,7 +948,7 @@ begin
         or (st_o = 'pending' and st_n = 'closed' and can_decide and rule2 and use_type in ('reimburse', 'direct'))
         or (st_o in ('rejected', 'memo') and st_n = 'pending' and (me = coalesce(p_old ->> 'requesterId', '') or is_proxy))
         or (st_o = 'pending' and st_n = 'memo' and (me = coalesce(p_old ->> 'requesterId', '') or is_proxy))
-        or (st_o in ('memo', 'pending', 'rejected', 'approved') and st_n = 'cancelled' and (me = coalesce(p_old ->> 'requesterId', '') or is_proxy or can_decide))
+        or (st_o in ('memo', 'pending', 'rejected') and st_n = 'cancelled' and (me = coalesce(p_old ->> 'requesterId', '') or is_proxy or can_decide))   -- ใบที่ออกเอกสารแล้ว (approved) ยกเลิกไม่ได้
         -- ปิดยอด: PR/PO = ผู้คุมงบ (หรือจัดซื้อ) · เงินทดรอง (กฎใหม่) = ปิดพร้อมการเคลียร์ของ Business / ธุรการ · ใบเก่า = ผู้คุมงบ
         or (st_o = 'approved' and st_n = 'closed' and use_type = 'prpo' and (can_cut or can_po))
         or (st_o = 'approved' and st_n = 'closed' and use_type = 'advance' and rule2
@@ -974,7 +985,7 @@ begin
       if not (
         (st_o in ('draft', 'returned') and st_n = 'review' and req_ok)
         or (st_o = 'review' and st_n in ('approved', 'returned') and can_verify)
-        or (st_o in ('draft', 'review', 'returned') and st_n = 'cancelled' and (req_ok or can_verify))
+        or (st_o in ('draft', 'returned') and st_n = 'cancelled' and req_ok)   -- ยกเลิกได้เฉพาะร่าง / ส่งกลับ (ตอนรอตรวจ ผู้คุมงบใช้ "ส่งกลับ")
       ) then
         raise exception 'เปลี่ยนสถานะคำขอเพิ่มงบจาก "%" เป็น "%" ไม่ได้ — ไม่ถูกขั้นตอน หรือไม่มีสิทธิ์', st_o, st_n using errcode = '42501';
       end if;
@@ -1228,6 +1239,6 @@ grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(time
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 12 $$;
+language sql immutable set search_path = public as $$ select 13 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;
