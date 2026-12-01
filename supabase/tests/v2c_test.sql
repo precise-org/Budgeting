@@ -284,7 +284,16 @@ set role authenticated;
 select pg_temp.as_user(5);
 select pg_temp.ok(pg_temp.bids() = 'vz_active,vz_cxl_d,vz_cxl_s,vz_draft,vz_return,vz_review,vz_setup', 'เจ้าของงบเห็นงบของตัวเองทุกสถานะ (' || pg_temp.bids() || ')');
 select pg_temp.as_user(2);
-select pg_temp.ok(pg_temp.bids() = 'vz_active,vz_cxl_d,vz_cxl_s,vz_draft,vz_return,vz_review,vz_setup', 'ผู้คุมงบเห็นงบทุกสถานะ (รวมร่าง)');
+select pg_temp.ok(pg_temp.bids() = 'vz_active,vz_cxl_s,vz_return,vz_review,vz_setup', 'ผู้คุมงบเห็นเฉพาะงบที่ส่งแล้ว — ไม่เห็นร่างที่ยังไม่ส่ง (เจ้าของงบเห็นคนเดียว) (' || pg_temp.bids() || ')');
+-- ร่างที่ยังไม่ส่ง: ผู้คุมงบแก้ / ส่ง / ยกเลิก / ลบ / สร้างแทนไม่ได้
+select pg_temp.ok(pg_temp.try_save('budget', 'vz_draft', 1, pg_temp.bud('CBS', 'draft', 5, '{"name":"ผู้คุมงบแก้ร่าง"}')) like '%ร่างงบที่ยังไม่ส่งแก้ได้เฉพาะเจ้าของงบ%', 'ผู้คุมงบแก้ร่างที่ยังไม่ส่งไม่ได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'vz_draft', 1, pg_temp.bud('CBS', 'review', 5)) like '%ร่างงบที่ยังไม่ส่งแก้ได้เฉพาะเจ้าของงบ%', 'ผู้คุมงบส่งร่างของ Business เข้ารออนุมัติแทนไม่ได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'vz_draft', 1, pg_temp.bud('CBS', 'cancelled', 5)) like '%ร่างงบที่ยังไม่ส่งแก้ได้เฉพาะเจ้าของงบ%', 'ผู้คุมงบยกเลิกร่างของ Business ไม่ได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'vz_draft', 1, pg_temp.bud('CBS', 'draft', 5), true) like '%ร่างงบที่ยังไม่ส่งลบได้เฉพาะเจ้าของงบ%', 'ผู้คุมงบลบร่างของ Business ไม่ได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'vz_new_draft', 0, pg_temp.bud('CBS', 'draft', 5)) like '%สร้างร่างงบได้เฉพาะเจ้าของงบ%', 'ผู้คุมงบสร้างร่างในนามเจ้าของงบไม่ได้');
+-- ส่งกลับแล้ว: ผู้คุมงบยังส่งใหม่ / ยกเลิกแทนได้ (ผ่านการส่งมาแล้ว)
+select pg_temp.ok(pg_temp.try_save('budget', 'vz_return', 1, pg_temp.bud('CBS', 'cancelled', 5, '{"submittedAt":"2026-01-01"}')) = 'OK', 'ผู้คุมงบยกเลิกงบที่ส่งกลับแล้วได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'vz_setup', 1, pg_temp.bud('CAPEX', 'cancelled', 5, '{"setup":true}')) = 'OK', 'ผู้คุมงบยกเลิกงบที่ลงไว้ยังไม่เปิดใช้ได้');
 select pg_temp.as_user(4);
 select pg_temp.ok(pg_temp.bids() = 'vz_active,vz_cxl_s,vz_return,vz_review,vz_setup', 'จัดซื้อเห็นเฉพาะงบที่ส่งตรวจแล้ว ไม่เห็นงบร่าง / งบที่ยกเลิกทั้งที่ไม่เคยส่ง (' || pg_temp.bids() || ')');
 select pg_temp.as_user(1);
@@ -378,4 +387,20 @@ select pg_temp.ok(pg_temp.try_master('suppliers', '[{"name":"ผู้ขาย�
 select pg_temp.ok(pg_temp.try_master('listGroups', '[{"name":"กลุ่มร่าง"},{"name":"กลุ่มใหม่"}]') = 'OK', 'ลบกลุ่มรายการที่ไม่มีใครใช้ + เพิ่มใหม่ได้');
 reset role;
 
+
+-- ================================================================ การยกเลิก
+reset role;
+insert into public.v2_docs (kind, id, company, owner_id, requester_id, budget_id, department, data, version, deleted) values
+  ('request', 'vz_req_ap', 'PBI', '00000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000005', 'vz_active', 'ฝ่ายวิศวกรรม', pg_temp.req('vz_active', 5, 'direct', 'approved', '{"docNo":"OPEX-2026-9001"}'), 1, false),
+  ('request', 'vz_req_pd', 'PBI', '00000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000005', 'vz_active', 'ฝ่ายวิศวกรรม', pg_temp.req('vz_active', 5, 'direct', 'pending'), 1, false),
+  ('change', 'vz_chg_rv', 'PBI', '00000000-0000-0000-0000-000000000005', '', 'vz_active', 'ฝ่ายวิศวกรรม', jsonb_build_object('budgetId', 'vz_active', 'state', 'review', 'createdBy', '00000000-0000-0000-0000-000000000005', 'lines', '[]'::jsonb), 1, false);
+set role authenticated;
+select pg_temp.as_user(5);
+select pg_temp.ok(pg_temp.try_save('request', 'vz_req_ap', 1, pg_temp.req('vz_active', 5, 'direct', 'cancelled', '{"docNo":"OPEX-2026-9001"}')) like '%ไม่ถูกขั้นตอน%', 'ผู้ขอยกเลิกใบเบิกที่ออกเอกสารแล้วไม่ได้');
+select pg_temp.as_user(2);
+select pg_temp.ok(pg_temp.try_save('request', 'vz_req_ap', 1, pg_temp.req('vz_active', 5, 'direct', 'cancelled', '{"docNo":"OPEX-2026-9001"}')) like '%ไม่ถูกขั้นตอน%', 'ผู้คุมงบยกเลิกใบเบิกที่ออกเอกสารแล้วไม่ได้');
+select pg_temp.ok(pg_temp.try_save('request', 'vz_req_pd', 1, pg_temp.req('vz_active', 5, 'direct', 'cancelled')) = 'OK', 'ผู้คุมงบยกเลิกคำขอเบิกที่รอตรวจได้');
+select pg_temp.ok(pg_temp.try_save('change', 'vz_chg_rv', 1, jsonb_build_object('budgetId', 'vz_active', 'state', 'cancelled', 'createdBy', '00000000-0000-0000-0000-000000000005', 'lines', '[]'::jsonb)) like '%ไม่ถูกขั้นตอน%', 'ผู้คุมงบยกเลิกคำขอเพิ่มงบที่รอตรวจไม่ได้ (ใช้ส่งกลับ)');
+select pg_temp.as_user(5);
+select pg_temp.ok(pg_temp.try_save('change', 'vz_chg_rv', 1, jsonb_build_object('budgetId', 'vz_active', 'state', 'cancelled', 'createdBy', '00000000-0000-0000-0000-000000000005', 'lines', '[]'::jsonb)) like '%ไม่ถูกขั้นตอน%', 'ผู้ขอยกเลิกคำขอเพิ่มงบที่ส่งตรวจแล้วไม่ได้');
 \echo ALL V2C TESTS PASSED
