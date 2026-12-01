@@ -1490,6 +1490,59 @@
   const navIcon = (k) => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
     (NAV_ICONS[k] || NAV_ICONS.dashboard) + '</svg>';
 
+  // ---- แจ้งงานใหม่ในเว็บ: (ก) ชื่อแท็บของเบราว์เซอร์แสดงจำนวนงานที่ต้องทำ เช่น "(3) ระบบขอเบิกใช้งบประมาณ" ·
+  //      (ข) ข้อความเด้งมุมขวาล่างเมื่อมีงานใหม่เข้า (ใช้ .sync-bar + .alert.info เดิม) — งานนับตามเลขของเมนู "งานทั้งหมด"
+  const BASE_TITLE = document.title;
+  const taskNotice = { uid: null, keys: null, pending: [], timer: null };
+  /** ล้างสถานะแจ้งงาน (ตอนออกจากระบบ / หน้าล็อกอิน) */
+  function resetTaskNotice() {
+    taskNotice.uid = null; taskNotice.keys = null; taskNotice.pending = [];
+    clearTimeout(taskNotice.timer);
+    document.title = BASE_TITLE;
+    const t = document.getElementById('taskToast');
+    if (t) t.remove();
+  }
+  function updateTaskNotice(u, tabs) {
+    const act = tabs.filter((t) => t.act);
+    const total = act.reduce((n, t) => n + t.n, 0);
+    document.title = (total ? '(' + total + ') ' : '') + BASE_TITLE;
+    const keys = new Map();
+    act.forEach((t) => t.sections.forEach((s) => s.list.forEach((x) => { if (x && x.id) keys.set(t.key + ':' + x.id, { key: t.key, label: t.label }); })));
+    // ครั้งแรกหลังเข้าระบบ (หรือเปลี่ยนผู้ใช้) = ตั้งฐานเปรียบเทียบเฉย ๆ ไม่เด้ง
+    if (taskNotice.uid !== u.id || !taskNotice.keys) { taskNotice.uid = u.id; taskNotice.keys = keys; return; }
+    const fresh = [];
+    keys.forEach((v, k) => { if (!taskNotice.keys.has(k)) fresh.push(v); });
+    taskNotice.keys = keys;
+    if (!fresh.length) return;
+    taskNotice.pending = taskNotice.pending.concat(fresh);
+    showTaskToast();
+  }
+  /** แสดงข้อความงานใหม่ที่ค้างอยู่ (รอจนกว่าผู้ใช้จะกลับมาที่แท็บนี้) */
+  function showTaskToast() {
+    if (!taskNotice.pending.length || document.visibilityState !== 'visible' || !document.getElementById('nav')) return;
+    const by = {};
+    taskNotice.pending.forEach((f) => { by[f.label] = by[f.label] || { key: f.key, n: 0 }; by[f.label].n += 1; });
+    const labels = Object.keys(by);
+    const total = taskNotice.pending.length;
+    taskNotice.pending = [];
+    let bar = document.getElementById('taskToast');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'taskToast';
+      bar.className = 'sync-bar no-print';
+      bar.setAttribute('role', 'status');
+      document.body.appendChild(bar);
+    }
+    const href = labels.length === 1 ? '#/tasks?tab=' + by[labels[0]].key : '#/tasks';
+    bar.innerHTML = '<div class="alert info"><strong>มีงานใหม่ ' + total + ' รายการ</strong><div>' +
+      labels.map((l) => esc(l) + ' ' + by[l].n).join(' · ') + '</div>' +
+      '<div class="actions"><a class="btn small primary" href="' + href + '" data-toast-close>ดูงาน</a><button type="button" class="btn small" data-toast-close>ปิด</button></div></div>';
+    bar.hidden = false;
+    bar.querySelectorAll('[data-toast-close]').forEach((el) => el.addEventListener('click', () => { bar.hidden = true; }));
+    clearTimeout(taskNotice.timer);
+    taskNotice.timer = setTimeout(() => { bar.hidden = true; }, 20000);
+  }
+
   function renderNav(route) {
     const u = me();
     const count = (n) => (n ? '<span class="count">' + n + '</span>' : '');
@@ -1498,6 +1551,7 @@
     if (canViewAll()) links.push(['budgets', '#/budgets', 'งบประมาณ', ['#/budgets', '#/budget/', '#/change/', '#/adjust']]);
     else if (can('request.create') || can('budget.create')) links.push(['budgets', '#/my-budgets', 'งบประมาณ', ['#/my-budgets', '#/budget/', '#/request/new', '#/change/', '#/adjust']]);
     const tabs = taskTabs(u);
+    updateTaskNotice(u, tabs);
     if (tabs.length) links.push(['tasks', '#/tasks', 'งานทั้งหมด' + count(tabs.reduce((n, t) => n + (t.act ? t.n : 0), 0)), ['#/tasks', '#/approvals', '#/po', '#/cuts', '#/accounting', '#/payments']]);
     if ((canViewAll() && (!summaryViewer() || can('po.record'))) || can('request.create')) links.push(['requests', '#/requests', 'รายการเบิกใช้งบ', ['#/requests', '#/request/', '#/doc/']]);
     if (isWorker(u)) links.push(['history', '#/history', 'ประวัติการทำรายการ', ['#/history']]);
@@ -8492,12 +8546,23 @@
     return out;
   }
 
+  let syncViewStale = false; // โหลดข้อมูลใหม่ตอนอยู่คนละแท็บ — ยังไม่ได้วาดหน้าใหม่
+  let hiddenSkip = false;
   async function syncPoll() {
-    if (!AUTH_REMOTE || !accountsReady || sync.inflight || document.visibilityState !== 'visible') return;
+    if (!AUTH_REMOTE || !accountsReady || sync.inflight) return;
+    const hidden = document.visibilityState !== 'visible';
+    // อยู่คนละแท็บ: โหลดต่อทุก ~60 วินาที (ข้ามทุกรอบที่สอง) เพื่ออัปเดตจำนวนงานในชื่อแท็บ — ไม่วาดหน้าที่เปิดค้างไว้
+    if (hidden) { hiddenSkip = !hiddenSkip; if (hiddenSkip) return; }
     try {
       let changed = await syncPull(false);
       try { if (await loadRemoteMaster()) changed = true; } catch (e) { if (e && e.code === 'AUTH') throw e; }
-      if (changed) syncRerender();
+      if (hidden) {
+        if (changed) syncViewStale = true;
+        adminTabsRefresh();
+        return;
+      }
+      // กลับมาที่แท็บแล้ว: วาดหน้าใหม่ถ้าข้อมูลเปลี่ยนตอนอยู่คนละแท็บ (ถ้ากำลังกรอกอยู่ syncRerender ข้ามเหมือนเดิม)
+      if (changed || syncViewStale) { syncViewStale = false; syncRerender(); }
       await loadRemoteRoles();
       await refreshAccounts();
       adminTabsRefresh();
@@ -8509,7 +8574,7 @@
   function syncStartPolling() {
     if (sync.pollTimer) return;
     sync.pollTimer = setInterval(syncPoll, 30000);
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncPoll(); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { showTaskToast(); syncPoll(); } });
     window.addEventListener('beforeunload', (e) => {
       if (accountsReady && (sync.inflight || syncDirty())) { e.preventDefault(); e.returnValue = ''; }
     });
@@ -8692,6 +8757,7 @@
   // ---------------------------------------------------------------- เข้าสู่ระบบ (โหมด Supabase)
 
   function authShell(inner) {
+    resetTaskNotice();
     document.body.classList.add('auth-screen');
     document.getElementById('app').innerHTML = '<div class="auth-wrap">' + inner + '</div>';
   }
