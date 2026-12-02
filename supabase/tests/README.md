@@ -37,5 +37,7 @@ PGDATABASE=sp node run.js      # ตั้ง PGHOST / PGPORT / PGUSER ตาม
   `PGDATABASE=sp node web_password.js`
 - `web_investor.js` — ไม่มีการเลือกบริษัทที่ลงทุนรายบรรทัด: ฟอร์มขอเบิกไม่มีช่องนี้ · หน้าใบเบิก / ฉบับพิมพ์ไม่มีคอลัมน์ · รายงานไม่มีแท็บบริษัทที่ลงทุน
   `PGDATABASE=sp node web_investor.js`
+- `web_import.js` — Import งบ: เลือกได้ว่าจะนำเข้างบไหน (ติ๊กรายงบ / เลือกทั้งหมด / ค้นหาแล้วเลือกเฉพาะที่แสดง) · งบซ้ำกับในระบบ / ซ้ำในไฟล์ (Governance: ทุกแถวที่ซ้ำผิด · รายการ Item: รหัสซ้ำแต่ข้อมูลไม่ตรง = ผิด)
+  `PGDATABASE=sp node web_import.js`
 - `check_schema.js` — ไม่ใช้ฐานข้อมูล: ตรวจว่า `schema_v2_all.sql` เป็นปัจจุบัน และ `SCHEMA_VERSION` ใน js/app.js = `v2_schema_version()` ใน schema_v2b.sql · **รันทุกครั้งที่แก้ supabase/schema_v2*.sql**: `node check_schema.js`
 - `web_users.js` (หน่วยงาน/ผู้ใช้/ฟอร์มงบ/ธุรการ) · `web_schema.js` (แถบเตือนฐานข้อมูลยังไม่อัปเดต) — `PGDATABASE=sp node <ไฟล์>`
