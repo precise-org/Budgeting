@@ -697,7 +697,7 @@ td .files li { padding: var(--s-1) var(--s-2); }
 
 /* ---- ช่องที่ต้องกรอก (*) และคำอธิบายปุ่มที่ยังกดไม่ได้ */
 .field.req > span:first-child::after,
-.field:has(> input[required], > textarea[required], > .select-wrap > select[required]) > span:first-child::after,
+.field:has(> input[required], > textarea[required], > .select-wrap > select[required], > .pw-wrap > input[required]) > span:first-child::after,
 th.req::after, .section-title.req::after, legend.req::after { content: " *"; color: var(--bad); font-weight: 700; }
 .guard-hint { margin: var(--s-2) 0 0; font-size: var(--fs-xs); line-height: 1.6; color: var(--warn); }
 .guard-hint[hidden] { display: none; }
@@ -1231,3 +1231,13 @@ button.link { color: var(--brand); }
 
 /* ประวัติการดำเนินการ: ลิงก์ "ดูประวัติทั้งหมด" ใต้รายการล่าสุด 3 อัน */
 .history-more { margin: var(--s-3) 0 0; font-size: var(--fs-sm); }
+
+/* ช่องรหัสผ่าน: ปุ่มรูปตาแสดง / ซ่อนรหัสที่พิมพ์ (ใส่ให้ทุก input[type=password] อัตโนมัติ — สีใช้ token เดิม) */
+.pw-wrap { position: relative; display: block; }
+.pw-wrap input { padding-right: 44px; }
+.pw-toggle {
+  position: absolute; right: var(--s-1); top: 50%; transform: translateY(-50%); display: inline-flex; line-height: 0;
+  background: none; border: 0; padding: var(--s-1); border-radius: var(--radius-sm); color: var(--muted); cursor: pointer;
+}
+.pw-toggle:hover { background: var(--surface-2); color: var(--text); }
+.pw-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
