@@ -66,24 +66,21 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   await go(a, '#/admin');
   await a.click('tr[data-uid="' + bizId + '"] [data-user-edit]');
   const vis = async (id) => a.$eval('#' + id, e => e.style.display !== 'none');
-  ok(await vis('affilField') && await vis('affilDept') && !(await vis('deptMultiField')) && !(await vis('coField')), 'business: company + department');
-  const opts = await a.$$eval('#userForm [name=department] option', e => e.map(x => x.value));
-  ok(opts.includes('PBI101') && !opts.includes('ฝ่ายโครงการ'), 'dept list filtered by company PBI: ' + opts.join());
-  await a.selectOption('#userForm [name=company]', 'PCC');
-  const opts2 = await a.$$eval('#userForm [name=department] option', e => e.map(x => x.value));
-  ok(opts2.includes('ฝ่ายโครงการ') && !opts2.includes('PBI101'), 'dept list follows company PCC: ' + opts2.join());
+  ok(await vis('affilField') && await vis('deptMultiField') && !(await vis('coField')) && !(await a.$('[name=department]')), 'business: company + multi-select departments (no single select)');
+  ok(await a.isChecked('#userForm [name=departments][value=PBI101]'), 'existing department pre-checked');
+  await a.uncheck('#userForm [name=departments][value=PBI101]');
   await a.click('#userForm button[type=submit]'); await a.waitForTimeout(400);
-  ok(/เลือกหน่วยงานของผู้ใช้/.test(await a.evaluate(() => document.getElementById('userFormError').innerText)), 'business requires a department');
-  await a.selectOption('#userForm [name=company]', 'PBI'); await a.selectOption('#userForm [name=department]', 'PBI103');
+  ok(/เลือกหน่วยงานของผู้ใช้/.test(await a.evaluate(() => document.getElementById('userFormError').innerText)), 'business requires at least one department');
+  await a.check('#userForm [name=departments][value=PBI103]'); await a.check('#userForm [name=departments][value=PBI104]');
   await a.click('#userForm button[type=submit]'); await a.waitForTimeout(900);
   const bz = (await sql('select company, department, departments from public.v2_profiles where id=$1', [bizId]))[0];
-  ok(bz.company === 'PBI' && JSON.stringify(bz.departments) === '["PBI103"]', 'business saved: ' + JSON.stringify(bz));
+  ok(bz.company === 'PBI' && JSON.stringify(bz.departments) === '["PBI103","PBI104"]', 'business saved with 2 departments: ' + JSON.stringify(bz));
   const cell = await a.$eval('tr[data-uid="' + bizId + '"] td:nth-child(4)', e => e.innerText);
   ok(/PBI · PBI103/.test(cell), 'scope cell: ' + cell);
 
   // ---- ธุรการ: หลายหน่วยงาน + บริษัทที่รับผิดชอบ
   await a.click('tr[data-uid="' + astId + '"] [data-user-edit]');
-  ok(await vis('affilField') && !(await vis('affilDept')) && await vis('deptMultiField') && !(await vis('coField')) && !(await a.$('#proxyField')), 'assistant: company (optional) + multi dept (no own department, no pick-a-person field)');
+  ok(await vis('affilField') && await vis('deptMultiField') && !(await vis('coField')) && !(await a.$('#proxyField')), 'assistant: company (optional) + multi dept (no own department, no pick-a-person field)');
   const groups = await a.$$eval('#deptChecks .muted', (e) => e.map((x) => x.innerText));
   ok(groups.some((g) => /^PBI/.test(g)) && groups.some((g) => /^PCC/.test(g)), 'assistant departments grouped under companies: ' + groups.join(' | '));
   await a.click('#userForm button[type=submit]'); await a.waitForTimeout(400);
@@ -95,7 +92,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
 
   // ---- ผู้คุมงบ: บริษัทที่รับผิดชอบเท่านั้น
   await a.click('tr[data-uid="' + ctlId + '"] [data-user-edit]');
-  ok(await vis('affilField') && !(await vis('affilDept')) && !(await vis('deptMultiField')) && await vis('coField'), 'controller: company (optional) + responsible companies, no department');
+  ok(await vis('affilField') && !(await vis('deptMultiField')) && await vis('coField'), 'controller: company (optional) + responsible companies, no department');
   await a.uncheck('#userForm [name=companies][value=PBI]');
   await a.click('#userForm button[type=submit]'); await a.waitForTimeout(400);
   ok(/เลือกบริษัทที่รับผิดชอบ/.test(await a.evaluate(() => document.getElementById('userFormError').innerText)), 'controller requires companies');
@@ -114,14 +111,14 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   const c2 = (await sql('select company, departments, companies from public.v2_profiles where id=$1', [ctlId]))[0];
   const b2 = (await sql('select company, departments, companies from public.v2_profiles where id=$1', [bizId]))[0];
   ok(c2.company === 'PCC' && c2.departments.length === 0 && JSON.stringify(c2.companies) === '["PBI"]', 'controller stale department cleared, company + responsible companies kept: ' + JSON.stringify(c2));
-  ok(b2.company === 'PBI' && JSON.stringify(b2.departments) === '["PBI103"]' && b2.companies.length === 0, 'business stale companies cleared, affiliation kept: ' + JSON.stringify(b2));
+  ok(b2.company === 'PBI' && JSON.stringify(b2.departments) === '["PBI103","PBI104"]' && b2.companies.length === 0, 'business stale companies cleared, affiliation kept: ' + JSON.stringify(b2));
   ok(!(await a.$('#staleScopeAlert')), 'alert gone after cleanup');
 
   // ---- Business: ฟอร์มงบ หน่วยงานตามเจ้าของ บริษัทเลือกได้ทุกบริษัท
   const biz = await open('biz@example.com');
   await go(biz, '#/budget/new');
   const dopts = await biz.$$eval('[name=department] option', e => e.map(x => x.value));
-  ok(dopts.length === 1 && dopts[0] === 'PBI103', 'business budget form: only own department: ' + dopts.join());
+  ok(dopts.includes('PBI103') && dopts.includes('PBI104') && !dopts.includes('PBI101'), 'business budget form: choose among own departments: ' + dopts.join());
   const copts = await biz.$$eval('[name=company] option', e => e.map(x => x.value));
   ok(copts.includes('PBI') && copts.includes('PCC'), 'business can pick any company: ' + copts.join());
   ok(!!(await biz.$('select[name=listGroup]')), 'budget form has a list-group select (no longer a hidden-only value)');
