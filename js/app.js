@@ -3108,6 +3108,7 @@
   ];
   let importPreview = null; // { file, company, budgets: [{ data, errors, rows }] }
   let importCompany = ''; // บริษัทที่เลือกก่อนนำเข้า (ไฟล์ไม่ได้ระบุบริษัท — บัญชีแต่ละบริษัททำงบของบริษัทตัวเอง)
+  let importPick = new Set(); // ลำดับ (index ใน importPreview.budgets) ของงบที่เลือกจะนำเข้า — ตรวจไฟล์ใหม่ = เลือกทุกงบที่พร้อมนำเข้า
   let importRaw = null; // { file, sheets } ไฟล์ที่อ่านแล้ว — เปลี่ยนบริษัทแล้วตรวจใหม่ได้โดยไม่ต้องเลือกไฟล์อีก
   function runImport() {
     if (!importRaw || !importCompany) { importPreview = null; return; }
@@ -3118,6 +3119,7 @@
     } catch (err) {
       importPreview = { file: importRaw.file, error: err.message || 'อ่านไฟล์ไม่ได้' };
     }
+    importPick = new Set(importPreview && importPreview.budgets ? importPreview.budgets.map((x, i) => (x.errors.length ? -1 : i)).filter((i) => i >= 0) : []);
   }
 
   /** อ่านไฟล์ ZIP (xlsx) — รองรับไฟล์ที่บีบอัดแบบ deflate ด้วย DecompressionStream ของเบราว์เซอร์ */
@@ -3270,6 +3272,14 @@
       });
       const dup = items.map((x) => x.code).filter((c, i, a) => c && a.indexOf(c) !== i);
       if (dup.length) errors.push('รหัส Item ซ้ำ: ' + uniq(dup).join(', '));
+      // แถวที่รหัสโครงการเดียวกันรวมเป็นงบเดียว — ถ้าชื่อ / ประเภท / เจ้าของ / หน่วยงานไม่ตรงกัน น่าจะเป็นคนละงบที่ใช้รหัสซ้ำ
+      if (g.code && g.rows.length > 1) {
+        const labels = { name: 'ชื่อโครงการ', type: 'ประเภทงบ', owner: 'เจ้าของงบ', dept: 'หน่วยงาน', year: 'ปีงบประมาณ' };
+        g.rows.slice(1).forEach(({ line, r }) => {
+          const diff = Object.keys(labels).filter((k) => get(r, k) && norm(get(r, k)) !== norm(get(r0, k)));
+          if (diff.length) errors.push('แถว ' + line + ': รหัสโครงการ "' + g.code + '" ซ้ำกับแถว ' + g.rows[0].line + ' แต่' + diff.map((k) => labels[k]).join(' / ') + 'ไม่ตรงกัน — ถ้าเป็นคนละงบให้ใช้รหัสต่างกัน');
+        });
+      }
       const data = {
         type: type || 'CAPEX', code: g.code, name: get(r0, 'name'), company, fiscalYear: fy, department: dept,
         ownerId: owner ? owner.id : '', structure: 'items', note: get(r0, 'note'), items,
@@ -3277,7 +3287,7 @@
       };
       return { data, errors: uniq(errors), lines: g.rows.length };
     });
-    // รหัสโครงการซ้ำในไฟล์เดียวกันแต่คนละประเภท/ชื่อ ถือว่าเป็นงบเดียวกัน (ใช้ข้อมูลแถวแรก)
+    // แถวที่รหัสโครงการเดียวกัน = Item ของงบเดียวกัน (ต้องชื่อ / ประเภท / เจ้าของ / หน่วยงาน / ปีตรงกัน ไม่งั้นผิด — ดูด้านบน)
     return { budgets };
   }
 
@@ -3331,18 +3341,23 @@
         esc(pv.skipped.slice(0, 8).map((x) => x.code || 'แถว ' + x.line).join(', ')) + (pv.skipped.length > 8 ? ' …' : '') + ')' : '') + '</div>' +
         pv.notes.map((n) => '<div class="alert info">' + esc(n) + '</div>').join('');
     }
+    const picked = pv.budgets.filter((x, i) => !x.errors.length && importPick.has(i)).length;
     html += '<h2>ตรวจข้อมูลจาก ' + esc(pv.file) + ' <span class="muted count-note">(' + pv.budgets.length + ' งบ · พร้อมนำเข้า ' + okList.length + ')</span></h2>' +
-      '<div class="table-wrap"><table class="import-table"><thead><tr><th>งบ</th><th>บริษัท / ปี</th><th>Business</th><th class="num">Item</th><th class="num">วงเงิน (รวม VAT)</th><th>ผลตรวจ</th></tr></thead><tbody>' +
-      pv.budgets.map((x) => {
+      '<p class="muted small-note">ติ๊กเลือกงบที่จะนำเข้า (เริ่มต้นเลือกทุกงบที่พร้อมนำเข้า) · ช่องบนหัวตาราง = เลือก / ไม่เลือกทั้งหมด' +
+      (pv.budgets.length >= SEARCH_MIN_ROWS ? ' — ถ้าพิมพ์ค้นหาไว้ จะเลือกเฉพาะงบที่แสดงอยู่' : '') + '</p>' +
+      '<div class="table-wrap"><table class="import-table"><thead><tr><th class="center" style="width:2.5rem"><input type="checkbox" id="importPickAll" aria-label="เลือก / ไม่เลือกทุกงบที่พร้อมนำเข้า"' +
+      (okList.length ? '' : ' disabled') + (okList.length && picked === okList.length ? ' checked' : '') + '></th><th>งบ</th><th>บริษัท / ปี</th><th>Business</th><th class="num">Item</th><th class="num">วงเงิน (รวม VAT)</th><th>ผลตรวจ</th></tr></thead><tbody>' +
+      pv.budgets.map((x, i) => {
         const d = x.data;
-        return '<tr class="' + (x.errors.length ? 'row-bad' : '') + '"><td>' + badge(d.type, TYPE_SHORT[d.type]) + ' <strong>' + esc(d.code || '-') + '</strong><div class="muted">' + esc(d.name) + '</div></td>' +
+        return '<tr class="' + (x.errors.length ? 'row-bad' : '') + '"><td class="center"><input type="checkbox" data-import-pick="' + i + '" aria-label="นำเข้า ' + esc(d.code || '') + '"' +
+          (x.errors.length ? ' disabled title="มีข้อผิดพลาด นำเข้าไม่ได้"' : importPick.has(i) ? ' checked' : '') + '></td><td>' + badge(d.type, TYPE_SHORT[d.type]) + ' <strong>' + esc(d.code || '-') + '</strong><div class="muted">' + esc(d.name) + '</div></td>' +
           '<td class="nowrap">' + esc(d.company) + ' · ' + esc(d.fiscalYear) + '<div class="muted">' + esc(d.department) + '</div></td>' +
           '<td class="nowrap">' + esc(d.ownerId ? userName(d.ownerId) : d.ownerName || '-') + '</td><td class="num">' + (d.structure === 'project' ? 'งบรวม' : d.items.length) + '</td>' +
           '<td class="num">' + money(budgetTotal(d)) + '</td>' +
           '<td>' + (x.errors.length ? '<ul class="err-list">' + x.errors.map((e) => '<li>' + esc(e) + '</li>').join('') + '</ul>' : '<span class="badge approved">พร้อมนำเข้า</span>') +
           (x.warnings || []).map((w) => '<div class="muted">' + esc(w) + '</div>').join('') + '</td></tr>';
       }).join('') + '</tbody></table></div>' +
-      '<div class="actions"><button type="button" class="btn primary" id="importGo"' + (okList.length ? '' : ' disabled') + '>นำเข้า ' + okList.length + ' งบ (ยังไม่เปิดใช้งบ)</button>' +
+      '<div class="actions"><button type="button" class="btn primary" id="importGo"' + (picked ? '' : ' disabled') + '>นำเข้า <span id="importPickCount">' + picked + '</span> งบที่เลือก (ยังไม่เปิดใช้งบ)</button>' +
       '<button type="button" class="btn" id="importClear">ล้าง</button>' +
       (okList.length < pv.budgets.length ? '<span class="guard-hint">งบที่มีข้อผิดพลาด ' + (pv.budgets.length - okList.length) + ' งบจะไม่ถูกนำเข้า — แก้ในไฟล์แล้วเลือกไฟล์ใหม่</span>' : '') + '</div>';
     return html;
@@ -3380,10 +3395,40 @@
       render();
     });
     const clear = document.getElementById('importClear');
-    if (clear) clear.addEventListener('click', () => { importPreview = null; importRaw = null; render(); });
+    if (clear) clear.addEventListener('click', () => { importPreview = null; importRaw = null; importPick = new Set(); render(); });
     const goBtn = document.getElementById('importGo');
+    const pickAll = document.getElementById('importPickAll');
+    const boxes = () => Array.from(document.querySelectorAll('[data-import-pick]:not(:disabled)'));
+    const shown = (el) => { const tr = el.closest('tr'); return !!tr && !tr.hidden && tr.offsetParent !== null; };
+    const syncPick = () => {
+      const n = importPreview.budgets.filter((x, i) => !x.errors.length && importPick.has(i)).length;
+      const cnt = document.getElementById('importPickCount');
+      if (cnt) cnt.textContent = n;
+      if (goBtn) goBtn.disabled = !n;
+      if (pickAll) {
+        const vis = boxes().filter(shown);
+        const on = vis.filter((b) => b.checked).length;
+        pickAll.checked = vis.length > 0 && on === vis.length;
+        pickAll.indeterminate = on > 0 && on < vis.length;
+      }
+    };
+    boxes().forEach((b) => b.addEventListener('change', () => {
+      const i = Number(b.dataset.importPick);
+      if (b.checked) importPick.add(i); else importPick.delete(i);
+      syncPick();
+    }));
+    if (pickAll) {
+      pickAll.addEventListener('change', () => {
+        boxes().filter(shown).forEach((b) => { b.checked = pickAll.checked; const i = Number(b.dataset.importPick); if (b.checked) importPick.add(i); else importPick.delete(i); });
+        syncPick();
+      });
+      // ช่องค้นหาในตาราง (มีเมื่องบเยอะ): หัวตารางสะท้อนเฉพาะงบที่แสดงอยู่
+      const search = document.querySelector('.table-search input');
+      if (search) search.addEventListener('input', () => setTimeout(syncPick, 0));
+      syncPick();
+    }
     if (goBtn) goBtn.addEventListener('click', () => {
-      const ok = importPreview.budgets.filter((x) => !x.errors.length && !db.budgets.some((b) => b.code === x.data.code && b.state !== 'cancelled'));
+      const ok = importPreview.budgets.filter((x, i) => importPick.has(i) && !x.errors.length && !db.budgets.some((b) => b.code === x.data.code && b.state !== 'cancelled'));
       if (!ok.length || !confirm('นำเข้า ' + ok.length + ' งบ ?')) return;
       const at = new Date().toISOString();
       ok.forEach((x) => {
@@ -3399,6 +3444,7 @@
       const co = importPreview.company;
       importPreview = null;
       importRaw = null;
+      importPick = new Set();
       setFlash('success', 'นำเข้า ' + ok.length + ' งบของบริษัท ' + co + ' แล้ว — รอ Business เจ้าของงบ เปิดใช้งบ');
       go('#/budgets');
     });
@@ -4093,7 +4139,7 @@
         const amount = round2(num(get(r, 'amount')));
         if (!(amount > 0)) errors.push('มูลค่าต้องมากกว่า 0 (ถ้าเป็นสูตร ให้เปิดไฟล์ใน Excel แล้วบันทึกอีกครั้ง เพื่อให้มีค่าที่คำนวณแล้ว)');
         if (code) {
-          if (seen.has(code)) errors.push('ID "' + code + '" ซ้ำในไฟล์'); else seen.add(code);
+          seen.add(code);
           if (db.budgets.some((b) => b.code === code && b.state !== 'cancelled')) errors.push('ID "' + code + '" มีอยู่แล้วในระบบ');
         }
         const dept = get(r, 'dept');
@@ -4113,8 +4159,15 @@
           listGroup: groupOf[code] || '', priorityGroup: get(r, 'prio'), investGroup: type === 'CAPEX' ? get(r, 'invest') : '',
           priorityReason: get(r, 'reason'), financeOwner: get(r, 'fin'), meeting: { date: '', no: '', note: '', by: '' }
         };
-        budgets.push({ data, errors, warnings, lines: 1, sheet: sh.name });
+        budgets.push({ data, errors, warnings, lines: 1, sheet: sh.name, line });
       });
+    });
+    // ID ซ้ำในไฟล์: ทุกแถวที่ซ้ำผิดหมด (ไม่เลือกแถวใดแถวหนึ่งให้เอง) — แก้ไฟล์ให้เหลือแถวเดียวแล้วเลือกไฟล์ใหม่
+    const byCode = {};
+    budgets.forEach((x) => { if (x.data.code) (byCode[x.data.code] = byCode[x.data.code] || []).push(x); });
+    Object.values(byCode).filter((l) => l.length > 1).forEach((l) => {
+      const where = l.map((x) => 'แผ่น "' + x.sheet + '" แถว ' + x.line).join(', ');
+      l.forEach((x) => x.errors.push('ID "' + x.data.code + '" ซ้ำในไฟล์ ' + l.length + ' แถว (' + where + ') — แก้ไฟล์ให้เหลือแถวเดียว'));
     });
     if (newDepts.size) notes.push('หน่วยงานที่ยังไม่มีในข้อมูลหลัก (จะเพิ่มให้อัตโนมัติ): ' + Array.from(newDepts).join(', '));
     return { kind: 'gov', budgets, skipped, notes, sheets: lists.length };
