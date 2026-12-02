@@ -1140,8 +1140,6 @@ button.link { color: var(--brand); }
 .group-del svg { width: 15px; height: 15px; }
 .group-pick { display: flex; align-items: center; gap: var(--s-3); flex: 1 1 auto; min-width: 0; flex-wrap: wrap; }
 .group-pick > .select-wrap { flex: 0 1 300px; min-width: 0; }
-.group-inv { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; }
-.group-inv .select-wrap { width: 7.5rem; }
 .group-note { margin: 0 0 var(--s-3); font-size: var(--fs-sm); color: var(--muted); }
 .group-purpose { padding: 0 var(--s-2) var(--s-2); margin: 0; }
 .group-purpose > span { font-size: var(--fs-xs); }
