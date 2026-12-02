@@ -66,6 +66,7 @@
 | แบนเนอร์เตือน | `.alert.info` / `.success` / `.error` / `.warn` (warn ใช้ `--decision`) |
 | สถานะว่าง | `.empty` |
 | แถบสถานะการบันทึก (โหมด Supabase) | `.sync-bar` (วางมุมขวาล่าง) ครอบ `.alert.info` / `.warn` / `.error` — จัดวางเท่านั้น สีใช้ของ `.alert` |
+| ช่องรหัสผ่าน | ทุก `input[type=password]` ได้ปุ่มรูปตา `.pw-toggle` (ครอบด้วย `.pw-wrap`) แสดง / ซ่อนรหัสที่พิมพ์ — ใส่อัตโนมัติใน `js/app.js` ไม่ต้องเขียนเองในแต่ละฟอร์ม · สี `--muted` / hover `--surface-2` |
 | ข้อความเด้งแจ้งงานใหม่ | ใช้ `.sync-bar` ครอบ `.alert.info` + `.actions` (ปุ่ม `.btn.small.primary` "ดูงาน" / `.btn.small` "ปิด") เหมือนแถบสถานะการบันทึก — ไม่มี component ใหม่ · ซ่อนเองหลัง 20 วินาที |
 | Modal / ตัวแสดงไฟล์ | `.viewer` (พื้นมืด `rgba(20,20,15,.45)`), panel มุม 14px |
 | ฟอร์มใน Modal (เช่น เพิ่ม/แก้ผู้ใช้) | `.viewer` > `.viewer-panel.is-form` (กว้าง ≤ 680px สูงตามเนื้อหา) > `.viewer-head` + `.viewer-form` · ปิดด้วยปุ่ม ✕ / ยกเลิก / Esc / คลิกพื้นหลัง · แจ้งข้อผิดพลาดใน Modal ด้วย `.alert.error` |

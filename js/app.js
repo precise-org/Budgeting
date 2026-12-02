@@ -8982,7 +8982,47 @@
     window.addEventListener('scroll', (e) => { if (!pop || pop.contains(e.target)) return; if (!cur || !cur.isConnected) close(false); else place(); }, true);
   }
 
+  // ---- ช่องรหัสผ่าน: ปุ่มรูปตาแสดง / ซ่อนรหัสที่พิมพ์ — ใส่ให้ทุกช่อง type=password อัตโนมัติ (หน้าเข้าสู่ระบบ ตั้ง / เปลี่ยน / รีเซ็ตรหัสผ่าน)
+  const ICON_EYE = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>';
+  const ICON_EYE_OFF = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 4l16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+  function enhancePasswordInputs(root) {
+    if (!root || !root.querySelectorAll) return;
+    const list = root.matches && root.matches('input[type="password"]') ? [root] : Array.from(root.querySelectorAll('input[type="password"]'));
+    list.forEach((inp) => {
+      if (inp.dataset.pw) return;
+      inp.dataset.pw = '1';
+      const wrap = document.createElement('span');
+      wrap.className = 'pw-wrap';
+      inp.parentNode.insertBefore(wrap, inp);
+      wrap.appendChild(inp);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pw-toggle';
+      btn.setAttribute('aria-label', 'แสดงรหัสผ่าน');
+      btn.setAttribute('aria-pressed', 'false');
+      btn.title = 'แสดงรหัสผ่าน';
+      btn.innerHTML = ICON_EYE;
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        const show = inp.type === 'password';
+        inp.type = show ? 'text' : 'password';
+        btn.innerHTML = show ? ICON_EYE_OFF : ICON_EYE;
+        btn.setAttribute('aria-label', show ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน');
+        btn.title = show ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน';
+        btn.setAttribute('aria-pressed', String(show));
+        inp.focus();
+      });
+      wrap.appendChild(btn);
+    });
+  }
+  function watchPasswordInputs() {
+    enhancePasswordInputs(document.body);
+    new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => { if (n.nodeType === 1) enhancePasswordInputs(n); })))
+      .observe(document.body, { childList: true, subtree: true });
+  }
+
   function init() {
+    watchPasswordInputs();
     if (AUTH_REMOTE) db = emptyDb(); else if (!REMOTE) db = load(); // โหมด Supabase: ข้อมูลโหลดจากเซิร์ฟเวอร์หลังล็อกอิน (ไม่ใช้ localStorage)
     if (AUTH_REMOTE) { const note = document.querySelector('.sidebar-note'); if (note) note.textContent = 'ข้อมูลเก็บบนเซิร์ฟเวอร์ — ทุกคนเห็นข้อมูลเดียวกันตามสิทธิ์และบริษัทของตน · ตอนนี้เป็นช่วงทดสอบ'; }
     checkForUpdate();
