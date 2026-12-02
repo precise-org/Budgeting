@@ -7306,14 +7306,14 @@
     const proxy = perms.includes('business.proxy');
     const business = !proxy && (perms.includes('request.create') || perms.includes('budget.create'));
     const work = !admin && roleSeesWork(roles);
-    return { affil: business, deptMulti: proxy, companies: work, proxy };
+    return { affil: business, deptMulti: proxy || business, companies: work, proxy }; // Business เลือกได้หลายหน่วยงาน (งบที่ขอเลือกหน่วยงานจากที่มี)
   }
   /** สังกัดที่บทบาทของผู้ใช้ใช้จริง (ตรงกับช่องที่ฟอร์มผู้ใช้แสดง) — ค่าที่บทบาทไม่ใช้ถูกตัดออก */
   function userScopeClean(u) {
     const roles = rolesOf(u), need = userNeeds(roles);
     return {
       company: u.company || '', // ทุกบทบาทมีบริษัทสังกัดได้
-      departments: need.affil ? deptsOf(u).slice(0, 1) : need.deptMulti ? deptsOf(u) : [],
+      departments: need.deptMulti ? deptsOf(u) : [],
       companies: need.companies ? (Array.isArray(u.companies) ? u.companies : []) : [],
     };
   }
@@ -7330,7 +7330,7 @@
   function userScopeCell(u) {
     const roles = rolesOf(u), need = userNeeds(roles), c = userScopeClean(u), parts = [];
     if (roles.includes('admin')) parts.push('<span class="muted">ทุกบริษัท</span>');
-    if (need.deptMulti) {
+    if (need.deptMulti && !need.affil) {
       parts.push(c.departments.length ? '<div>ช่วยงาน ' + esc(c.departments.join(', ')) + '</div>' : '<div><span class="badge cancelled">ยังไม่กำหนดหน่วยงานที่ช่วย</span></div>');
     }
     if (need.affil) {
@@ -7360,9 +7360,9 @@
       // ฝั่ง Business: สังกัดของตัวเอง — บริษัท 1 บริษัท + หน่วยงาน 1 หน่วยงาน (หน่วยงานต้องอยู่ใต้บริษัทที่เลือก)
       '<div class="field full" id="affilField"><span id="affilLabel">สังกัดของผู้ใช้</span><div class="form-grid">' +
       fld('บริษัทสังกัด', '<div class="select-wrap"><select name="company"><option value="">— เลือกบริษัท —</option>' + db.master.companies.map((c) => opt(c.code, c.code + (c.name ? ' — ' + c.name : ''), '')).join('') + '</select></div>') +
-      '<label class="field" id="affilDept" style="display:none"><span>หน่วยงาน (Business)</span><div class="select-wrap"><select name="department"><option value="">— เลือกหน่วยงาน —</option></select></div></label></div></div>' +
+      '</div></div>' +
       // ธุรการ: ช่วยงานตามหน่วยงาน (เลือกหลายหน่วยงานได้ แยกตามบริษัทของหน่วยงาน) — เห็นและทำแทนเฉพาะงบของหน่วยงานที่เลือก ที่เปิดใช้งานแล้ว (บริษัทของงบเป็นบริษัทไหนก็ได้)
-      '<div class="field full" id="deptMultiField" style="display:none"><span>หน่วยงานที่ช่วยงาน (ธุรการ — เลือกได้หลายหน่วยงาน · เห็นและทำแทนเฉพาะงบของหน่วยงานที่เลือกซึ่งเปิดใช้งานแล้ว)</span><div id="deptChecks">' +
+      '<div class="field full" id="deptMultiField" style="display:none"><span id="deptMultiLabel">หน่วยงานที่ช่วยงาน (ธุรการ — เลือกได้หลายหน่วยงาน · เห็นและทำแทนเฉพาะงบของหน่วยงานที่เลือกซึ่งเปิดใช้งานแล้ว)</span><div id="deptChecks">' +
       db.master.companies.map((c) => ({ label: c.code + (c.name ? ' — ' + c.name : ''), list: db.master.departments.filter((d) => d.company === c.code) }))
         .concat([{ label: 'ยังไม่ระบุบริษัท (ไปตั้งที่ข้อมูลหลัก → หน่วยงาน)', list: db.master.departments.filter((d) => !d.company || !db.master.companies.some((c) => c.code === d.company)) }])
         .filter((g) => g.list.length).map((g) => '<div class="muted">' + esc(g.label) + '</div><div class="actions">' +
@@ -7587,24 +7587,14 @@
     const syncProxyField = () => {
       const need = userNeeds(checkedRoles());
       // บริษัทสังกัด: ทุกบทบาทใส่ได้ · หน่วยงาน: เฉพาะ Business (งบที่ขอจะขึ้นเป็นหน่วยงานนี้)
-      showIf('affilDept', need.affil);
       document.getElementById('affilLabel').textContent = need.affil ? 'สังกัดของผู้ใช้ (Business — ต้องระบุบริษัทและหน่วยงาน · งบที่ขอจะขึ้นเป็นหน่วยงานนี้ · เลือกบริษัทอื่นตอนขอใช้งบได้)' : 'บริษัทสังกัด (ไม่บังคับ — หน่วยงานระบุเฉพาะ Business)';
       showIf('deptMultiField', need.deptMulti);
+      document.getElementById('deptMultiLabel').textContent = need.affil ? 'หน่วยงานของ Business (เลือกได้หลายหน่วยงาน — งบที่ขอเลือกหน่วยงานจากที่เลือกไว้ที่นี่)' : 'หน่วยงานที่ช่วยงาน (ธุรการ — เลือกได้หลายหน่วยงาน · เห็นและทำแทนเฉพาะงบของหน่วยงานที่เลือกซึ่งเปิดใช้งานแล้ว)';
       showIf('coField', need.companies);
-    };
-    // หน่วยงานของ Business: เลือกได้เฉพาะที่อยู่ใต้บริษัทสังกัดที่เลือก (ข้อมูลเก่าที่ยังไม่ระบุบริษัทเลือกได้ด้วย)
-    const fillDeptSelect = (selected) => {
-      const sel = form.elements.department, company = form.elements.company.value;
-      const list = db.master.departments.filter((d) => !d.company || d.company === company);
-      sel.innerHTML = '<option value="">' + (company ? (list.length ? '— เลือกหน่วยงาน —' : '— ยังไม่มีหน่วยงานของบริษัทนี้ (เพิ่มที่ข้อมูลหลัก → หน่วยงาน) —') : '— เลือกบริษัทก่อน —') + '</option>' +
-        list.map((d) => opt(d.name, d.name + (d.company ? '' : ' (ยังไม่ระบุบริษัท)'), selected || '')).join('') +
-        (selected && !list.some((d) => d.name === selected) ? opt(selected, selected + ' (ไม่อยู่ใต้บริษัทนี้)', selected) : '');
-      sel.value = selected || '';
     };
     form.addEventListener('change', (e) => {
       if (!e.target) return;
       if (e.target.name === 'roles') syncProxyField();
-      else if (e.target.name === 'company') fillDeptSelect('');
     });
     const openForm = (u) => {
       editId = u ? u.id : '';
@@ -7617,7 +7607,6 @@
       const csel = form.elements.company;
       if (cv && !Array.from(csel.options).some((o) => o.value === cv)) csel.appendChild(new Option(cv, cv)); // ค่าเดิมที่ไม่อยู่ในข้อมูลหลักแล้ว ไม่ให้หาย
       csel.value = cv;
-      fillDeptSelect(u ? deptsOf(u)[0] || '' : '');
       const ds = u ? deptsOf(u) : [];
       form.querySelectorAll('[name=departments]').forEach((c) => { c.checked = ds.includes(c.value); });
       const rs = u ? rolesOf(u) : ['business'];
@@ -7639,14 +7628,10 @@
       if (!roles.length) { errModal('เลือกบทบาทอย่างน้อย 1 บทบาท'); return; }
       const need = userNeeds(roles);
       const data = { email: f.email.value, name: f.name.value, title: f.title.value, roles, company: f.company.value, departments: [], companies: [] };
-      if (need.affil) {
-        data.departments = f.department.value ? [f.department.value] : [];
-        if (!data.company) { errModal('เลือกบริษัทสังกัดของผู้ใช้'); return; }
-        if (!data.departments.length) { errModal('เลือกหน่วยงานของผู้ใช้ (1 หน่วยงาน) — งบที่ผู้ใช้ขอจะขึ้นเป็นหน่วยงานนี้'); return; }
-      }
+      if (need.affil && !data.company) { errModal('เลือกบริษัทสังกัดของผู้ใช้'); return; }
       if (need.deptMulti) {
         data.departments = Array.from(form.querySelectorAll('[name=departments]:checked')).map((c) => c.value);
-        if (!data.departments.length) { errModal('เลือกหน่วยงานที่ธุรการช่วยงานอย่างน้อย 1 หน่วยงาน'); return; }
+        if (!data.departments.length) { errModal(need.affil ? 'เลือกหน่วยงานของผู้ใช้อย่างน้อย 1 หน่วยงาน — งบที่ผู้ใช้ขอจะขึ้นเป็นหน่วยงานที่เลือก' : 'เลือกหน่วยงานที่ธุรการช่วยงานอย่างน้อย 1 หน่วยงาน'); return; }
       }
       if (need.companies) {
         data.companies = Array.from(form.querySelectorAll('[name=companies]:checked')).map((c) => c.value);
@@ -8737,7 +8722,7 @@
     const row = (k, v) => '<tr><th scope="row">' + k + '</th><td>' + (v ? esc(v) : '<span class="muted">-</span>') + '</td></tr>';
     return '<div class="page-head"><div><h1>บัญชีของฉัน</h1><div class="page-sub">ข้อมูลบัญชีให้ผู้ดูแลระบบแก้ไข — เปลี่ยนรหัสผ่านได้เอง</div></div></div>' + takeFlash() +
       '<section class="card form-section"><div class="section-head"><h2 class="section-title">ข้อมูลบัญชี</h2></div><div class="table-wrap"><table><tbody>' +
-      row('ชื่อ', u.name) + row('อีเมล', u.email) + row('ตำแหน่ง', u.title) + (userNeeds(rolesOf(u)).affil || userNeeds(rolesOf(u)).deptMulti ? row(userNeeds(rolesOf(u)).deptMulti ? 'หน่วยงานที่ช่วยงาน' : 'หน่วยงาน', userScopeClean(u).departments.join(', ')) : '') + row('บริษัทสังกัด', u.company) + (userNeeds(rolesOf(u)).companies ? row('บริษัทที่ดูงบ / งานได้', userScopeClean(u).companies.join(', ') || 'ยังไม่ได้กำหนด — ติดต่อผู้ดูแลระบบ') : '') + row('บทบาท', roleLabel(u)) +
+      row('ชื่อ', u.name) + row('อีเมล', u.email) + row('ตำแหน่ง', u.title) + (userNeeds(rolesOf(u)).deptMulti ? row(userNeeds(rolesOf(u)).affil ? 'หน่วยงาน' : 'หน่วยงานที่ช่วยงาน', userScopeClean(u).departments.join(', ')) : '') + row('บริษัทสังกัด', u.company) + (userNeeds(rolesOf(u)).companies ? row('บริษัทที่ดูงบ / งานได้', userScopeClean(u).companies.join(', ') || 'ยังไม่ได้กำหนด — ติดต่อผู้ดูแลระบบ') : '') + row('บทบาท', roleLabel(u)) +
       '</tbody></table></div></section>' +
       (REMOTE ? '' : '<section class="card form-section"><div class="section-head"><h2 class="section-title">เปลี่ยนรหัสผ่าน</h2></div>' +
         (u.pwHash ? '<form id="pwForm" class="form-narrow"><div id="pwMsg"></div>' +
