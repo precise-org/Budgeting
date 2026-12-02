@@ -231,16 +231,14 @@
   const companyMap = () => Object.fromEntries(db.master.companies.map((c) => [c.code, c.name]));
   /** บริษัทที่ลงทุน: ทุก Item ใช้งบของบริษัทเจ้าของงบ (ไม่มีการใช้งบข้ามบริษัทราย Item) · งบที่ไม่มี Item เลือกรายบรรทัดตอนขอเบิกใช้งบ */
   const itemInvestor = (b) => b.company;
-  const lineInvestor = (b, l) => l.investor || (b.structure === 'project' ? b.company : itemInvestor(b, itemById(b, l.itemId)));
-  const investorSelect = (name, selected, label) => '<div class="select-wrap"><select name="' + name + '" aria-label="' + (label || 'บริษัทที่ลงทุน') + '">' +
-    optList(db.master.companies, 'code', (c) => c.code, selected) + '</select></div>';
+  // ใบเบิก: ไม่เลือกบริษัทที่ลงทุนรายบรรทัดแล้ว — ทั้งงบเป็นของบริษัทเจ้าของงบที่ตั้งไว้ตอนตั้งงบ (ค่า investor เดิมในบรรทัดไม่ใช้)
+  const lineInvestor = (b) => b.company;
   /** หลายคนคั่นด้วย ; หรือขึ้นบรรทัดใหม่ */
   const splitPeople = (v) => String(v || '').split(/\s*;\s*|\n/).map((x) => x.trim()).filter(Boolean);
   /** ผู้รับ/ผู้ลงนามใน Memo: เริ่มว่าง — ผู้ทำ Memo กรอกเองในแบบฟอร์ม (ไม่มีข้อมูลหลักผู้ลงนามแล้ว) */
   function defaultMemoParties() {
     return { to: [], cc: [], reviewers: [], approvers: [], proposer: '' };
   }
-  const investorCell = (code) => '<span class="nowrap">' + esc(code) + '</span>';
 
   function seed() {
     const now = new Date();
@@ -4543,7 +4541,7 @@
     const capex = b.type === 'CAPEX';
     const pick = b.structure === 'project'
       ? '<div class="group-pick"><input name="lnCat" class="group-title" value="' + esc(key.category || '') + '" aria-label="ชื่อรายการ" placeholder="พิมพ์ชื่อรายการ เช่น งานติดตั้งระบบไฟ" autocomplete="off">' +
-        (capex ? '<label class="group-inv"><span>บริษัทที่ลงทุน</span>' + investorSelect('lnInv', key.investor || b.company) + '</label>' : '') + '</div>'
+        '</div>'
       : '<div class="select-wrap"><select name="lnItem" aria-label="' + (capex ? 'รายการย่อย (Item No.)' : 'รายการต้นทุน (Item)') + '"><option value="">— เลือก Item —</option>' +
         itemOptions(b, existing, key.itemId || '', false) + '</select></div>';
     return '<div class="item-group">' +
@@ -4555,10 +4553,10 @@
       '<tbody class="group-rows">' + rows.map((l) => supRow(l, capex)).join('') + '</tbody></table></div>' +
       '<button type="button" class="link-add" data-add-row>+ เพิ่ม Supplier</button></div>';
   }
-  /** บรรทัดเดิม → กลุ่ม (เรียงตามที่พบก่อน): ตาม Item หรือ ตามหมวด + บริษัทที่ลงทุน (งบรวมโครงการ) */
+  /** บรรทัดเดิม → กลุ่ม (เรียงตามที่พบก่อน): ตาม Item หรือ ตามชื่อรายการ (งบรวมโครงการ) */
   const groupLines = (b, lines) => {
     const project = b.structure === 'project';
-    const keyOf = (l) => (project ? { category: l.category || '', investor: l.investor || b.company } : { itemId: l.itemId || '' });
+    const keyOf = (l) => (project ? { category: l.category || '' } : { itemId: l.itemId || '' });
     const out = [];
     lines.forEach((l) => {
       const key = keyOf(l);
@@ -4618,7 +4616,7 @@
         field('วันที่ส่งมอบ/วางบิล', '<input type="date" name="deliveryDate" required value="' + esc((existing && existing.deliveryDate) || today) + '">') +
         field('วันที่กำหนดจ่ายเงิน', '<input type="date" name="payDueDate" required value="' + esc((existing && existing.payDueDate) || today) + '">') + '</div>' +
       (isProject ? '<input type="hidden" name="itemId" value="' + esc(b.items[0].id) + '" data-remaining="' + projRemain + '">' +
-        '<p class="group-note">งบรวมทั้งโครงการ ' + esc(b.code) + ' — คงเหลือ <strong>' + money(projRemain) + '</strong> บาท · แต่ละกลุ่มพิมพ์ชื่อรายการ' + (opex ? '' : ' และเลือกบริษัทที่ลงทุน') + '</p>' : '') +
+        '<p class="group-note">งบรวมทั้งโครงการ ' + esc(b.code) + ' — คงเหลือ <strong>' + money(projRemain) + '</strong> บาท · แต่ละกลุ่มพิมพ์ชื่อรายการ</p>' : '') +
       '<div class="groups-box"><div id="itemGroups">' + groupLines(b, oldPurpose(lines)).map((g) => itemGroup(b, existing, g.key, g.rows)).join('') + '</div>' +
       '<div class="table-wrap group-sum"><table class="edit-table group-table">' + GROUP_COLS +
       '<tbody><tr><td colspan="3" class="right"><strong>รวม</strong></td><td class="num"><strong id="sumBefore">0.00</strong></td><td class="num"><strong id="sumVat">0.00</strong></td><td class="num"><strong id="sumTotal">0.00</strong></td><td></td></tr></tbody></table></div></div>' +
@@ -4642,8 +4640,7 @@
           ? 'OPEX ขอเกินวงเงินของแต่ละ Item (หรืองบรวมทั้งโครงการ) ไม่ได้ — ถ้าไม่พอ ต้องขอเพิ่มงบ หรือให้ผู้คุมงบโยกงบก่อน'
           : 'CAPEX ขอเกินวงเงินรายการย่อยได้ โดยผู้คุมงบต้องใส่ Note แต่ห้ามเกินยอดคงเหลือของงบรวมโครงการ — ถ้าไม่พอ ต้องขอเพิ่มงบ / โยกงบก่อน') + '</p>' +
         '<p class="tip-head">หลาย Supplier ในรายการเดียว</p><p class="muted">กด "+ เพิ่ม Supplier" ใต้รายการ' + (opex ? ' เช่น ค่าแรงคนงานหลายคน' : '') + ' · Supplier ใหม่เลือก "+ เพิ่มชื่อใหม่…" ในช่อง Supplier</p>' +
-        (isProject ? '<p class="tip-head">งบรวมทั้งโครงการ</p><p class="muted">ไม่มี Item ให้เลือก — แต่ละกลุ่มพิมพ์ชื่อรายการเอง' +
-          (opex ? '' : ' และเลือกบริษัทที่ลงทุน (ใช้เงินข้ามบริษัทกับ PCC ต้องทำ Memo ให้ผู้บริหารเซ็นก่อนส่ง)') + '</p>' : '') + '</div>';
+        (isProject ? '<p class="tip-head">งบรวมทั้งโครงการ</p><p class="muted">ไม่มี Item ให้เลือก — แต่ละกลุ่มพิมพ์ชื่อรายการเอง</p>' : '') + '</div>';
 
     return '<div class="page-head"><div><h1>' + (existing ? 'แก้ไขคำขอ ' + esc(existing.no) : 'ขอเบิกใช้งบ') + '</h1>' +
       '<div class="page-sub">' + badge(b.type, TYPE_SHORT[b.type]) + ' ' + esc(b.code + ' ' + b.name) + '</div></div>' +
@@ -4717,7 +4714,6 @@
         tr,
         itemId: isCapex ? form.elements.itemId.value : (rowItemSel(tr) || {}).value || '',
         category: rowField(tr, 'lnCat') ? rowField(tr, 'lnCat').value.trim() : undefined,
-        investor: rowField(tr, 'lnInv') ? rowField(tr, 'lnInv').value : undefined,
         description: tr.querySelector('[name="lnDesc"]').value.trim(),
         supplier: rowSupplier(tr),
         purpose: rowField(tr, 'grpPurpose') ? rowField(tr, 'grpPurpose').value.trim() : '',
@@ -5083,16 +5079,16 @@
     const withItem = !withCat && b.structure !== 'project';
     return '<div class="table-wrap"><table><thead><tr><th style="width:2.5rem">#</th>' +
       (withCat ? '<th>รายการ</th>' : withItem ? '<th>' + (isCapex ? 'รายการย่อย (Item No.)' : 'รายการต้นทุน') + '</th>' : '') + (withGl ? '<th>GL</th>' : '') +
-      '<th>บริษัทที่ลงทุน</th>' + (withSup ? '<th>Supplier</th>' : '') + '<th>' + (isCapex ? 'รายการที่ซื้อ / จ่าย' : 'รายละเอียด') + '</th><th class="num">ก่อน VAT</th><th class="num">VAT 7%</th><th class="num">รวม</th></tr></thead><tbody>' +
+      (withSup ? '<th>Supplier</th>' : '') + '<th>' + (isCapex ? 'รายการที่ซื้อ / จ่าย' : 'รายละเอียด') + '</th><th class="num">ก่อน VAT</th><th class="num">VAT 7%</th><th class="num">รวม</th></tr></thead><tbody>' +
       r.lines.map((l, i) => {
         const it = itemById(b, l.itemId) || {};
         return '<tr><td>' + (i + 1) + '</td>' +
           (withCat ? '<td>' + esc(l.category || '-') + '</td>' : withItem ? '<td>' + esc(it.code) + '<div class="muted">' + esc(it.name) + '</div></td>' : '') +
           (withGl ? '<td>' + esc(lineGl(b, l).code || '-') + '<div class="muted">' + esc(lineGl(b, l).code ? lineGl(b, l).name : 'รอบัญชีใส่ GL') + '</div></td>' : '') +
-          '<td>' + investorCell(lineInvestor(b, l)) + '</td>' + (withSup ? '<td>' + esc(l.supplier || '-') + '</td>' : '') +
+          (withSup ? '<td>' + esc(l.supplier || '-') + '</td>' : '') +
           '<td>' + esc(l.description) + '</td><td class="num">' + money(l.amountBeforeVat) + '</td><td class="num">' + money(l.vat) +
           '</td><td class="num">' + money(l.amount) + '</td></tr>';
-      }).join('') + '</tbody><tfoot><tr><td colspan="' + (3 + (withSup ? 1 : 0) + (withCat || withItem ? 1 : 0) + (withGl ? 1 : 0)) + '" class="right"><strong>รวม</strong></td>' +
+      }).join('') + '</tbody><tfoot><tr><td colspan="' + (2 + (withSup ? 1 : 0) + (withCat || withItem ? 1 : 0) + (withGl ? 1 : 0)) + '" class="right"><strong>รวม</strong></td>' +
       '<td class="num">' + money(r.amountBeforeVat) + '</td><td class="num">' + money(r.vat) + '</td><td class="num"><strong>' + money(r.amount) + '</strong></td></tr></tfoot></table></div>';
   }
 
@@ -5924,15 +5920,15 @@
     const withCat = isCapex && r.lines.some((l) => l.category);
     const withSup = r.lines.some((l) => l.supplier);
     const lines = '<div class="section"><h2>รายการที่ขอใช้ครั้งนี้</h2><table><thead><tr><th style="width:2rem">#</th>' +
-      (withCat ? '<th>รายการ</th>' : isCapex ? (perItem ? '<th>รายการย่อย (Item No.)</th>' : '') : '<th>รายการต้นทุน / GL</th>') + '<th>บริษัทที่ลงทุน</th>' + (withSup ? '<th>Supplier</th>' : '') + '<th>' + (isCapex ? 'รายการที่ซื้อ / จ่าย' : 'รายละเอียด') + '</th>' +
+      (withCat ? '<th>รายการ</th>' : isCapex ? (perItem ? '<th>รายการย่อย (Item No.)</th>' : '') : '<th>รายการต้นทุน / GL</th>') + (withSup ? '<th>Supplier</th>' : '') + '<th>' + (isCapex ? 'รายการที่ซื้อ / จ่าย' : 'รายละเอียด') + '</th>' +
       '<th class="num">ก่อน VAT</th><th class="num">VAT 7%</th><th class="num">รวม</th></tr></thead><tbody>' +
       r.lines.map((l, i) => {
         const it = itemById(b, l.itemId) || {};
         return '<tr><td>' + (i + 1) + '</td>' +
           (withCat ? '<td>' + esc(l.category || '-') + '</td>' : isCapex ? (perItem ? '<td>' + esc(it.code + ' ' + it.name) + '</td>' : '') : '<td>' + esc(it.code + ' ' + it.name) + (lineGl(b, l).code ? '<br><small>GL ' + esc(lineGl(b, l).code + ' ' + (lineGl(b, l).name || '')) + '</small>' : '') + '</td>') +
-          '<td>' + esc(lineInvestor(b, l)) + '</td>' + (withSup ? '<td>' + esc(l.supplier || '-') + '</td>' : '') + '<td>' + esc(l.description) + '</td><td class="num">' + money(l.amountBeforeVat) + '</td><td class="num">' + money(l.vat) + '</td><td class="num">' + money(l.amount) + '</td></tr>';
+          (withSup ? '<td>' + esc(l.supplier || '-') + '</td>' : '') + '<td>' + esc(l.description) + '</td><td class="num">' + money(l.amountBeforeVat) + '</td><td class="num">' + money(l.vat) + '</td><td class="num">' + money(l.amount) + '</td></tr>';
       }).join('') +
-      '<tr><th colspan="' + ((isCapex && !withCat && !perItem ? 3 : 4) + (withSup ? 1 : 0)) + '" class="right">รวมทั้งสิ้น</th><td class="num">' + money(r.amountBeforeVat) + '</td><td class="num">' + money(r.vat) +
+      '<tr><th colspan="' + ((isCapex && !withCat && !perItem ? 2 : 3) + (withSup ? 1 : 0)) + '" class="right">รวมทั้งสิ้น</th><td class="num">' + money(r.amountBeforeVat) + '</td><td class="num">' + money(r.vat) +
       '</td><td class="num"><strong>' + money(r.amount) + '</strong></td></tr></tbody></table></div>';
 
     // ท้ายกระดาษ: ใบเบิกใช้งบอนุมัติในระบบแล้ว ไม่ต้องเซ็น — แสดงว่าใครสร้าง ใครอนุมัติ เมื่อไร (พิมพ์แนบงานอื่นต่อได้เลย)
@@ -5971,47 +5967,8 @@
   }
 
   /**
-   * สรุปตามบริษัทที่ลงทุน: งบที่ได้รับตาม Item (งบไม่มี Item = บริษัทเจ้าของงบ)
-   * ยอดตัดงบ / จองไว้ตามบรรทัดของคำขอ (แบ่งยอดที่ตัดตามสัดส่วนของบรรทัด เหมือน usage())
-   */
-  function investorGroups(budgets) {
-    const groups = {};
-    const names = companyMap();
-    const g = (code) => groups[code] || (groups[code] = { label: code + (names[code] ? ' — ' + names[code] : ''), ids: new Set(), n: 0, approved: 0, used: 0, reserved: 0, remaining: 0 });
-    budgets.forEach((b) => {
-      if (b.structure === 'project') {
-        const x = g(b.company);
-        x.approved = round2(x.approved + budgetTotal(b));
-        x.ids.add(b.id);
-      } else {
-        ledgerItems(b).forEach((it) => {
-          const x = g(itemInvestor(b, it));
-          x.approved = round2(x.approved + itemTotal(it));
-          x.ids.add(b.id);
-        });
-      }
-      usageReqs().forEach((r) => {
-        if (r.budgetId !== b.id || !['memo', 'pending', 'approved', 'closed'].includes(r.status) || !(r.amount > 0)) return;
-        const cut = cutTotal(r);
-        r.lines.forEach((l) => {
-          const x = g(lineInvestor(b, l));
-          x.ids.add(b.id);
-          const share = l.amount / r.amount;
-          if (isReserving(r)) x.reserved = round2(x.reserved + l.amount);
-          else {
-            x.used = round2(x.used + cut * share);
-            if (r.status === 'approved') x.reserved = round2(x.reserved + Math.max(l.amount - cut * share, 0));
-          }
-        });
-      });
-    });
-    Object.values(groups).forEach((x) => { x.n = x.ids.size; x.remaining = round2(x.approved - x.used - x.reserved); });
-    return groups;
-  }
-
-  /**
    * บรรทัดใบเบิกแยกตาม Supplier (ใบที่นับ: รอ Memo / รอผู้คุมงบตรวจ / ออกเอกสารแล้ว / ปิดยอดแล้ว — ไม่นับที่ส่งกลับ / ยกเลิก)
-   * ตัดงบแล้ว / จองไว้ คิดเหมือน investorGroups (แบ่งยอดที่ตัดตามสัดส่วนของบรรทัด) · บรรทัดที่ไม่ระบุ Supplier (เช่น PR/PO ก่อนออก PO) รวมเป็น SUP_NONE
+   * ตัดงบแล้ว / จองไว้ คิดเหมือน usage() (แบ่งยอดที่ตัดตามสัดส่วนของบรรทัด) · บรรทัดที่ไม่ระบุ Supplier (เช่น PR/PO ก่อนออก PO) รวมเป็น SUP_NONE
    */
   const SUP_NONE = '__none__';
   const supName = (n) => (n === SUP_NONE ? '(ไม่ระบุ Supplier)' : n);
@@ -6099,7 +6056,7 @@
     const year = params.has('year') ? params.get('year') : (years.includes(thisYear) ? thisYear : 'all');
     const company = params.get('company') || 'all';
     const type = TYPE_LABEL[params.get('type')] ? params.get('type') : 'all';
-    const by = ['company', 'investor', 'dept', 'type'].includes(params.get('by')) ? params.get('by') : 'company';
+    const by = ['company', 'dept', 'type'].includes(params.get('by')) ? params.get('by') : 'company';
     const list = all.filter((b) => (year === 'all' || String(b.fiscalYear) === year) && (company === 'all' || b.company === company) && (type === 'all' || b.type === type));
     const supplier = params.get('supplier') || 'all';
     const q = (o) => '#/dashboard?' + Object.entries(Object.assign({ year, company, type, by }, supplier !== 'all' ? { supplier } : {}, o)).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
@@ -6122,8 +6079,8 @@
       sel('type', 'ประเภทงบ', [['all', 'ทั้งหมด'], ['CAPEX', 'CAPEX'], ['CBS', 'OPEX']], type) + '</div>';
 
     // ---- ตารางสรุปตามมิติที่เลือก
-    const groups = by === 'investor' ? investorGroups(list) : {};
-    if (by !== 'investor') {
+    const groups = {};
+    {
       rows.forEach((x) => {
         const d = dashDimension(by, x.b);
         const g = groups[d.key] || (groups[d.key] = { label: d.label, n: 0, approved: 0, used: 0, reserved: 0, remaining: 0 });
@@ -6132,20 +6089,18 @@
       });
     }
     const gl = Object.values(groups).sort((a, b) => b.approved - a.approved);
-    const seg = [['company', 'บริษัท'], ['investor', 'บริษัทที่ลงทุน'], ['dept', 'หน่วยงาน'], ['type', 'ประเภทงบ']]
+    const seg = [['company', 'บริษัท'], ['dept', 'หน่วยงาน'], ['type', 'ประเภทงบ']]
       .map(([k, t]) => '<a href="' + q({ by: k }) + '"' + (by === k ? ' class="active" aria-current="true"' : '') + '>' + t + '</a>').join('');
     const miniBar = (g) => '<div class="bar mini" role="img" aria-label="ตัดงบแล้ว ' + pctText(g.used, g.approved) + ' จองไว้ ' + pctText(g.reserved, g.approved) + '">' +
       '<div class="used" style="width:' + pct(g.used, g.approved) + '%"></div><div class="reserved" style="width:' + pct(g.reserved, g.approved) + '%"></div></div>';
     const breakdown = '<section class="card"><div class="section-head"><h2 class="section-title">สรุปงบตาม</h2><div class="seg">' + seg + '</div></div>' +
       (gl.length
-        ? '<div class="table-wrap"><table><thead><tr><th>' + { company: 'บริษัทเจ้าของงบ', investor: 'บริษัทที่ลงทุน', dept: 'หน่วยงาน', type: 'ประเภทงบ' }[by] + '</th><th class="num">งบ</th>' +
+        ? '<div class="table-wrap"><table><thead><tr><th>' + { company: 'บริษัทเจ้าของงบ', dept: 'หน่วยงาน', type: 'ประเภทงบ' }[by] + '</th><th class="num">งบ</th>' +
           '<th class="num">งบที่ได้รับ</th><th class="num">ตัดงบแล้ว</th><th class="num">จองไว้</th><th class="num">คงเหลือ</th><th style="width:9rem">สัดส่วน</th></tr></thead><tbody>' +
           gl.map((g) => '<tr><td>' + esc(g.label) + '</td><td class="num">' + g.n + '</td><td class="num">' + money(g.approved) + '</td><td class="num">' + money(g.used) +
             '</td><td class="num">' + money(g.reserved) + '</td><td class="num"><strong>' + moneyCell(g.remaining) + '</strong></td><td>' + miniBar(g) + '</td></tr>').join('') +
           '</tbody><tfoot><tr><td>รวม</td><td class="num">' + rows.length + '</td><td class="num">' + money(tot.approved) + '</td><td class="num">' + money(tot.used) + '</td>' +
-          '<td class="num">' + money(tot.reserved) + '</td><td class="num"><strong>' + moneyCell(tot.remaining) + '</strong></td><td></td></tr></tfoot></table></div>' +
-          (by === 'investor' ? '<p class="muted small-note dash-note">งบที่ได้รับนับตามบริษัทที่ลงทุนของแต่ละ Item · งบที่ไม่มี Item นับเป็นของบริษัทเจ้าของงบ · ' +
-            'ยอดตัดงบ / จองไว้นับตามบริษัทที่ลงทุนของแต่ละบรรทัดในคำขอ (ถ้าบรรทัดเลือกบริษัทอื่น คงเหลือของบริษัทนั้นจะติดลบ) · คอลัมน์ "งบ" = จำนวนงบที่บริษัทนั้นลงทุนอยู่</p>' : '')
+          '<td class="num">' + money(tot.reserved) + '</td><td class="num"><strong>' + moneyCell(tot.remaining) + '</strong></td><td></td></tr></tfoot></table></div>'
         : '<p class="muted">ไม่มีงบตามเงื่อนไขที่เลือก</p>') + '</section>';
 
     // ---- กราฟตัดงบรายเดือน (เฉพาะที่ฝ่ายบัญชีบันทึกจ่ายแล้ว)
@@ -7732,7 +7687,7 @@
       ['ตั้งงบ', 'แบบฟอร์ม Memo', 'ออกตามแบบฟอร์ม Memo จริงของบริษัท: เรียน/สำเนาถึง/เรื่อง/อ้างอิง → 1. เรื่องสืบเนื่อง → 2. เรื่องเพื่อพิจารณาลงนาม (ยอดเงินเป็นตัวอักษร) → ตารางสรุปงบ (กรอบงบ − เบิกไปแล้ว − ขอครั้งนี้ = คงเหลือ) → ตารางทบทวน/ผู้พิจารณาอนุมัติ · หัวกระดาษ: โลโก้ของบริษัท (ตั้งต้นใช้โลโก้กลุ่มบริษัท · อัปโหลดโลโก้เฉพาะบริษัทได้ที่ ข้อมูลหลัก > บริษัท) และคำว่า Memo ชิดขวา · ตารางหัว (เรียน/วันที่-เลขที่, เรื่อง, สำเนาถึง, อ้างอิง) กว้างกว่าเนื้อความ มีแต่เส้นแนวนอน · ยังไม่ทำเลขหน้าและแถบสีท้ายกระดาษ'],
       ['ตั้งงบ', 'กรอก Memo ขอดำเนินการใช้งบอย่างไร', 'CAPEX: ในหน้างบที่ยังไม่เปิดใช้งบ กด "ทำ Memo" → ระบบออกเลขที่ Memo แล้วเปิดหน้า Memo ที่เป็นโครงแบบฟอร์มจริง มีช่องกรอกในตำแหน่งเดียวกับเอกสาร · ค่าเริ่มต้นดึงจากงบและ ข้อมูลหลัก > ผู้ลงนาม Memo · แนบฉบับที่เซ็นแล้วแล้วส่งให้ผู้คุมงบตรวจ/ยืนยัน · OPEX ไม่ต้องทำ Memo'],
       ['ใช้งบ', 'ค่าเริ่มต้นของเรื่องสืบเนื่อง / อ้างอิง', 'เรื่องสืบเนื่อง = ข้อความอ้างอิงงบและกรอบวงเงิน (ผู้ขอแก้/เพิ่มย่อหน้าเองได้) · อ้างอิง = มติที่ประชุม (CAPEX) / เอกสารอนุมัติผู้บริหาร (OPEX) ของงบ · "ครั้งที่" นับจากคำขอก่อนหน้าของงบเดียวกัน'],
-      ['ใช้งบ', 'บริษัทที่ลงทุน', 'ไม่มีการใช้งบข้ามบริษัทราย Item แล้ว — ทุก Item ใช้งบของบริษัทเจ้าของงบ (ไม่มีช่อง "บริษัทที่ลงทุน" ใน Item) · งบที่ไม่มี Item (งบรวมทั้งโครงการ) ยังเลือกบริษัทที่ลงทุนรายบรรทัดตอนเบิกใช้งบได้ (ค่าตั้งต้น = บริษัทเจ้าของงบ) · แสดงในใบเบิกใช้งบและ Memo'],
+      ['ใช้งบ', 'บริษัทที่ลงทุน', 'ไม่มีการใช้งบข้ามบริษัท — งบทั้งก้อนเป็นของบริษัทเจ้าของงบที่ตั้งไว้ตอนตั้งงบ · ตอนเบิกใช้งบไม่ต้องเลือกบริษัทที่ลงทุน (ทั้ง Item และงบรวมทั้งโครงการ) · ชีต "รายการในใบ" ใน Excel ยังมีคอลัมน์บริษัทที่ลงทุน (= บริษัทเจ้าของงบ)'],
       ['ใช้งบ', 'รายการของงบรวมโครงการ', 'งบที่ไม่มี Item (CAPEX / OPEX) ตอนขอเบิกพิมพ์ชื่อรายการเอง ไม่ต้องเลือกหมวด · ถ้าชื่อตรงกับหมวดค่าใช้จ่ายในข้อมูลหลัก OPEX จะได้ GL ตั้งต้นของหมวดนั้น'],
       ['OPEX', 'Item ของงบ OPEX', 'ต้องมี Item เสมอ (ไม่มีงบรวมทั้งโครงการ) · Item หลัก (1, 2, 3) กำหนดตอนตั้งงบพร้อมวงเงิน ไม่มีจำนวน/หน่วย · Item ย่อยได้ 3 ระดับ (1 → 1.1 → 1.1.1) เพิ่มได้เรื่อย ๆ หลังงบเปิดใช้แล้ว · รหัสโครงการและรหัส Item ผู้สร้างงบตั้งเอง โดย Business เจ้าของงบหรือผู้คุมงบ (ไม่ต้องอนุมัติซ้ำ ยอดงบรวมไม่เปลี่ยน)'],
       ['OPEX', 'วงเงินของ Item ย่อย', 'เงื่อนไขเดียว: รวมกันต้องไม่เกินวงเงิน Item หลัก (ถ้า 1.1 กำหนดวงเงินไว้ 1.1.x ต้องรวมไม่เกิน 1.1 ด้วย เพื่อให้ยอดคงเหลือสอดคล้องกัน) · จะกำหนดหรือไม่กำหนดวงเงินของ Item ย่อยก็ได้ (ไม่กำหนด = ใช้วงเงินของ Item แม่) · จำนวน/หน่วย กรอกที่ Item ย่อย · Item ย่อยที่กำหนดวงเงินถูกตรวจทั้งวงเงินตัวเองและวงเงิน Item หลัก · Item ย่อยที่มีการขอใช้แล้ว แก้รหัส/ลบไม่ได้'],
