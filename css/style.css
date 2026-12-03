@@ -252,6 +252,7 @@ th {
   font-size: var(--fs-xs); color: var(--muted); font-weight: 600; background: var(--surface-2); white-space: nowrap;
 }
 td .muted, td small { display: block; font-size: var(--fs-xs); line-height: 1.5; }
+td > div + .muted, td > div + small { margin-top: 3px; }
 td .badge { margin-top: 2px; }
 tbody tr:last-child td { border-bottom: 0; }
 tbody tr:hover td { background: #fafbfc; }
@@ -283,6 +284,9 @@ legend { padding: 0 var(--s-2); font-size: var(--fs-base); font-weight: 600; col
   border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(45deg); pointer-events: none;
 }
 .small-note { font-size: var(--fs-xs); margin: calc(var(--s-2) * -1) 0 var(--s-4); }
+/* หมายเหตุเล็กดึงชิดฟิลด์ / หัวข้อด้านบนได้ (−8px) — แต่ถ้ากล่องด้านบนไม่มี margin ล่าง (ตาราง แถบ การ์ด ฯลฯ) ต้องเว้นระยะปกติ ไม่เช่นนั้นข้อความทับกล่อง */
+:is(.table-wrap, .bar, .groups-box, .stat-tiles, .alert, summary, table, .actions, .card, .total-card, .kv) + .small-note { margin-top: var(--s-2); }
+.item-table td.nowrap { white-space: normal; overflow-wrap: anywhere; }
 .check-field .check { display: flex; align-items: center; gap: var(--s-2); height: var(--control-h); color: var(--text); font-weight: 400; font-size: var(--fs-base); }
 .out {
   display: flex; align-items: center; justify-content: flex-end; min-height: var(--control-h); padding: var(--s-2) var(--s-3);
@@ -371,7 +375,7 @@ button.link { background: none; border: 0; padding: 0; color: var(--primary); cu
 .timeline .approved .tl-dot { background: var(--ok); box-shadow: 0 0 0 1px var(--ok); }
 .timeline .rejected .tl-dot { background: var(--bad); box-shadow: 0 0 0 1px var(--bad); }
 .timeline .current .tl-dot { background: var(--warn); box-shadow: 0 0 0 3px #fbe3c0; }
-.timeline .tl-note { margin-top: 2px; color: var(--text-2); font-size: var(--fs-xs); }
+.timeline .tl-note { margin-top: 4px; color: var(--text-2); font-size: var(--fs-xs); }
 .decision { border-top: 1px solid var(--border); padding-top: var(--s-4); margin-top: var(--s-4); }
 .decision .field { margin-bottom: var(--s-3); }
 .decision-actions { display: grid; grid-template-columns: 1fr; gap: var(--s-2); }
@@ -432,7 +436,7 @@ button.link { background: none; border: 0; padding: 0; color: var(--primary); cu
 .doc .signs .line { border-bottom: 1px dotted #000; height: 40px; margin-bottom: var(--s-1); }
 .doc .stamp { display: inline-block; border: 2px solid var(--ok); color: var(--ok); padding: 2px 10px; font-weight: 700; transform: rotate(-4deg); }
 .doc .note { font-size: 12px; color: #444; margin-top: var(--s-5); }
-.doc .doc-sub { font-size: 15px; font-weight: 600; margin-top: 2px; }
+.doc .doc-sub { font-size: 15px; font-weight: 600; margin-top: 4px; }
 .doc .doc-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-3); }
 .doc .doc-two th[colspan] { text-align: left; }
 .doc .doc-two tbody th { width: 62%; }
