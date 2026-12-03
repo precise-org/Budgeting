@@ -809,12 +809,39 @@ input.locked { background: var(--surface-2, #f3f4f6); color: var(--muted, #6b728
 .sub-sec tr.lv2 td { background: #fafbfc; }
 
 /* Plan Cashflow */
-.cf-edit input[name="cf"] { min-width: 6.5rem; }
-.cf-edit .cf-item { min-width: 12rem; }
-.cf-edit tfoot td { font-weight: 600; }
+/* หน้า Plan Cashflow: การ์ดตัวเลข / สัดส่วน / การ์ดรายเดือน (ใช้เฉพาะ token) */
+.stat-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s-2); width: 100%; }
+.stat-unit { font-size: var(--fs-xs); color: var(--ink-soft); }
+.stat-tile.is-brand { background: var(--brand); border-color: var(--brand); }
+.stat-tile.is-brand .stat-label, .stat-tile.is-brand .stat-value, .stat-tile.is-brand .stat-sub, .stat-tile.is-brand .stat-unit { color: var(--surface); }
+.stat-tile.cf-year { padding: var(--s-3) var(--s-5); gap: 2px; }
+.stat-tile.cf-year .stat-label { font-size: var(--fs-sm); color: var(--ink-soft); }
+.bar .plan { background: var(--brand); }
+.cf-share { padding: var(--s-4) var(--s-5); margin-bottom: var(--s-5); }
+.cf-share-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s-2); margin-bottom: var(--s-3); }
+.cf-share .bar { height: 10px; border-radius: 5px; }
+.cf-share-used { color: var(--brand); }
+.cf-plan { padding: var(--s-5); margin-bottom: var(--s-4); }
+.cf-plan-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: var(--s-3); }
+.cf-plan-head h2 { margin: 0 0 var(--s-1); }
+.cf-plan-head .small-note { margin: 0; }
+.cf-note { margin: var(--s-3) 0 var(--s-2); padding: var(--s-2) var(--s-3); border-radius: var(--radius-sm); background: var(--brand-soft); font-size: var(--fs-sm); }
+.cf-group-head { display: flex; justify-content: space-between; gap: var(--s-2); margin: var(--s-4) 0 var(--s-2); font-size: var(--fs-sm); }
+.cf-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--s-3); }
+.cf-month { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: var(--s-3) var(--s-4); border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+.cf-month.has-plan { background: var(--brand-soft); border-color: var(--line-strong); }
+.cf-month.is-past { background: var(--surface-2); }
+.cf-month-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s-1); }
+.cf-tag { font-size: var(--fs-xs); font-weight: 600; color: var(--brand); }
+.cf-month input { width: 100%; text-align: right; }
+.cf-plan-ro { min-height: 37px; display: flex; align-items: center; justify-content: flex-end; font-variant-numeric: tabular-nums; font-weight: 600; }
+.cf-month-actual { display: flex; justify-content: space-between; gap: var(--s-2); font-size: var(--fs-sm); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.cf-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s-2); margin-top: var(--s-4); }
+@media (max-width: 1100px) { .cf-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .cf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .cf-table td, .cf-table th { white-space: nowrap; }
-.cf-edit tr > :first-child, .cf-table tr > :first-child { position: sticky; left: 0; background: var(--surface, #fff); z-index: 1; }
-.cf-edit thead tr > :first-child, .cf-table thead tr > :first-child { background: var(--surface-2, #f8fafc); }
+.cf-table tr > :first-child { position: sticky; left: 0; background: var(--surface, #fff); z-index: 1; }
+.cf-table thead tr > :first-child { background: var(--surface-2, #f8fafc); }
 
 /* ส่งออกข้อมูล (Excel) */
 .export-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s-3); margin-top: var(--s-3); }
