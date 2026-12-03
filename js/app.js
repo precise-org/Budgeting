@@ -2474,13 +2474,14 @@
         (canEditGl(b) ? ' · <a href="#/budget/' + b.id + '/gl">ใส่ GL Code</a>' : '') + '</div>' + items;
     }
 
-    // ---- Plan Cashflow (CAPEX ที่เปิดใช้แล้ว)
-    if (isCapex && active && !brief) {
-      items += '<h2>Plan Cashflow (ประมาณการใช้เงินรายเดือน)</h2>' + (hasCashflow(b)
-        ? (cashflowDue(b) && canPlanCashflow(b) ? '<div class="alert warn">เดือน ' + esc(monthLabel(curYm())) + ' ยังไม่มีแผน Cashflow — <a href="#/budget/' + b.id + '/cashflow">วางแผน</a> หรือกด "เดือนนี้ไม่มีแผน" ที่งานทั้งหมด</div>' : '') +
+    // ---- Plan Cashflow (CAPEX ตั้งแต่ผู้คุมงบลงให้ Business — ยังไม่เปิดใช้งบก็วางแผนได้)
+    if (cfAssigned(b) && !brief) {
+      const canCf = canPlanCashflow(b);
+      items += '<h2>Plan Cashflow (แผนการใช้เงินรายเดือน — งบก้อนใหญ่)</h2>' + (hasCashflow(b)
+        ? (cashflowDue(b) && canCf ? '<div class="alert warn">ใช้จริง + แผนที่เหลือไม่เท่าวงเงินงบ (' + (cfNumbers(b).gap > 0 ? 'ยังไม่ได้วางแผน ' + money(cfNumbers(b).gap) : 'เกินวงเงิน ' + money(-cfNumbers(b).gap)) + ' บาท) — <a href="#/budget/' + b.id + '/cashflow">ปรับแผนเดือนนี้เป็นต้นไป</a></div>' : '') +
           '<section class="card">' + cashflowSummary(b) + '</section>'
-        : '<div class="alert ' + (canPlanCashflow(b) && actsFor(b) ? 'warn' : 'info') + '">ยังไม่ได้วาง Plan Cashflow' +
-          (canPlanCashflow(b) ? ' — <a href="#/budget/' + b.id + '/cashflow">วางแผนว่าแต่ละ Item จะใช้เงินเดือนไหนเท่าไร</a>' : '') + '</div>');
+        : '<div class="alert ' + (canCf && actsFor(b) ? 'warn' : 'info') + '">ยังไม่ได้วาง Plan Cashflow' +
+          (canCf ? ' — <a href="#/budget/' + b.id + '/cashflow">วางแผนการใช้เงินของงบทั้งก้อนรายเดือน</a> (ควรวางให้ครบวงเงินก่อนเริ่มใช้งบ · ไม่ต้องรอเปิดใช้งบ)' : '') + '</div>');
     }
 
     // ---- หลักฐานการอนุมัติ (CAPEX: มติที่ประชุม · CBS: เอกสารอนุมัติผู้บริหาร)
@@ -3668,77 +3669,106 @@
     });
   }
 
-  // ---------------------------------------------------------------- Plan Cashflow (CAPEX): ประมาณการใช้เงินรายเดือนหลังงบอนุมัติแล้ว
+  // ---------------------------------------------------------------- Plan Cashflow (CAPEX): แผนการใช้เงินรายเดือนของ "งบก้อนใหญ่" (ไม่แยก Item)
+  /*
+   * วิธีทำงาน (ตามที่เจ้าของระบบกำหนด):
+   *  1. ตั้งแต่ผู้คุมงบลงงบให้ (ยังไม่เปิดใช้งบก็ได้ — เป็น Flow แยกจากการขอเปิดดำเนินการ) Business เจ้าของงบวางแผนการใช้เงินของงบทั้งก้อน
+   *     ลงในแต่ละเดือนให้ครบวงเงิน — ไม่ต้องแยกเป็น Item มองเป็นงบก้อนใหญ่
+   *  2. ผ่านเดือนไปแล้ว: เดือนนั้นกลายเป็น "ใช้จริง (Actual)" แสดงเทียบกับแผนเดิม (แผนไม่ถูกลบ) และแก้ของเดือนที่ผ่านมาไม่ได้อีก (ฐานข้อมูลบังคับ)
+   *  3. Actual ไม่ตรงแผน → ใช้จริง + แผนที่เหลือ ไม่เท่าวงเงิน → Business ต้องปรับแผนของเดือนปัจจุบัน / เดือนถัดไปให้ครบ ทำเรื่อยๆ จนงบหมด
+   * ข้อมูล: b.cashflow = { 'YYYY-MM': จำนวนเงินตามแผน } (รุ่นเก่าแยกตาม Item { itemId: { 'YYYY-MM': จำนวน } } อ่านได้ — รวมเป็นรายเดือน แล้วบันทึกใหม่เป็นรายเดือน)
+   */
 
   /** เดือนของปีงบประมาณ: ['2026-01', … '2026-12'] */
   const fyMonths = (b) => Array.from({ length: 12 }, (_, i) => b.fiscalYear + '-' + String(i + 1).padStart(2, '0'));
-  /** วาง Plan Cashflow ได้: งบ CAPEX ที่เปิดใช้แล้ว โดย Business เจ้าของงบ หรือผู้คุมงบ */
-  const canPlanCashflow = (b) => b.type === 'CAPEX' && isActive(b) && ((actsFor(b) && can('request.create')) || can('budget.manage'));
-  const planOf = (b, itemId, ym) => Number(((b.cashflow || {})[itemId] || {})[ym] || 0);
-  const planItemTotal = (b, itemId) => round2(Object.values((b.cashflow || {})[itemId] || {}).reduce((s, v) => s + Number(v || 0), 0));
-  const hasCashflow = (b) => Object.values(b.cashflow || {}).some((m) => Object.values(m).some((v) => Number(v) > 0));
   /** เดือนปัจจุบัน 'YYYY-MM' */
   const curYm = () => today().slice(0, 7);
-  /**
-   * ถึงเวลาวาง Plan Cashflow: งบ CAPEX ที่เปิดใช้แล้ว เดือนปัจจุบันอยู่ในปีงบ แต่ยังไม่มีแผนของเดือนนี้เลย (ทุก Item เป็น 0)
-   * และยังไม่ได้กด "เดือนนี้ไม่มีแผน" → ขึ้นเป็นงานของ Business เจ้าของงบ (ธุรการเห็นแทน)
-   */
-  const cashflowDue = (b) => {
-    const ym = curYm();
-    return b.type === 'CAPEX' && isActive(b) && fyMonths(b).includes(ym) && !ledgerItems(b).some((it) => planOf(b, it.id, ym) > 0) && !(b.cashflowSkip || {})[ym];
-  };
-  /** งบที่ผู้ใช้ต้องวาง Plan Cashflow เดือนนี้ (เจ้าของงบ / ธุรการ) */
-  const cashflowTodo = () => db.budgets.filter((b) => actsFor(b) && can('request.create') && canPlanCashflow(b) && cashflowDue(b));
-  function cashflowTable(list) {
-    if (!list.length) return '<div class="card empty">ไม่มีรายการ</div>';
-    return '<div class="table-wrap"><table><thead><tr><th>งบ</th><th>บริษัท / ปี</th><th class="num">วงเงิน</th><th>เดือนนี้</th><th></th></tr></thead><tbody>' +
-      list.map((b) => '<tr><td>' + badge(b.type, TYPE_SHORT[b.type]) + ' <a href="#/budget/' + b.id + '">' + esc(b.code) + '</a><div class="muted">' + esc(b.name) + '</div></td>' +
-        '<td class="nowrap">' + esc(b.company) + ' · ' + esc(b.fiscalYear) + '</td><td class="num">' + money(budgetTotal(b)) + '</td>' +
-        '<td class="nowrap">' + esc(monthLabel(curYm())) + '<div class="muted">ยังไม่มีแผน</div></td>' +
-        '<td class="num nowrap"><a class="btn small primary" href="#/budget/' + b.id + '/cashflow">วาง Plan Cashflow</a> ' +
-        '<button type="button" class="btn small" data-cf-skip="' + b.id + '">เดือนนี้ไม่มีแผน</button></td></tr>').join('') + '</tbody></table></div>';
+  const isMonthKey = (k) => /^\d{4}-\d{2}$/.test(k);
+  const addMonths = (ym, n) => { const [y, m] = ym.split('-').map(Number); const t = y * 12 + (m - 1) + n; return Math.floor(t / 12) + '-' + String((t % 12) + 1).padStart(2, '0'); };
+  /** งบ CAPEX ที่วางแผนได้: ตั้งแต่ผู้คุมงบลงให้ Business (รอเปิดใช้ / ส่งตรวจ / ส่งกลับ) จนถึงเปิดใช้แล้ว */
+  const CF_STATES = ['pending_open', 'open_review', 'open_returned', 'active'];
+  const cfAssigned = (b) => !!b && b.type === 'CAPEX' && CF_STATES.includes(b.state || 'active');
+  /** วางแผนได้: Business เจ้าของงบ (ตั้งแต่ได้รับงบ — ธุรการช่วยได้เมื่อเปิดใช้แล้ว เพราะธุรการเห็นเฉพาะงบที่เปิดใช้) หรือผู้คุมงบในบริษัทที่ดูแล */
+  const canPlanCashflow = (b) => cfAssigned(b) && (((b.state || 'active') === 'active' ? actsFor(b) : !!b.ownerId && b.ownerId === me().id) && can('request.create') || (can('budget.manage') && budgetScoped(b)));
+  /** แผนรายเดือนของทั้งงบ { 'YYYY-MM': จำนวน } (รวมรุ่นเก่าที่แยกตาม Item) */
+  function cfPlanMap(b) {
+    const cf = b.cashflow || {};
+    const out = {};
+    const put = (ym, v) => { const n = Number(v || 0); if (n && isMonthKey(ym)) out[ym] = round2((out[ym] || 0) + n); };
+    Object.keys(cf).forEach((k) => {
+      if (isMonthKey(k)) put(k, cf[k]);
+      else if (cf[k] && typeof cf[k] === 'object') Object.keys(cf[k]).forEach((ym) => put(ym, cf[k][ym]));
+    });
+    return out;
   }
-  function bindCashflowTask() {
-    document.querySelectorAll('[data-cf-skip]').forEach((btn) => btn.addEventListener('click', () => {
-      const b = budgetById(btn.dataset.cfSkip);
-      const ym = curYm();
-      if (!b || !canPlanCashflow(b) || !confirm('ยืนยันว่า ' + b.code + ' เดือน ' + monthLabel(ym) + ' ไม่มีแผนใช้เงิน? (งานนี้จะหายไป)')) return;
-      b.cashflowSkip = Object.assign({}, b.cashflowSkip, { [ym]: { by: me().id, at: new Date().toISOString() } });
-      addHistory(b, 'ยืนยันเดือน ' + monthLabel(ym) + ' ไม่มีแผน Cashflow', '', 'งบ ' + b.code);
-      save();
-      setFlash('success', 'บันทึกแล้ว — ' + b.code + ' เดือน ' + monthLabel(ym) + ' ไม่มีแผน Cashflow');
-      go(location.hash);
-    }));
-  }
-  /** ยอดตัดงบจริงรายเดือนของงบ (แยก Item ได้): ใบที่มีหลาย Item แบ่งตามสัดส่วนยอดของบรรทัด */
-  function actualByMonth(b, itemId) {
+  const hasCashflow = (b) => Object.keys(cfPlanMap(b)).length > 0;
+  /** ยอดตัดงบจริงรายเดือนของงบ: ใบที่มีหลายบรรทัดนับรวมทั้งใบ */
+  function actualByMonth(b) {
     const out = {};
     usageReqs().forEach((r) => {
       if (r.budgetId !== b.id || !['approved', 'closed'].includes(r.status) || !(r.amount > 0)) return;
-      const share = itemId ? linesAmount(r, leafIdsUnder(b, itemById(b, itemId) || { code: '' })) / r.amount : 1;
-      if (!share) return;
       (r.cuts || []).forEach((c) => {
         const ym = String(c.date || c.at || '').slice(0, 7);
-        if (ym) out[ym] = round2((out[ym] || 0) + Number(c.amount || 0) * share);
+        if (ym) out[ym] = round2((out[ym] || 0) + Number(c.amount || 0));
       });
     });
     return out;
   }
-
+  /** เดือนที่แสดง: 12 เดือนของปีงบ — ขยายอีกปีเมื่อปีงบผ่านไปแล้ว หรือมีแผน / ยอดใช้จริงเลยปีงบ (งบที่ยกไปใช้ต่อปีถัดไป) */
+  function cfMonths(b, plan, actual) {
+    const months = fyMonths(b);
+    const keys = Object.keys(plan || cfPlanMap(b)).concat(Object.keys(actual || actualByMonth(b))).concat([curYm()]);
+    while (months.length < 60 && keys.some((ym) => ym > months[months.length - 1])) for (let i = 1; i <= 12; i++) months.push(addMonths(months[months.length - 1], 1));
+    return months;
+  }
+  /**
+   * ตัวเลขรวม: ใช้จริงของเดือนที่ผ่านมา + แผนของเดือนนี้เป็นต้นไป เทียบวงเงินงบ
+   * gap > 0 = ยังวางแผนไม่ครบ (ต้องวางเพิ่ม) · gap < 0 = เกินวงเงิน · gap = 0 = วางแผนครบ
+   */
+  function cfNumbers(b, planOverride) {
+    const plan = planOverride || cfPlanMap(b), actual = actualByMonth(b), cur = curYm();
+    const months = cfMonths(b, plan, actual);
+    const pastActual = round2(Object.keys(actual).filter((ym) => ym < cur).reduce((s, ym) => s + actual[ym], 0));
+    const futurePlan = round2(months.filter((ym) => ym >= cur).reduce((s, ym) => s + (plan[ym] || 0), 0));
+    const total = round2(budgetTotal(b));
+    return { plan, actual, cur, months, pastActual, futurePlan, forecast: round2(pastActual + futurePlan), total, gap: round2(total - pastActual - futurePlan) };
+  }
+  /**
+   * ถึงเวลาวาง / ปรับ Plan Cashflow: งบ CAPEX ที่ลงให้ Business แล้ว ยอดใช้จริง + แผนที่เหลือยังไม่ครบวงเงิน (ยังมีเดือนให้วางแผน)
+   * → เป็นงานของ Business เจ้าของงบ · ผ่านเดือนไปแล้ว Actual ไม่ตรงแผน งานนี้จะกลับมาเองให้ปรับแผนเดือนที่เหลือ จนงบหมด
+   */
+  const cashflowDue = (b) => { if (!cfAssigned(b)) return false; const n = cfNumbers(b); return Math.abs(n.gap) > 0.005 && n.months.some((ym) => ym >= n.cur); };
+  /** งบที่ผู้ใช้ต้องวาง / ปรับ Plan Cashflow (เจ้าของงบ / ธุรการ) */
+  const cashflowTodo = () => db.budgets.filter((b) => actsFor(b) && can('request.create') && canPlanCashflow(b) && cashflowDue(b));
+  function cashflowTable(list) {
+    if (!list.length) return '<div class="card empty">ไม่มีรายการ</div>';
+    return '<div class="table-wrap"><table><thead><tr><th>งบ</th><th>บริษัท / ปี</th><th>สถานะงบ</th><th class="num">วงเงิน</th><th class="num">ส่วนต่างจากวงเงิน</th><th></th></tr></thead><tbody>' +
+      list.map((b) => '<tr><td>' + badge(b.type, TYPE_SHORT[b.type]) + ' <a href="#/budget/' + b.id + '">' + esc(b.code) + '</a><div class="muted">' + esc(b.name) + '</div></td>' +
+        '<td class="nowrap">' + esc(b.company) + ' · ' + esc(b.fiscalYear) + '</td><td>' + budgetStateBadge(b) + '</td><td class="num">' + money(budgetTotal(b)) + '</td>' +
+        '<td class="num"><strong>' + money(Math.abs(cfNumbers(b).gap)) + '</strong><div class="muted">' + (!hasCashflow(b) ? 'ยังไม่ได้วางแผน' : cfNumbers(b).gap < 0 ? 'เกินวงเงิน (ลดแผนเดือนที่เหลือ)' : 'ยังไม่ครบวงเงิน') + '</div></td>' +
+        '<td class="num nowrap"><a class="btn small primary" href="#/budget/' + b.id + '/cashflow">' + (hasCashflow(b) ? 'ปรับ Plan Cashflow' : 'วาง Plan Cashflow') + '</a></td></tr>').join('') + '</tbody></table></div>';
+  }
+  /** หัวคอลัมน์เดือน: ป้าย "ผ่านแล้ว" / "เดือนนี้" */
+  const cfHead = (ym, cur) => '<th class="num">' + esc(monthLabel(ym)) + (ym < cur ? '<div class="muted small-note">ผ่านแล้ว</div>' : ym === cur ? '<div class="muted small-note">เดือนนี้</div>' : '') + '</th>';
+  /** คำอธิบายวิธีใช้ (ขึ้นในหน้าวางแผน) */
+  const CF_HELP = '<div class="alert info"><strong>วิธีทำงานของ Plan Cashflow</strong><ol class="small-note">' +
+    '<li>ก่อนเริ่มเปิดใช้งบ Business เจ้าของงบต้องวางแผนการใช้เงินของ<strong>งบทั้งก้อน</strong>ลงในแต่ละเดือนให้ครบวงเงิน — <strong>ไม่ต้องแยกเป็น Item</strong> มองเป็นงบก้อนใหญ่ (ทำได้ตั้งแต่ผู้คุมงบลงงบให้ ไม่ต้องรอเปิดใช้งบ)</li>' +
+    '<li>เมื่อเริ่มใช้จริงและ<strong>ผ่านเดือนไปแล้ว</strong> เดือนนั้นจะมียอด <strong>ใช้จริง (Actual)</strong> แสดงเทียบกับแผนเดิม (แผนเดิมไม่ถูกลบ) และ<strong>แก้ของเดือนที่ผ่านมาไม่ได้แล้ว</strong></li>' +
+    '<li>ถ้า Actual ไม่ตรงกับแผน ยอด (ใช้จริง + แผนที่เหลือ) จะไม่เท่ากับวงเงินงบ — Business ต้อง<strong>ปรับแผนของเดือนปัจจุบันและเดือนถัดไป</strong>ให้ครบวงเงินอีกครั้ง ทำเรื่อยๆ จนงบหมด</li></ol></div>';
   /** ตารางสรุป Plan Cashflow ในหน้ารายละเอียดงบ */
   function cashflowSummary(b) {
-    const months = fyMonths(b);
-    const items = ledgerItems(b);
-    const actual = actualByMonth(b);
-    const planM = (ym) => round2(items.reduce((s, it) => s + planOf(b, it.id, ym), 0));
-    const totalPlan = round2(items.reduce((s, it) => s + planItemTotal(b, it.id), 0));
-    const totalActual = round2(months.reduce((s, ym) => s + (actual[ym] || 0), 0));
-    return '<div class="table-wrap"><table class="cf-table"><thead><tr><th>เดือน</th>' + months.map((ym) => '<th class="num">' + monthLabel(ym) + '</th>').join('') + '<th class="num">รวม</th></tr></thead><tbody>' +
-      '<tr><td class="nowrap">ประมาณการ (Plan)</td>' + months.map((ym) => '<td class="num">' + (planM(ym) ? money(planM(ym)) : '<span class="muted">-</span>') + '</td>').join('') + '<td class="num"><strong>' + money(totalPlan) + '</strong></td></tr>' +
-      '<tr><td class="nowrap">ใช้จริง (ตัดงบ)</td>' + months.map((ym) => '<td class="num">' + (actual[ym] ? money(actual[ym]) : '<span class="muted">-</span>') + '</td>').join('') + '<td class="num"><strong>' + money(totalActual) + '</strong></td></tr>' +
+    const n = cfNumbers(b);
+    const cell = (v) => (v ? money(v) : '<span class="muted">-</span>');
+    const diff = (ym) => (ym < n.cur && (n.plan[ym] || n.actual[ym]) ? moneyCell(round2((n.actual[ym] || 0) - (n.plan[ym] || 0))) : '<span class="muted">-</span>');
+    const totalPlan = round2(n.months.reduce((s, ym) => s + (n.plan[ym] || 0), 0));
+    const totalActual = round2(n.months.reduce((s, ym) => s + (n.actual[ym] || 0), 0));
+    return '<div class="table-wrap"><table class="cf-table"><thead><tr><th>เดือน</th>' + n.months.map((ym) => cfHead(ym, n.cur)).join('') + '<th class="num">รวม</th></tr></thead><tbody>' +
+      '<tr><td class="nowrap">แผน (Plan)</td>' + n.months.map((ym) => '<td class="num">' + (ym < n.cur ? '<span class="muted">' + cell(n.plan[ym]) + '</span>' : cell(n.plan[ym])) + '</td>').join('') + '<td class="num"><strong>' + money(totalPlan) + '</strong></td></tr>' +
+      '<tr><td class="nowrap">ใช้จริง (Actual)</td>' + n.months.map((ym) => '<td class="num">' + (ym < n.cur && n.actual[ym] ? '<strong>' + money(n.actual[ym]) + '</strong>' : cell(n.actual[ym])) + '</td>').join('') + '<td class="num"><strong>' + money(totalActual) + '</strong></td></tr>' +
+      '<tr><td class="nowrap">ผลต่าง (Actual − Plan)</td>' + n.months.map((ym) => '<td class="num">' + diff(ym) + '</td>').join('') + '<td class="num"></td></tr>' +
       '</tbody></table></div>' +
-      '<p class="muted small-note">วางแผนแล้ว ' + money(totalPlan) + ' จากงบ ' + money(budgetTotal(b)) + ' บาท' +
-      (round2(budgetTotal(b) - totalPlan) > 0.005 ? ' · ยังไม่ได้วางแผน ' + money(round2(budgetTotal(b) - totalPlan)) + ' บาท' : '') +
+      '<p class="muted small-note">ใช้จริงของเดือนที่ผ่านมา ' + money(n.pastActual) + ' + แผนของเดือนนี้เป็นต้นไป ' + money(n.futurePlan) + ' = ' + money(n.forecast) + ' จากงบ ' + money(n.total) + ' บาท' +
+      (n.gap > 0.005 ? ' · <strong>ยังไม่ได้วางแผน ' + money(n.gap) + ' บาท</strong>' : n.gap < -0.005 ? ' · <strong>เกินวงเงิน ' + money(-n.gap) + ' บาท</strong>' : ' · วางแผนครบวงเงินแล้ว') +
       (b.cashflowAt ? ' · ปรับปรุงล่าสุด ' + fmtDate(b.cashflowAt) + ' โดย ' + esc(userName(b.cashflowBy)) : '') + '</p>';
   }
 
@@ -3746,23 +3776,25 @@
     const b = budgetById(id);
     if (!b) return notFound();
     if (b.type !== 'CAPEX') return '<div class="alert error">Plan Cashflow ใช้กับงบ CAPEX</div>';
-    if (!canPlanCashflow(b)) return '<div class="alert error">วาง Plan Cashflow ได้เมื่องบได้รับอนุมัติและเปิดใช้งบแล้ว โดย Business เจ้าของงบหรือผู้คุมงบ</div>';
-    const months = fyMonths(b);
-    const items = ledgerItems(b);
-    const rows = items.map((it) => '<tr data-item="' + esc(it.id) + '" data-total="' + itemTotal(it) + '"><td class="cf-item"><strong>' + esc(it.code) + '</strong><div class="muted">' + esc(it.name) + '</div>' +
-        '<div class="muted">งบ ' + money(itemTotal(it)) + '</div></td>' +
-      months.map((ym) => '<td><input name="cf" data-ym="' + ym + '" type="number" min="0" step="0.01" class="right" value="' + (planOf(b, it.id, ym) || '') + '" aria-label="' + esc(it.code + ' ' + monthLabel(ym)) + '"></td>').join('') +
-      '<td class="num" data-row-total>0.00</td><td class="num" data-row-left>0.00</td></tr>').join('');
+    if (!canPlanCashflow(b)) return '<div class="alert error">วาง Plan Cashflow ได้ตั้งแต่ผู้คุมงบลงงบให้ Business (ยังไม่เปิดใช้งบก็ได้) โดย Business เจ้าของงบหรือผู้คุมงบเท่านั้น</div>';
+    const n = cfNumbers(b);
+    const input = (ym) => (ym < n.cur
+      ? '<span class="muted">' + (n.plan[ym] ? money(n.plan[ym]) : '-') + '</span>'
+      : '<input name="cf" data-ym="' + ym + '" type="number" min="0" step="0.01" class="right" value="' + (n.plan[ym] || '') + '" aria-label="แผน ' + esc(monthLabel(ym)) + '">');
     return '<div class="page-head"><div><h1>Plan Cashflow · ' + esc(b.code) + '</h1><div class="page-sub">' + esc(b.name) +
-      ' — ประมาณการว่าแต่ละ Item จะใช้เงินเดือนไหนเท่าไร (รวม VAT) ในปีงบประมาณ ' + esc(b.fiscalYear) + ' · รวมของแต่ละ Item ต้องไม่เกินวงเงินของ Item</div></div></div>' +
+      ' — แผนการใช้เงินของงบทั้งก้อน (รวม VAT) รายเดือน · วงเงิน ' + money(n.total) + ' บาท · เดือนปัจจุบัน ' + esc(monthLabel(n.cur)) + '</div></div></div>' +
+      CF_HELP +
       '<div id="formError"></div>' +
-      '<form id="cashflowForm" data-id="' + b.id + '"><section class="card form-section">' +
-      '<div class="table-wrap"><table class="edit-table cf-edit"><thead><tr><th style="min-width:12rem">Item</th>' +
-      months.map((ym) => '<th class="num">' + monthLabel(ym) + '</th>').join('') + '<th class="num">รวมแผน</th><th class="num">ยังไม่วางแผน</th></tr></thead>' +
-      '<tbody>' + rows + '</tbody><tfoot><tr><td><strong>รวมทุก Item</strong></td>' + months.map((ym) => '<td class="num" data-col="' + ym + '">0.00</td>').join('') +
-      '<td class="num" data-sum>0.00</td><td class="num" data-left>0.00</td></tr></tfoot></table></div>' +
-      '<div class="actions"><button type="button" class="btn small" data-spread title="แบ่งยอดที่ยังไม่วางแผนของแต่ละ Item เท่า ๆ กันในเดือนที่เหลือของปี">เกลี่ยยอดที่เหลือเท่า ๆ กัน</button>' +
-      '<button type="button" class="btn small" data-clear>ล้างทั้งหมด</button></div></section>' +
+      '<form id="cashflowForm" data-id="' + b.id + '" data-total="' + n.total + '" data-past="' + n.pastActual + '" data-pastplan="' + round2(n.months.filter((ym) => ym < n.cur).reduce((s, ym) => s + (n.plan[ym] || 0), 0)) + '"><section class="card form-section">' +
+      '<div class="table-wrap"><table class="edit-table cf-edit"><thead><tr><th style="min-width:9rem">เดือน</th>' + n.months.map((ym) => cfHead(ym, n.cur)).join('') + '<th class="num">รวม</th></tr></thead><tbody>' +
+      '<tr><td class="cf-item"><strong>แผน (Plan)</strong><div class="muted">เดือนที่ผ่านมาแล้วแก้ไม่ได้</div></td>' + n.months.map((ym) => '<td>' + input(ym) + '</td>').join('') + '<td class="num" data-plan-sum>0.00</td></tr>' +
+      '<tr><td class="cf-item"><strong>ใช้จริง (Actual)</strong><div class="muted">ยอดตัดงบจริงของเดือนนั้น</div></td>' + n.months.map((ym) => '<td class="num">' + (n.actual[ym] ? (ym < n.cur ? '<strong>' + money(n.actual[ym]) + '</strong>' : money(n.actual[ym])) : '<span class="muted">-</span>') + '</td>').join('') +
+      '<td class="num">' + money(round2(n.months.reduce((s, ym) => s + (n.actual[ym] || 0), 0))) + '</td></tr>' +
+      '</tbody></table></div>' +
+      '<dl class="kv compact" id="cfSummary"><dt>วงเงินงบ</dt><dd>' + money(n.total) + '</dd><dt>ใช้จริงของเดือนที่ผ่านมา</dt><dd>' + money(n.pastActual) + '</dd>' +
+      '<dt>แผนของเดือนนี้เป็นต้นไป</dt><dd data-future>0.00</dd><dt><strong>ยังไม่ได้วางแผน</strong></dt><dd data-left>0.00</dd></dl>' +
+      '<div class="actions"><button type="button" class="btn small" data-spread title="แบ่งยอดที่ยังไม่ได้วางแผนเท่า ๆ กันในเดือนที่เหลือ (เติมเพิ่มจากที่กรอกไว้)">กระจายยอดที่เหลือเท่า ๆ กัน</button>' +
+      '<button type="button" class="btn small" data-clear>ล้างแผนที่แก้ได้</button></div></section>' +
       '<div class="actions"><button class="btn primary" type="submit">บันทึก Plan Cashflow</button><a class="btn" data-back href="#/budget/' + b.id + '">ยกเลิก</a></div></form>';
   }
 
@@ -3770,73 +3802,51 @@
     const form = document.getElementById('cashflowForm');
     if (!form) return;
     const b = budgetById(form.dataset.id);
-    const months = fyMonths(b);
-    const rows = () => Array.from(form.querySelectorAll('tbody tr'));
-    const rowSum = (tr) => round2(Array.from(tr.querySelectorAll('[name="cf"]')).reduce((s, i) => s + Number(i.value || 0), 0));
-    const over = () => rows().filter((tr) => rowSum(tr) > Number(tr.dataset.total) + 0.005).map((tr) => tr.querySelector('strong').textContent);
+    const total = Number(form.dataset.total), past = Number(form.dataset.past), pastPlan = Number(form.dataset.pastplan);
+    const inputs = () => Array.from(form.querySelectorAll('[name="cf"]'));
+    const futureSum = () => round2(inputs().reduce((s, i) => s + Number(i.value || 0), 0));
+    const gap = () => round2(total - past - futureSum());
+    const over = () => (gap() < -0.005 ? ['ใช้จริง + แผน เกินวงเงินงบ ' + money(-gap()) + ' บาท'] : []);
     const recalc = () => {
-      let sum = 0;
-      let left = 0;
-      rows().forEach((tr) => {
-        const s = rowSum(tr);
-        const l = round2(Number(tr.dataset.total) - s);
-        sum += s;
-        left += l;
-        tr.querySelector('[data-row-total]').textContent = money(s);
-        const lc = tr.querySelector('[data-row-left]');
-        lc.innerHTML = moneyCell(l);
-      });
-      months.forEach((ym) => {
-        const v = round2(Array.from(form.querySelectorAll('[name="cf"][data-ym="' + ym + '"]')).reduce((s, i) => s + Number(i.value || 0), 0));
-        form.querySelector('[data-col="' + ym + '"]').textContent = money(v);
-      });
-      form.querySelector('[data-sum]').textContent = money(sum);
-      form.querySelector('[data-left]').innerHTML = moneyCell(round2(left));
+      form.querySelector('[data-plan-sum]').textContent = money(round2(pastPlan + futureSum()));
+      form.querySelector('[data-future]').textContent = money(futureSum());
+      form.querySelector('[data-left]').innerHTML = moneyCell(gap());
     };
     form.addEventListener('input', recalc);
     form.addEventListener('click', (e) => {
-      if (e.target.matches('[data-clear]')) {
-        form.querySelectorAll('[name="cf"]').forEach((i) => { i.value = ''; });
-        recalc();
-      }
+      if (e.target.matches('[data-clear]')) { inputs().forEach((i) => { i.value = ''; }); recalc(); }
       if (e.target.matches('[data-spread]')) {
-        // เดือนที่เหลือของปี (ถ้าปีงบผ่านไปแล้ว/ยังไม่ถึง ใช้ทั้ง 12 เดือน)
-        const now = new Date().toISOString().slice(0, 7);
-        const rest = months.filter((ym) => ym >= now);
-        const use = rest.length ? rest : months;
-        rows().forEach((tr) => {
-          const left = round2(Number(tr.dataset.total) - rowSum(tr));
-          if (left <= 0) return;
-          const per = Math.floor((left / use.length) * 100) / 100;
-          use.forEach((ym, i) => {
-            const inp = tr.querySelector('[name="cf"][data-ym="' + ym + '"]');
-            const add = i === use.length - 1 ? round2(left - per * (use.length - 1)) : per;
-            inp.value = round2(Number(inp.value || 0) + add) || '';
-          });
-        });
+        const left = gap();
+        if (left <= 0) return;
+        const fy = new Set(fyMonths(b));
+        const inFy = inputs().filter((i) => fy.has(i.dataset.ym));
+        const use = inFy.length ? inFy : inputs();
+        if (!use.length) return;
+        const per = Math.floor((left / use.length) * 100) / 100;
+        use.forEach((inp, i) => { const add = i === use.length - 1 ? round2(left - per * (use.length - 1)) : per; inp.value = round2(Number(inp.value || 0) + add) || ''; });
         recalc();
       }
     });
-    guard(form, [{ btn: 'button[type="submit"]', missing: () => over().map((c) => 'แผนของ ' + c + ' เกินวงเงิน Item') }]);
+    guard(form, [{ btn: 'button[type="submit"]', missing: () => over() }]);
     recalc();
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const bad = over();
-      if (bad.length) { showErrors(bad.map((c) => 'แผนของ ' + c + ' เกินวงเงิน Item')); return; }
+      if (bad.length) { showErrors(bad); return; }
+      // เดือนที่ผ่านมาแล้วคงแผนเดิมไว้ (ไม่ลบ ไม่แก้) · เดือนนี้เป็นต้นไปใช้ค่าที่กรอก
+      const cur = curYm();
+      const old = cfPlanMap(b);
       const plan = {};
-      rows().forEach((tr) => {
-        const m = {};
-        tr.querySelectorAll('[name="cf"]').forEach((i) => { const v = round2(i.value); if (v > 0) m[i.dataset.ym] = v; });
-        if (Object.keys(m).length) plan[tr.dataset.item] = m;
-      });
+      Object.keys(old).forEach((ym) => { if (ym < cur) plan[ym] = old[ym]; });
+      inputs().forEach((i) => { const v = round2(i.value); if (v > 0) plan[i.dataset.ym] = v; });
       const first = !hasCashflow(b);
       b.cashflow = plan;
       b.cashflowAt = new Date().toISOString();
       b.cashflowBy = me().id;
-      const total = round2(Object.values(plan).reduce((s, m) => s + Object.values(m).reduce((x, v) => x + v, 0), 0));
-      addHistory(b, first ? 'วาง Plan Cashflow' : 'ปรับ Plan Cashflow', 'รวมแผน ' + money(total) + ' จากงบ ' + money(budgetTotal(b)) + ' บาท', 'งบ ' + b.code);
+      const left = round2(total - past - futureSum());
+      addHistory(b, first ? 'วาง Plan Cashflow' : 'ปรับ Plan Cashflow', 'แผนเดือน ' + monthLabel(cur) + ' เป็นต้นไป ' + money(futureSum()) + ' + ใช้จริงที่ผ่านมา ' + money(past) + ' จากงบ ' + money(total) + ' บาท' + (left > 0.005 ? ' · ยังไม่ได้วางแผน ' + money(left) : ''), 'งบ ' + b.code);
       save();
-      setFlash('success', 'บันทึก Plan Cashflow ของ ' + b.code + ' แล้ว');
+      setFlash(left > 0.005 ? 'warn' : 'success', 'บันทึก Plan Cashflow ของ ' + b.code + ' แล้ว' + (left > 0.005 ? ' — ยังไม่ได้วางแผนอีก ' + money(left) + ' บาท (วางให้ครบวงเงิน)' : ' — วางแผนครบวงเงินแล้ว'));
       go('#/budget/' + b.id);
     });
   }
@@ -4210,7 +4220,7 @@
     ['lines', 'รายการในใบ', 'บรรทัดในใบเบิกใช้งบ: Item / หมวด / GL / บริษัทที่ลงทุน / ยอดเงิน'],
     ['cuts', 'ตัดงบ-จ่ายเงิน', 'การตัดงบ: PO / เคลียร์เงินทดรอง / จ่ายคืนพนักงาน / จ่าย Supplier'],
     ['changes', 'ปรับงบ', 'ขอเพิ่มงบ (INC) โยกงบ (TRF) ลดงบ (DEC)'],
-    ['cashflow', 'Plan Cashflow', 'แผนการใช้เงินรายเดือนของ CAPEX เทียบยอดตัดงบจริง']
+    ['cashflow', 'Plan Cashflow', 'แผนการใช้เงินรายเดือนของงบ CAPEX (ทั้งก้อน ไม่แยก Item) เทียบยอดใช้จริง (Actual)']
   ];
   const canExport = () => can('data.export');
   /** ชีตที่ส่งออกได้: ผู้ดูแบบสรุป (บัญชี / Admin) เฉพาะชีตงบ / Item — ไม่มีชีตใบเบิก / ตัดงบ / ปรับงบ / Plan Cashflow */
@@ -4277,15 +4287,14 @@
       S('เหตุผล / รายละเอียด', 44), S('โดย', 16)], chRows);
 
     const cfRows = [];
-    budgets.filter((b) => b.type === 'CAPEX' && isActive(b)).forEach((b) => ledgerItems(b).forEach((it) => {
-      const act = actualByMonth(b, it.id);
-      fyMonths(b).forEach((ym) => {
-        const plan = planOf(b, it.id, ym);
-        const a = act[ym] || 0;
-        if (plan || a) cfRows.push([b.company, b.code, it.code, it.name, itemTotal(it), ym, plan, round2(a), round2(plan - a)]);
+    budgets.filter(cfAssigned).forEach((b) => {
+      const n = cfNumbers(b);
+      n.months.forEach((ym) => {
+        const plan = n.plan[ym] || 0, a = n.actual[ym] || 0;
+        if (plan || a) cfRows.push([b.company, b.code, b.name, n.total, ym, ym < n.cur ? 'ผ่านแล้ว (Actual)' : ym === n.cur ? 'เดือนนี้' : 'ล่วงหน้า (แผน)', plan, round2(a), round2(a - plan)]);
       });
-    }));
-    add('cashflow', [S('บริษัท', 8), S('รหัสโครงการ'), S('รหัส Item', 16), S('ชื่อ Item', 28), N('งบ Item'), S('เดือน (ปี-เดือน)', 12), N('แผน (Plan)'), N('ใช้จริง (ตัดงบ)'), N('ผลต่าง')], cfRows);
+    });
+    add('cashflow', [S('บริษัท', 8), S('รหัสโครงการ'), S('ชื่อโครงการ', 34), N('วงเงินงบ'), S('เดือน (ปี-เดือน)', 12), S('สถานะเดือน', 18), N('แผน (Plan)'), N('ใช้จริง (Actual)'), N('ผลต่าง (Actual − Plan)')], cfRows);
     return sheets;
   }
 
@@ -6244,7 +6253,7 @@
         task('งบรอผู้คุมงบยืนยัน', mineB.filter((b) => b.state === 'review' || b.state === 'open_review').length, '#/tasks?tab=waiting'));
     }
     if (can('request.create')) {
-      tasks.push(task('วาง Plan Cashflow เดือนนี้', cashflowTodo().length, '#/tasks?tab=cashflow', 'งบ CAPEX ที่เปิดใช้แล้ว เดือน ' + monthLabel(curYm()) + ' ยังไม่มีแผน'),
+      tasks.push(task('วาง / ปรับ Plan Cashflow', cashflowTodo().length, '#/tasks?tab=cashflow', 'งบ CAPEX ที่ใช้จริง + แผนที่เหลือยังไม่เท่าวงเงิน (วางได้ตั้งแต่ผู้คุมงบลงงบให้)'),
         task('รอเคลียร์เงินทดรอง', mineReq.filter(needsClear).length, '#/tasks?tab=clear', 'ผู้คุมงบอนุมัติแล้ว — เคลียร์ตามใบเสร็จเพื่อตัดงบ'),
         task('คำขอของฉันที่รอผู้คุมงบตรวจสอบ', mineReq.filter((r) => r.status === 'pending').length, '#/tasks?tab=waiting'),
         task('ส่งกลับแก้ไข', mineReq.filter((r) => r.status === 'rejected').length + db.budgets.filter((b) => actsFor(b) && b.state === 'returned').length, '#/tasks?tab=fix'),
@@ -7054,7 +7063,7 @@
         sec('งบ', mineB.filter((b) => b.state === 'review' || b.state === 'open_review'), myBudgetTable),
         sec('คำขอเบิกใช้งบ', mineR.filter((r) => r.status === 'pending'), (l) => requestTable(l, true)),
         sec('คำขอเพิ่มงบ', mineC.filter((c) => c.state === 'review'), changeQueueTable)]);
-      add('cashflow', 'Plan Cashflow เดือนนี้', true, 'งบ CAPEX ที่เปิดใช้แล้ว ถึงเดือน ' + monthLabel(curYm()) + ' แล้วแต่ยังไม่มีแผนใช้เงินของเดือนนี้ — วางแผน หรือกด "เดือนนี้ไม่มีแผน"',
+      add('cashflow', 'Plan Cashflow', true, 'งบ CAPEX ที่ผู้คุมงบลงให้แล้ว (ยังไม่เปิดใช้งบก็วางแผนได้) แต่ ใช้จริงของเดือนที่ผ่านมา + แผนเดือนนี้เป็นต้นไป ไม่เท่าวงเงิน (ขาดหรือเกิน) — วางแผนการใช้เงินของงบทั้งก้อนรายเดือนให้เท่าวงเงิน (ผ่านเดือนไปแล้ว ยอดใช้จริงไม่ตรงแผน งานนี้จะกลับมาให้ปรับแผนเดือนที่เหลือ)',
         [sec('', cashflowTodo(), cashflowTable)]);
       add('clear', 'รอเคลียร์เงินทดรอง', true, 'ผู้คุมงบอนุมัติ = จ่ายเงินทดรองแล้ว — Business / ธุรการเคลียร์ตามใบเสร็จ งบจะถูกตัดตามยอดที่เคลียร์',
         [sec('', mineR.filter(needsClear), (l) => cutQueueTable(l, false))]);
@@ -7682,7 +7691,7 @@
       ['ปรับงบ', 'โยก/ลดงบแล้วแจ้งเจ้าของงบไหม', 'บันทึกในประวัติของงบทั้งสองฝั่ง (ยังไม่มีแจ้งเตือน)'],
       ['ระบบ', 'ส่งออกข้อมูล (Excel)', 'เมนู "ส่งออกข้อมูล (Excel)" สำหรับผู้คุมงบและ Admin (สิทธิ์ data.export) · กรองปีงบ / บริษัท / ประเภทงบ · แผ่นงาน: งบประมาณ, Item, เบิกใช้งบ, รายการในใบ, ตัดงบ-จ่ายเงิน, ปรับงบ (INC/TRF/DEC), Plan Cashflow · ตัวเลขเป็นตัวเลขจริงใน Excel (รวม/กรองได้) · รอยืนยันกับฝ่ายบัญชีว่าต้องการคอลัมน์ / รูปแบบเพิ่มเติม (เช่น รูปแบบนำเข้าระบบบัญชี)'],
       ['OPEX', 'GL Code', 'ไม่บังคับตอนตั้งงบ / เพิ่ม Item ย่อย — ฝ่ายบัญชี (ผู้คุมงบ) ใส่ทีหลังได้ทุกเมื่อที่ปุ่ม "ใส่ GL Code" ในหน้างบ · Item ย่อยที่เว้นว่างใช้ GL ของ Item แม่ · ใบเบิกใช้งบที่ยังไม่มี GL แสดง GL ล่าสุดของ Item (รวมถึงใน Excel) · หน้างบแจ้งเตือน Item หลักที่ยังไม่มี GL'],
-      ['CAPEX', 'Plan Cashflow', 'หลังงบอนุมัติ (เปิดใช้แล้ว) Business เจ้าของงบหรือผู้คุมงบ ประมาณการว่าแต่ละ Item จะใช้เงินเดือนไหนเท่าไร (รวม VAT) ตามเดือนของปีงบประมาณ · รวมของแต่ละ Item ต้องไม่เกินวงเงิน Item · ไม่บังคับก่อนขอใช้งบ (แจ้งเตือนในหน้างบ) · แสดงเทียบกับยอดตัดงบจริงรายเดือน · แก้ได้ตลอด เก็บประวัติ'],
+      ['CAPEX', 'Plan Cashflow', 'วางแผนการใช้เงินของ "งบทั้งก้อน" รายเดือน (ไม่แยก Item) — ทำได้ตั้งแต่ผู้คุมงบลงงบให้ Business ไม่ต้องรอเปิดใช้งบ (แยกจาก Flow ขอเปิดดำเนินการ) · ก่อนเริ่มใช้งบ Business เจ้าของงบควรวางแผนให้ครบวงเงิน · ผ่านเดือนไปแล้ว เดือนนั้นแสดงยอดใช้จริง (Actual) เทียบกับแผนเดิม (แผนไม่ถูกลบ) และแก้ของเดือนที่ผ่านมาไม่ได้ (ฐานข้อมูลบังคับ) · ถ้า Actual ไม่ตรงแผน ใช้จริง + แผนที่เหลือจะไม่เท่าวงเงิน Business ต้องปรับแผนเดือนปัจจุบัน / เดือนถัดไปให้ครบ ทำเรื่อยๆ จนงบหมด (งานนี้กลับมาที่ "งานทั้งหมด" เอง) · ใช้กับงบ CAPEX · ผู้คุมงบวางหรือปรับแทนได้'],
       ['ใช้งบ', 'ใบเบิกใช้งบ 1 ใบใช้ได้หลาย Item ไหม', 'ได้ ทั้ง CAPEX และ OPEX — เลือก Item ทีละบรรทัด · ตรวจเกินงบทีละ Item และทั้งโครงการ · ตัดงบแบ่งตามสัดส่วนยอดของแต่ละ Item'],
       ['ใช้งบ', 'ขอเกินงบรายการย่อยแต่ไม่เกินงบโครงการ', 'ขอได้ ระบบเตือน ผู้คุมงบต้องใส่ Note'],
       ['ใช้งบ', 'ขอเกินงบโครงการ', 'อนุมัติไม่ได้จนกว่าผู้คุมงบโยกงบเข้า หรือส่งกลับให้ขอเพิ่มงบ'],
@@ -8121,7 +8130,6 @@
     bindCashflow();
     bindBreakdown();
     bindOpenPick();
-    bindCashflowTask();
     bindGl();
     bindBudgetInfo();
     bindImport();
@@ -8310,7 +8318,7 @@
   // ข้อมูลหลัก (db.master) ไม่อยู่ในชั้นนี้ — เก็บแยกที่ v2_master (loadRemoteMaster / bindMaster)
   // แอปแก้ข้อมูลใน db แล้วเรียก save() ตามเดิม → save() ตั้งเวลาให้ syncPush() ส่งเฉพาะเอกสารที่เปลี่ยน (เทียบกับ snapshot ล่าสุดที่ตรงกับเซิร์ฟเวอร์)
   // เลขเวอร์ชันสคีมาที่เว็บนี้ต้องการ — ต้องเท่ากับ v2_schema_version() ใน supabase/schema_v2b.sql (ตรวจด้วย supabase/tests/check_schema.js)
-  const SCHEMA_VERSION = 22;
+  const SCHEMA_VERSION = 23;
   let schemaStale = false; // ฐานข้อมูลยังไม่ได้รันสคีมาล่าสุด → แสดงแถบเตือน
   async function checkSchemaVersion() {
     try {

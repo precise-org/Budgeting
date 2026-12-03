@@ -691,6 +691,28 @@ language sql immutable set search_path = public as $$
 $$;
 
 /**
+ * Plan Cashflow: เดือนที่ผ่านมาแล้ว (ก่อนเดือนปัจจุบัน เวลาไทย) แก้แผนไม่ได้ — เดือนนั้นเป็นยอดใช้จริง (Actual) แล้ว
+ *   คืนเดือนแรกที่ถูกแก้ (รูปแบบ 'YYYY-MM') หรือ null ถ้าไม่มี · cashflow รุ่นเก่า (แยกตาม Item) ข้ามการตรวจ
+ */
+create or replace function public._v2_cashflow_past_changed(p_old jsonb, p_new jsonb) returns text
+language plpgsql stable set search_path = public as $$
+declare
+  o jsonb := case when jsonb_typeof(p_old) = 'object' then p_old else '{}'::jsonb end;
+  n jsonb := case when jsonb_typeof(p_new) = 'object' then p_new else '{}'::jsonb end;
+  cur text := to_char(clock_timestamp() at time zone 'Asia/Bangkok', 'YYYY-MM');
+  k text;
+begin
+  if exists (select 1 from jsonb_object_keys(o) x where x !~ '^\d{4}-\d{2}$')
+     or exists (select 1 from jsonb_object_keys(n) x where x !~ '^\d{4}-\d{2}$') then
+    return null;
+  end if;
+  for k in select x from (select jsonb_object_keys(o) union select jsonb_object_keys(n)) t(x) where x < cur order by x loop
+    if (o -> k) is distinct from (n -> k) then return k; end if;
+  end loop;
+  return null;
+end $$;
+
+/**
  * ตรวจกฎของเอกสารหนึ่งฉบับก่อนบันทึก (ผิดกฎ = ปฏิเสธทั้งชุด · errcode 42501)
  *   p_old = เอกสารเดิม (null = สร้างใหม่) · p_new = เอกสารใหม่ (null = ลบ) · p_budget = ข้อมูลงบที่คำขอ/คำขอเพิ่มงบอ้างถึง
  */
@@ -714,6 +736,7 @@ declare
   typ text; use_type text; rule2 boolean;
   old_cuts jsonb; new_cuts jsonb; c jsonb; kind_c text;
   req_ok boolean;
+  cf_bad text;
 begin
   -- ---------------- ลบเอกสาร
   if p_new is null then
@@ -818,6 +841,14 @@ begin
        and (p_new - 'items' - 'history' - 'cashflow' - 'cashflowSkip' - 'cashflowAt' - 'cashflowBy' - 'updatedAt' - 'updatedBy')
            is distinct from (p_old - 'items' - 'history' - 'cashflow' - 'cashflowSkip' - 'cashflowAt' - 'cashflowBy' - 'updatedAt' - 'updatedBy') then
       raise exception 'แก้ชื่อ / ข้อมูลทั่วไปของงบที่เปิดใช้แล้วไม่ได้ — ทำได้เฉพาะเพิ่ม Item ย่อย / Plan Cashflow (เปลี่ยนวงเงินผ่านปรับงบ / ขอเพิ่มงบ)' using errcode = '42501';
+    end if;
+
+    -- Plan Cashflow: เดือนที่ผ่านมาแล้วแก้แผนไม่ได้ (เป็นยอดใช้จริงแล้ว) — ทุกบทบาท
+    if p_new -> 'cashflow' is distinct from p_old -> 'cashflow' then
+      cf_bad := public._v2_cashflow_past_changed(p_old -> 'cashflow', p_new -> 'cashflow');
+      if cf_bad is not null then
+        raise exception 'แก้ Plan Cashflow ของเดือนที่ผ่านมาแล้ว (%) ไม่ได้ — เดือนที่ผ่านไปแล้วเป็นยอดใช้จริง (Actual) แล้ว ปรับได้เฉพาะเดือนปัจจุบันและเดือนถัดไป', cf_bad using errcode = '42501';
+      end if;
     end if;
 
     -- OPEX งบรวมที่ Business ลง Item เอง: บันทึก breakdown ไว้เสมอ (ลบไม่ได้) เพื่อบังคับให้ผู้คุมงบยืนยัน Item ก่อนเปิดใช้งบ
@@ -1273,7 +1304,7 @@ select public._v2_migrate_cut_rule();
 
 revoke all on function public._v2_sees_all(text[]), public._v2_company_ok(public.v2_profiles, text),
   public._v2_doc_visible(public.v2_profiles, text, text, text, text, text), public._v2_doc_readable(public.v2_profiles, text, text, text, text, text, jsonb), public._v2_summary_viewer(public.v2_profiles), public._v2_redact_request(jsonb), public._v2_can_write(text[], text),
-  public._v2_log_visible(public.v2_profiles, uuid, text), public._v2_enforce(), public._v2_num(text), public._v2_ledger_total(jsonb), public._v2_items_nogl(jsonb),
+  public._v2_log_visible(public.v2_profiles, uuid, text), public._v2_enforce(), public._v2_num(text), public._v2_ledger_total(jsonb), public._v2_items_nogl(jsonb), public._v2_cashflow_past_changed(jsonb, jsonb),
   public._v2_check_doc(public.v2_profiles, text, jsonb, jsonb, jsonb), public._v2_migrate_cut_rule() from public, anon, authenticated;
 revoke all on function public.v2_save_docs(jsonb, jsonb), public.v2_load(timestamptz) from public, anon, authenticated;
 grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(timestamptz) to authenticated;
@@ -1281,6 +1312,6 @@ grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(time
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 22 $$;
+language sql immutable set search_path = public as $$ select 23 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;

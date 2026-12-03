@@ -463,4 +463,35 @@ select pg_temp.ok(pg_temp.try_master('departments', '[{"code":"ฝ่ายว�
 select pg_temp.ok(pg_temp.try_master('departments', '[{"code":"ฝ่ายวิศวกรรม2","name":"a"},{"code":"ฝ่ายขาย","name":"b"},{"code":"DEP-NEW","name":"ใหม่"}]') like '%"ฝ่ายวิศวกรรม"%ไม่ได้%', 'เปลี่ยนรหัสหน่วยงานที่ถูกใช้อยู่ไม่ได้');
 reset role;
 
+-- ================================================================ Plan Cashflow รูปแบบใหม่ (ทั้งก้อน รายเดือน): เดือนที่ผ่านแล้วแก้ไม่ได้ (เวลาไทย)
+create or replace function pg_temp.mo(n int) returns text language sql as $$
+  select to_char((clock_timestamp() at time zone 'Asia/Bangkok')::date + make_interval(months => n), 'YYYY-MM')
+$$;
+grant execute on function pg_temp.mo(int) to public;
+create or replace function pg_temp.cfbud(p_state text, p_cf jsonb) returns jsonb language sql as $$
+  select pg_temp.bud('CAPEX', p_state, 5, jsonb_build_object('revisions', jsonb_build_array(jsonb_build_object('no', 0, 'total', 100000)), 'cashflow', p_cf))
+$$;
+grant execute on function pg_temp.cfbud(text, jsonb) to public;
+reset role;
+insert into public.v2_docs (kind, id, company, owner_id, requester_id, budget_id, department, data, version, deleted) values
+  ('budget', 'cf1', 'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.cfbud('active', jsonb_build_object(pg_temp.mo(-1), 1000, pg_temp.mo(0), 2000)), 1, false),
+  ('budget', 'cf2', 'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.cfbud('pending_open', '{}'::jsonb), 1, false),
+  ('budget', 'cf3', 'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CAPEX', 'active', 5, jsonb_build_object('revisions', jsonb_build_array(jsonb_build_object('no', 0, 'total', 100000)), 'cashflow', jsonb_build_object('i1', jsonb_build_object(pg_temp.mo(-3), 500)))), 1, false);
+set role authenticated;
+select pg_temp.as_user(5);
+select pg_temp.ok(pg_temp.try_save('budget', 'cf1', 1, pg_temp.cfbud('active', jsonb_build_object(pg_temp.mo(-1), 1000, pg_temp.mo(0), 3000, pg_temp.mo(1), 4000))) = 'OK', 'Business ปรับแผนเดือนปัจจุบัน + เดือนถัดไปได้ (เดือนที่ผ่านแล้วไม่เปลี่ยน)');
+select pg_temp.ok(coalesce(pg_temp.try_save('budget', 'cf1', 2, pg_temp.cfbud('active', jsonb_build_object(pg_temp.mo(-1), 1500, pg_temp.mo(0), 3000, pg_temp.mo(1), 4000))) like '%เดือนที่ผ่านมา%', false), 'แก้แผนเดือนที่ผ่านแล้ว → ปฏิเสธ');
+select pg_temp.ok(coalesce(pg_temp.try_save('budget', 'cf1', 2, pg_temp.cfbud('active', jsonb_build_object(pg_temp.mo(-2), 700, pg_temp.mo(-1), 1000, pg_temp.mo(0), 3000, pg_temp.mo(1), 4000))) like '%เดือนที่ผ่านมา%', false), 'เพิ่มแผนย้อนหลังเดือนที่ผ่านแล้ว → ปฏิเสธ');
+select pg_temp.ok(coalesce(pg_temp.try_save('budget', 'cf1', 2, pg_temp.cfbud('active', jsonb_build_object(pg_temp.mo(0), 3000, pg_temp.mo(1), 4000))) like '%เดือนที่ผ่านมา%', false), 'ลบแผนเดือนที่ผ่านแล้ว (ไม่ให้แผนหาย) → ปฏิเสธ');
+select pg_temp.as_user(2);
+select pg_temp.ok(coalesce(pg_temp.try_save('budget', 'cf1', 2, pg_temp.cfbud('active', jsonb_build_object(pg_temp.mo(-1), 9, pg_temp.mo(0), 3000, pg_temp.mo(1), 4000))) like '%เดือนที่ผ่านมา%', false), 'ผู้คุมงบก็แก้แผนเดือนที่ผ่านแล้วไม่ได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'cf1', 2, pg_temp.cfbud('active', jsonb_build_object(pg_temp.mo(-1), 1000, pg_temp.mo(0), 3500, pg_temp.mo(1), 4000, pg_temp.mo(2), 500))) = 'OK', 'ผู้คุมงบปรับแผนเดือนปัจจุบัน / ล่วงหน้าแทนได้');
+-- ลงงบแล้ว (รอเปิดใช้) Business วางแผนได้เลย ไม่ต้องรอเปิดใช้
+select pg_temp.as_user(5);
+select pg_temp.ok(pg_temp.try_save('budget', 'cf2', 1, pg_temp.cfbud('pending_open', jsonb_build_object(pg_temp.mo(0), 10000, pg_temp.mo(1), 20000, pg_temp.mo(2), 30000))) = 'OK', 'Business วาง Plan Cashflow ได้ตั้งแต่ผู้คุมงบลงงบให้ (รอเปิดใช้) ทั้งก้อน');
+select pg_temp.ok(coalesce(pg_temp.try_save('budget', 'cf2', 2, pg_temp.cfbud('pending_open', jsonb_build_object(pg_temp.mo(-1), 5000, pg_temp.mo(0), 10000, pg_temp.mo(1), 20000, pg_temp.mo(2), 30000))) like '%เดือนที่ผ่านมา%', false), 'งบรอเปิดใช้ก็ใส่แผนย้อนหลังเดือนที่ผ่านแล้วไม่ได้');
+-- cashflow รุ่นเก่า (แยกตาม Item) ข้ามการตรวจ · แปลงเป็นรูปแบบใหม่ได้
+select pg_temp.ok(pg_temp.try_save('budget', 'cf3', 1, pg_temp.cfbud('active', jsonb_build_object(pg_temp.mo(-3), 500, pg_temp.mo(0), 1000))) = 'OK', 'cashflow รุ่นเก่า (แยก Item) แปลงเป็นรูปแบบใหม่ได้ (ข้อมูลเดิมไม่ถูกกฎใหม่ล็อก)');
+reset role;
+
 \echo ALL V2C TESTS PASSED
