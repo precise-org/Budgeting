@@ -7227,26 +7227,37 @@
     const reset = adminResetCount();
     const roleSel = (id) => '<div class="select-wrap"><select ' + id + '>' + roleKeys().map((k) => opt(k, ROLE_LABEL[k] || k, '')).join('') + '</select></div>';
     const fld = (label, inner) => '<label class="field"><span>' + label + '</span>' + inner + '</label>';
-    const form = '<div class="viewer" id="userFormCard" role="dialog" aria-modal="true" aria-labelledby="userFormTitle" hidden><div class="viewer-panel is-form">' +
-      '<div class="viewer-head"><strong class="viewer-name" id="userFormTitle">เพิ่มผู้ใช้</strong><div class="viewer-actions"><button type="button" class="btn small" data-user-close aria-label="ปิด">ปิด ✕</button></div></div>' +
-      '<div class="viewer-form"><div id="userFormError"></div><form id="userForm" novalidate><div class="form-grid">' +
-      fld('อีเมล', '<input name="email" type="email" required autocomplete="off" placeholder="name@company.com">') +
-      fld('ชื่อ-นามสกุล', '<input name="name" required>') +
-      fld('ตำแหน่ง', '<input name="title">') +
-      '<div class="field full req" id="roleField"><span>บทบาท (เลือกได้หลายบทบาท — สิทธิ์รวมกัน · แสดงบทบาทหลักเป็นบทบาทแรกตามลำดับในรายการ)</span><div class="actions" id="roleChecks">' +
-      roleKeys().map((k) => '<label class="chip"><input type="checkbox" name="roles" value="' + esc(k) + '"> ' + esc(ROLE_LABEL[k] || k) + '</label>').join('') + '</div></div>' +
-      // ฝั่ง Business: สังกัดของตัวเอง — บริษัท 1 บริษัท + หน่วยงาน 1 หน่วยงาน (หน่วยงานต้องอยู่ใต้บริษัทที่เลือก)
-      '<div class="field full" id="affilField"><span id="affilLabel">สังกัดของผู้ใช้</span><div class="form-grid">' +
-      fld('บริษัทสังกัด', '<div class="select-wrap"><select name="company"><option value="">— เลือกบริษัท —</option>' + db.master.companies.map((c) => opt(c.code, c.code + (c.name ? ' — ' + c.name : ''), '')).join('') + '</select></div>') +
-      '<label class="field" id="affilDept" style="display:none"><span>หน่วยงาน (Business)</span><div class="select-wrap"><select name="department"><option value="">— เลือกหน่วยงาน —</option></select></div></label></div></div>' +
-      // ธุรการ: ช่วยงานตามหน่วยงาน (เลือกหลายหน่วยงานได้ แยกตามบริษัทของหน่วยงาน) — เห็นและทำแทนเฉพาะงบของหน่วยงานที่เลือก ที่เปิดใช้งานแล้ว (บริษัทของงบเป็นบริษัทไหนก็ได้)
-      '<div class="field full" id="deptMultiField" style="display:none"><span>หน่วยงานที่ช่วยงาน (ธุรการ — เลือกได้หลายหน่วยงาน · เห็นและทำแทนเฉพาะงบของหน่วยงานที่เลือกซึ่งเปิดใช้งานแล้ว)</span><div id="deptChecks">' +
-      (db.master.departments.length ? '<div class="actions">' + db.master.departments.map((d) => '<label class="chip"><input type="checkbox" name="departments" value="' + esc(d.code) + '"> ' + esc(deptLabel(d.code)) + '</label>').join('') + '</div>'
-        : '<div class="muted">ยังไม่มีหน่วยงาน — เพิ่มที่ข้อมูลหลัก → หน่วยงาน</div>') + '</div></div>' +
-      '<div class="field full" id="coField" style="display:none"><span>บริษัทที่รับผิดชอบ (ผู้คุมงบ · บัญชี · จัดซื้อ · ธุรการ — เลือกได้หลายบริษัท · เห็นและทำงานของบริษัทที่เลือกเท่านั้น)</span><div class="actions" id="coChecks">' +
-      db.master.companies.map((c) => '<label class="chip"><input type="checkbox" name="companies" value="' + esc(c.code) + '"> ' + esc(c.code) + '</label>').join('') + '</div></div>' +
-      '</div><div class="muted section-hint" id="userFormHint">ผู้ดูแลระบบไม่ตั้งรหัสผ่านให้ — ผู้ใช้เข้าหน้าล็อกอิน → "' + (AUTH_REMOTE ? 'เปิดใช้ครั้งแรก' : 'ตั้งรหัสผ่าน') + '" แล้วกรอกอีเมลนี้เพื่อตั้งรหัสผ่านเอง</div>' +
-      '<div class="actions"><button class="btn primary" type="submit">บันทึก</button><button class="btn" type="button" data-user-cancel>ยกเลิก</button></div></form></div></div></div>';
+    const ROLE_DESC = { admin: 'จัดการระบบและผู้ใช้งาน', business: 'ขอเบิกงบตามหน่วยงาน', controller: 'ตรวจสอบและควบคุมงบ', purchasing: 'ดำเนินการจัดซื้อ', accountant: 'ตรวจสอบรายการทางบัญชี', assistant: 'ช่วยกรอกและจัดการข้อมูลแทน Business' };
+    const roleDesc = (k) => ROLE_DESC[k] || ((DEMO_ROLE_PERMS[k] || []).length + ' สิทธิ์');
+    const sec = (no, title, sub, inner, id) => '<section class="card form-section" ' + (id ? 'id="' + id + '" ' : '') + '><div class="section-head"><div><h2 class="section-title"><span class="step">' + no + '</span>' + title + '</h2><div class="section-sub" ' + (id ? 'data-sub' : '') + '>' + sub + '</div></div></div>' + inner + '</section>';
+    const form = '<div class="viewer" id="userFormCard" role="dialog" aria-modal="true" aria-labelledby="userFormTitle" hidden><div class="viewer-panel is-form user-form-panel">' +
+      '<div class="viewer-head"><div><div class="user-form-title"><strong class="viewer-name" id="userFormTitle">เพิ่มผู้ใช้</strong><span class="badge" id="userFormBadge" hidden></span></div>' +
+      '<div class="section-sub">จัดการข้อมูล บทบาท และหน่วยงานที่ผู้ใช้สามารถเข้าถึงได้</div></div>' +
+      '<div class="viewer-actions"><button type="button" class="btn small" data-user-close aria-label="ปิด">ปิด ✕</button></div></div>' +
+      '<form id="userForm" class="viewer-body-form" novalidate><div class="viewer-form"><div id="userFormError"></div>' +
+      sec('01', 'ข้อมูลผู้ใช้', 'ข้อมูลพื้นฐานสำหรับการเข้าสู่ระบบและการติดต่อ',
+        '<div class="form-grid">' +
+        fld('อีเมล', '<input name="email" type="email" required autocomplete="off" placeholder="name@company.com">') +
+        fld('ชื่อ-นามสกุล', '<input name="name" required placeholder="ชื่อ-นามสกุล">') +
+        fld('ตำแหน่ง', '<input name="title" placeholder="ตำแหน่งงาน">') +
+        fld('บริษัทสังกัด <span class="req-mark" id="companyReq" hidden>*</span>', '<div class="select-wrap"><select name="company"><option value="">— เลือกบริษัท —</option>' + db.master.companies.map((c) => opt(c.code, c.code + (c.name ? ' — ' + c.name : ''), '')).join('') + '</select></div>') +
+        '</div>') +
+      sec('02', 'บทบาทและสิทธิ์', 'เลือกได้หลายบทบาท โดยสิทธิ์ของแต่ละบทบาทจะรวมกัน (บทบาทแรกตามลำดับในรายการ = บทบาทหลัก)',
+        '<div class="role-pick" id="roleField">' + roleKeys().sort((x, y) => { const o = ['admin', 'business', 'controller', 'purchasing', 'accountant', 'assistant']; const ix = (k) => (o.includes(k) ? o.indexOf(k) : 99); return ix(x) - ix(y); }).map((k) => '<label class="choice-opt"><input type="checkbox" name="roles" value="' + esc(k) + '"><span><strong>' + esc(ROLE_LABEL[k] || k) + '</strong><small>' + esc(roleDesc(k)) + '</small></span></label>').join('') + '</div>') +
+      sec('03', 'บริษัทและหน่วยงาน', '', 
+        '<div id="coField" style="display:none"><div class="pick-head"><span class="pick-label" id="coLabel">บริษัทที่รับผิดชอบ <span class="req-mark">*</span></span><span class="pick-count" id="coCount"></span></div><div class="actions" id="coChecks">' +
+        db.master.companies.map((c) => '<label class="chip"><input type="checkbox" name="companies" value="' + esc(c.code) + '"> ' + esc(c.code) + '</label>').join('') + '</div></div>' +
+        '<div id="deptField" style="display:none"><div class="pick-head"><span class="pick-label" id="deptLabelText">หน่วยงาน</span><span class="pick-count" id="deptCount"></span></div>' +
+        (db.master.departments.length
+          ? '<label class="input-wrap search">' + ICON_SEARCH + '<input id="deptSearch" type="search" placeholder="ค้นหารหัสหรือชื่อหน่วยงาน" aria-label="ค้นหาหน่วยงาน"></label>' +
+            '<div class="dept-pick" id="deptChecks"><label class="choice-opt" id="deptAllRow"><input type="checkbox" id="deptAll"><span><strong>ทั้งหมด</strong><small>เลือกทุกหน่วยงาน</small></span></label>' +
+            db.master.departments.map((d) => '<label class="choice-opt" data-dept-row data-q="' + esc((d.code + ' ' + (d.name || '')).toLowerCase()) + '"><input type="checkbox" name="departments" value="' + esc(d.code) + '"><span><strong>' + esc(d.code) + '</strong><small>' + esc(d.name && d.name !== d.code ? d.name : '') + '</small></span></label>').join('') +
+            '<div class="muted" id="deptNone" hidden>ไม่พบหน่วยงานที่ค้นหา</div></div>'
+          : '<div class="muted">ยังไม่มีหน่วยงาน — เพิ่มที่ข้อมูลหลัก → บริษัทและหน่วยงาน</div>') + '</div>' +
+        '<div class="muted" id="scopeNone">บทบาทที่เลือกไม่ต้องระบุบริษัทหรือหน่วยงาน</div>', 'scopeSection') +
+      '</div>' +
+      '<div class="viewer-foot"><div class="muted" id="userFormHint">ผู้ดูแลระบบไม่ตั้งรหัสผ่านให้ — ผู้ใช้เข้าหน้าล็อกอิน → "' + (AUTH_REMOTE ? 'เปิดใช้ครั้งแรก' : 'ตั้งรหัสผ่าน') + '" แล้วกรอกอีเมลเพื่อตั้งรหัสผ่านของตัวเอง</div>' +
+      '<div class="actions"><button class="btn" type="button" data-user-cancel>ยกเลิก</button><button class="btn primary" type="submit">บันทึก</button></div></div></form></div></div>';
     const rows = USERS.map((u) => {
       const st = accountState(u);
       const self = u.id === me().id;
@@ -7460,25 +7471,50 @@
     // ช่องที่ต้องกรอกเปลี่ยนตามบทบาทที่ติ๊ก: Business = บริษัท+หน่วยงาน (อย่างละ 1) · ธุรการ = หลายหน่วยงาน + บริษัทที่รับผิดชอบ + ช่วยงานให้ Business · ผู้คุมงบ/บัญชี/จัดซื้อ = บริษัทที่รับผิดชอบ
     const checkedRoles = () => Array.from(form.querySelectorAll('[name=roles]:checked')).map((c) => c.value);
     const showIf = (id, on) => { document.getElementById(id).style.display = on ? '' : 'none'; };
+    const checkedDepts = () => Array.from(form.querySelectorAll('[name=departments]:checked')).map((c) => c.value);
     const syncProxyField = () => {
       const need = userNeeds(checkedRoles());
-      // บริษัทสังกัด: ทุกบทบาทใส่ได้ · หน่วยงาน: เฉพาะ Business (งบที่ขอจะขึ้นเป็นหน่วยงานนี้)
-      showIf('affilDept', need.affil);
-      document.getElementById('affilLabel').textContent = need.affil ? 'สังกัดของผู้ใช้ (Business — ข้อมูลผู้ใช้เหมือนตำแหน่ง ไม่กำหนดสิทธิ์ · ตอนทำงานเลือกบริษัทและหน่วยงานของงบได้ทุกที่)' : 'บริษัทสังกัด (ไม่บังคับ — ข้อมูลผู้ใช้เหมือนตำแหน่ง ไม่กำหนดสิทธิ์ · ขอบเขตงานตั้งที่ "บริษัทที่รับผิดชอบ")';
-      showIf('deptMultiField', need.deptMulti);
+      const single = need.affil; // Business: หน่วยงานสังกัด 1 หน่วยงาน (ข้อมูลผู้ใช้) · ธุรการ: หน่วยงานที่ช่วยงาน เลือกได้หลายอัน + ทั้งหมด
+      const showDept = need.affil || need.deptMulti;
       showIf('coField', need.companies);
+      showIf('deptField', showDept);
+      showIf('scopeNone', !showDept && !need.companies);
+      document.getElementById('companyReq').hidden = !need.affil;
+      document.getElementById('deptLabelText').innerHTML = single ? 'หน่วยงานสังกัด <span class="req-mark">*</span> <span class="muted">(เลือก 1 หน่วยงาน — เป็นข้อมูลผู้ใช้ ไม่กำหนดสิทธิ์ · ตอนทำงานเลือกบริษัทและหน่วยงานของงบได้ทุกที่)</span>'
+        : 'หน่วยงานที่ช่วยงาน <span class="req-mark">*</span> <span class="muted">(ธุรการ — เห็นและทำแทนเฉพาะงบที่เปิดใช้แล้วของหน่วยงานที่เลือก)</span>';
+      const all = document.getElementById('deptAllRow'); if (all) all.hidden = single;
+      document.getElementById('coLabel').innerHTML = 'บริษัทที่รับผิดชอบ <span class="req-mark">*</span> <span class="muted">(เห็นและทำงานของบริษัทที่เลือกเท่านั้น)</span>';
+      const sub = document.querySelector('#scopeSection [data-sub]');
+      sub.textContent = need.affil ? 'Business ต้องระบุบริษัทสังกัดและหน่วยงานสังกัด 1 หน่วยงาน' : need.deptMulti || need.companies ? 'กำหนดบริษัทหรือหน่วยงานที่บทบาทนี้เข้าถึงได้' : 'ผู้ดูแลระบบเข้าถึงทุกบริษัทอยู่แล้ว';
+      if (single && checkedDepts().length > 1) form.querySelectorAll('[name=departments]:checked').forEach((c, n) => { if (n) c.checked = false; });
+      syncCounts();
     };
-    // หน่วยงานของ Business: เลือกได้ทุกหน่วยงานในข้อมูลหลัก (ไม่ผูกกับบริษัทสังกัด)
-    const fillDeptSelect = (selected) => {
-      const sel = form.elements.department, list = db.master.departments;
-      sel.innerHTML = '<option value="">' + (list.length ? '— เลือกหน่วยงาน —' : '— ยังไม่มีหน่วยงาน (เพิ่มที่ข้อมูลหลัก → หน่วยงาน) —') + '</option>' +
-        list.map((d) => opt(d.code, deptLabel(d.code), selected || '')).join('') +
-        (selected && !list.some((d) => d.code === selected) ? opt(selected, selected + ' (ไม่อยู่ในข้อมูลหลัก)', selected) : '');
-      sel.value = selected || '';
+    const syncCounts = () => {
+      const d = checkedDepts().length, c = form.querySelectorAll('[name=companies]:checked').length;
+      document.getElementById('deptCount').textContent = d ? 'เลือกแล้ว ' + d : '';
+      document.getElementById('coCount').textContent = c ? 'เลือกแล้ว ' + c : '';
+      const all = document.getElementById('deptAll'); if (all) all.checked = d > 0 && d === form.querySelectorAll('[name=departments]').length;
     };
+    // ค้นหาหน่วยงาน (Enter ไม่ส่งฟอร์ม)
+    const ds = document.getElementById('deptSearch');
+    if (ds) {
+      ds.addEventListener('input', () => {
+        const t = ds.value.trim().toLowerCase(); let n = 0;
+        form.querySelectorAll('[data-dept-row]').forEach((r) => { const ok = !t || r.dataset.q.includes(t); r.hidden = !ok; if (ok) n += 1; });
+        document.getElementById('deptNone').hidden = n > 0;
+      });
+      ds.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+    }
     form.addEventListener('change', (e) => {
       if (!e.target) return;
       if (e.target.name === 'roles') syncProxyField();
+      else if (e.target.name === 'departments') {
+        if (userNeeds(checkedRoles()).affil && e.target.checked) form.querySelectorAll('[name=departments]:checked').forEach((c) => { if (c !== e.target) c.checked = false; });
+        syncCounts();
+      } else if (e.target.id === 'deptAll') {
+        form.querySelectorAll('[data-dept-row]:not([hidden]) [name=departments]').forEach((c) => { c.checked = e.target.checked; });
+        syncCounts();
+      } else if (e.target.name === 'companies') syncCounts();
     });
     const openForm = (u) => {
       editId = u ? u.id : '';
@@ -7491,9 +7527,19 @@
       const csel = form.elements.company;
       if (cv && !Array.from(csel.options).some((o) => o.value === cv)) csel.appendChild(new Option(cv, cv)); // ค่าเดิมที่ไม่อยู่ในข้อมูลหลักแล้ว ไม่ให้หาย
       csel.value = cv;
-      fillDeptSelect(u ? deptsOf(u)[0] || '' : '');
-      const ds = u ? deptsOf(u) : [];
-      form.querySelectorAll('[name=departments]').forEach((c) => { c.checked = ds.includes(c.value); });
+      const uds = u ? deptsOf(u) : [];
+      // หน่วยงานเดิมที่ไม่อยู่ในข้อมูลหลักแล้ว: แสดงให้เห็นและเอาออกได้ (ไม่ให้หายเงียบๆ)
+      form.querySelectorAll('[data-dept-extra]').forEach((r) => r.remove());
+      uds.filter((c) => !db.master.departments.some((d) => d.code === c)).forEach((c) => {
+        const row = document.createElement('label'); row.className = 'choice-opt'; row.dataset.deptRow = ''; row.dataset.deptExtra = ''; row.dataset.q = c.toLowerCase();
+        row.innerHTML = '<input type="checkbox" name="departments" value="' + esc(c) + '"><span><strong>' + esc(c) + '</strong><small>ไม่อยู่ในข้อมูลหลักแล้ว</small></span>';
+        document.getElementById('deptNone').before(row);
+      });
+      form.querySelectorAll('[name=departments]').forEach((c) => { c.checked = uds.includes(c.value); });
+      if (document.getElementById('deptSearch')) { document.getElementById('deptSearch').value = ''; form.querySelectorAll('[data-dept-row]').forEach((r) => { r.hidden = false; }); document.getElementById('deptNone').hidden = true; }
+      const bd = document.getElementById('userFormBadge');
+      if (u) { const st = accountState(u); bd.className = 'badge ' + ACCOUNT_BADGE[st.key]; bd.textContent = st.label; bd.hidden = false; } else bd.hidden = true;
+      card.querySelector('.viewer-form').scrollTop = 0;
       const rs = u ? rolesOf(u) : ['business'];
       form.querySelectorAll('[name=roles]').forEach((c) => { c.checked = rs.includes(c.value); });
       const cos = u ? (Array.isArray(u.companies) ? u.companies : []) : [];
@@ -7514,12 +7560,12 @@
       const need = userNeeds(roles);
       const data = { email: f.email.value, name: f.name.value, title: f.title.value, roles, company: f.company.value, departments: [], companies: [] };
       if (need.affil) {
-        data.departments = f.department.value ? [f.department.value] : [];
+        data.departments = checkedDepts().slice(0, 1);
         if (!data.company) { errModal('เลือกบริษัทสังกัดของผู้ใช้'); return; }
         if (!data.departments.length) { errModal('เลือกหน่วยงานสังกัดของผู้ใช้ (1 หน่วยงาน — เป็นข้อมูลผู้ใช้ ไม่กำหนดสิทธิ์)'); return; }
       }
       if (need.deptMulti) {
-        data.departments = Array.from(form.querySelectorAll('[name=departments]:checked')).map((c) => c.value);
+        data.departments = checkedDepts();
         if (!data.departments.length) { errModal('เลือกหน่วยงานที่ธุรการช่วยงานอย่างน้อย 1 หน่วยงาน'); return; }
       }
       if (need.companies) {

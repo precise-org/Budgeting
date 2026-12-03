@@ -60,19 +60,27 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   await go(a, '#/admin');
   await a.click('tr[data-uid="' + bizId + '"] [data-user-edit]');
   const vis = async (id) => a.$eval('#' + id, e => e.style.display !== 'none');
-  ok(await vis('affilField') && await vis('affilDept') && !(await vis('deptMultiField')) && !(await vis('coField')), 'business: company + department');
-  const opts = await a.$$eval('#userForm [name=department] option', e => e.map(x => x.value));
-  ok(opts.includes('PBI101') && opts.includes('DEP-X'), 'business department list offers every department: ' + opts.join());
-  const labelX = await a.$eval('#userForm [name=department] option[value="DEP-X"]', (o) => o.textContent.trim());
-  ok(labelX === 'DEP-X — หน่วยงานเอ็กซ์', 'department option shows "code — full name": ' + labelX);
+  const shown = async (sel) => a.$eval(sel, e => e.style.display !== 'none' && !e.hidden);
+  ok(await shown('#deptField') && !(await shown('#coField')) && !(await shown('#deptAllRow')), 'business: company select + single-department list (no "all", no companies)');
+  ok(await a.isVisible('#userForm [name=company]') && !(await a.$('[name=department]')), 'company select in section 01; departments are checkboxes');
+  const dnames = await a.$$eval('#userForm [name=departments]', e => e.map(x => x.value));
+  ok(dnames.includes('PBI101') && dnames.includes('DEP-X'), 'business department list offers every department: ' + dnames.join());
+  const labelX = await a.$eval('#userForm [data-dept-row]:has([value="DEP-X"])', (o) => o.innerText.replace(/\s+/g, ' ').trim());
+  ok(/DEP-X/.test(labelX) && /หน่วยงานเอ็กซ์/.test(labelX), 'department row shows code + full name: ' + labelX);
+  ok(await a.isChecked('#userForm [name=departments][value=PBI101]') && /เลือกแล้ว 1/.test(await a.textContent('#deptCount')), 'existing department pre-checked with count');
+  await a.fill('#deptSearch', 'เอ็กซ์');
+  ok((await a.$$eval('#userForm [data-dept-row]:not([hidden])', e => e.length)) === 1, 'department search filters the list');
+  await a.fill('#deptSearch', '');
   await a.selectOption('#userForm [name=company]', 'PCC');
-  const opts2 = await a.$$eval('#userForm [name=department] option', e => e.map(x => x.value));
-  ok(JSON.stringify(opts2) === JSON.stringify(opts), 'changing the company does not change the department list (not related): ' + opts2.join());
-  ok(await a.inputValue('#userForm [name=department]') === 'PBI101', 'changing the company keeps the chosen department (not related)');
-  await a.selectOption('#userForm [name=department]', '');
+  ok(await a.isChecked('#userForm [name=departments][value=PBI101]'), 'changing the company keeps the chosen department (not related)');
+  await a.check('#userForm [name=departments][value=PBI103]');
+  ok(!(await a.isChecked('#userForm [name=departments][value=PBI101]')), 'business picks only one department (single-choice)');
+  await a.uncheck('#userForm [name=departments][value=PBI103]');
   await a.click('#userForm button[type=submit]'); await a.waitForTimeout(400);
   ok(/เลือกหน่วยงานสังกัดของผู้ใช้/.test(await a.evaluate(() => document.getElementById('userFormError').innerText)), 'business requires a department');
-  await a.selectOption('#userForm [name=company]', 'PBI'); await a.selectOption('#userForm [name=department]', 'PBI103');
+  await a.selectOption('#userForm [name=company]', 'PBI'); await a.check('#userForm [name=departments][value=PBI103]');
+  const foot = await a.$eval('#userForm .viewer-foot', (e) => { const r = e.getBoundingClientRect(); return r.bottom <= innerHeight && r.height > 0; });
+  ok(foot, 'footer with save button is always on screen');
   await a.click('#userForm button[type=submit]'); await a.waitForTimeout(900);
   const bz = (await sql('select company, department, departments from public.v2_profiles where id=$1', [bizId]))[0];
   ok(bz.company === 'PBI' && JSON.stringify(bz.departments) === '["PBI103"]', 'business saved: ' + JSON.stringify(bz));
@@ -81,11 +89,18 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
 
   // ---- ธุรการ: หลายหน่วยงาน + บริษัทที่รับผิดชอบ
   await a.click('tr[data-uid="' + astId + '"] [data-user-edit]');
-  ok(await vis('affilField') && !(await vis('affilDept')) && await vis('deptMultiField') && !(await vis('coField')) && !(await a.$('#proxyField')), 'assistant: company (optional) + multi dept (no own department, no pick-a-person field)');
-  const chips = await a.$$eval('#deptChecks label.chip', (e) => e.map((x) => x.innerText.trim()));
-  ok(chips.length >= 6 && chips.includes('DEP-X — หน่วยงานเอ็กซ์') && !(await a.$('#deptChecks .muted')), 'assistant departments: one flat list of every department (code — full name), not grouped by company: ' + chips.join(' | '));
+  ok(await shown('#deptField') && await shown('#deptAllRow') && !(await shown('#coField')) && !(await a.$('#proxyField')), 'assistant: multi-department list with "all" row (no companies, no pick-a-person field)');
+  const rows = await a.$$eval('#userForm [data-dept-row]', (e) => e.map((x) => x.innerText.replace(/\s+/g, ' ').trim()));
+  ok(rows.length >= 6 && rows.some((t) => /DEP-X/.test(t) && /หน่วยงานเอ็กซ์/.test(t)), 'assistant departments: one flat list (code + full name): ' + rows.join(' | '));
+  for (const c of await a.$$('#userForm [name=departments]:checked')) await c.uncheck();
   await a.click('#userForm button[type=submit]'); await a.waitForTimeout(400);
   ok(/เลือกหน่วยงานที่ธุรการช่วยงาน/.test(await a.evaluate(() => document.getElementById('userFormError').innerText)), 'assistant requires at least one department');
+  await a.check('#userForm [name=departments][value=PBI101]'); await a.check('#userForm [name=departments][value=PBI104]');
+  ok(/เลือกแล้ว 2/.test(await a.textContent('#deptCount')), 'selected count shown');
+  await a.check('#deptAll');
+  ok((await a.$$('#userForm [name=departments]:checked')).length === (await a.$$('#userForm [name=departments]')).length, '"all" selects every department');
+  await a.uncheck('#deptAll');
+  ok((await a.$$('#userForm [name=departments]:checked')).length === 0, 'unchecking "all" clears every department');
   await a.check('#userForm [name=departments][value=PBI101]'); await a.check('#userForm [name=departments][value=PBI104]');
   await a.click('#userForm button[type=submit]'); await a.waitForTimeout(900);
   const as = (await sql('select departments, companies from public.v2_profiles where id=$1', [astId]))[0];
@@ -93,7 +108,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
 
   // ---- ผู้คุมงบ: บริษัทที่รับผิดชอบเท่านั้น
   await a.click('tr[data-uid="' + ctlId + '"] [data-user-edit]');
-  ok(await vis('affilField') && !(await vis('affilDept')) && !(await vis('deptMultiField')) && await vis('coField'), 'controller: company (optional) + responsible companies, no department');
+  ok(await shown('#coField') && !(await shown('#deptField')), 'controller: responsible companies only (company affiliation optional), no department');
   await a.uncheck('#userForm [name=companies][value=PBI]');
   await a.click('#userForm button[type=submit]'); await a.waitForTimeout(400);
   ok(/เลือกบริษัทที่รับผิดชอบ/.test(await a.evaluate(() => document.getElementById('userFormError').innerText)), 'controller requires companies');
