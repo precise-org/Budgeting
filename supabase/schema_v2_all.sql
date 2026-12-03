@@ -691,6 +691,26 @@ language sql immutable set search_path = public as $$
 $$;
 
 /**
+ * Plan Cashflow: ผลรวมแผนทุกเดือน — รูปแบบใหม่ { 'YYYY-MM': จำนวน } · รุ่นเก่าแยกตาม Item { itemId: { 'YYYY-MM': จำนวน } } รวมทุกเดือนของทุก Item
+ */
+create or replace function public._v2_cashflow_sum(p_cf jsonb) returns numeric
+language plpgsql immutable set search_path = public as $$
+declare k text; v jsonb; t numeric := 0; k2 text; v2 jsonb;
+begin
+  if jsonb_typeof(p_cf) <> 'object' then return 0; end if;
+  for k, v in select key, value from jsonb_each(p_cf) loop
+    if k ~ '^\d{4}-\d{2}$' then
+      t := t + public._v2_num(v #>> '{}');
+    elsif jsonb_typeof(v) = 'object' then
+      for k2, v2 in select key, value from jsonb_each(v) loop
+        if k2 ~ '^\d{4}-\d{2}$' then t := t + public._v2_num(v2 #>> '{}'); end if;
+      end loop;
+    end if;
+  end loop;
+  return t;
+end $$;
+
+/**
  * Plan Cashflow: เดือนที่ผ่านมาแล้ว (ก่อนเดือนปัจจุบัน เวลาไทย) แก้แผนไม่ได้ — เดือนนั้นเป็นยอดใช้จริง (Actual) แล้ว
  *   คืนเดือนแรกที่ถูกแก้ (รูปแบบ 'YYYY-MM') หรือ null ถ้าไม่มี · cashflow รุ่นเก่า (แยกตาม Item) ข้ามการตรวจ
  */
@@ -821,6 +841,14 @@ begin
       ) then
         raise exception 'เปลี่ยนสถานะงบจาก "%" เป็น "%" ไม่ได้ — ไม่ถูกขั้นตอน หรือไม่มีสิทธิ์ (ข้ามขั้นอนุมัติ / Memo ไม่ได้)', st_o, st_n using errcode = '42501';
       end if;
+    end if;
+
+    -- CAPEX: ต้องวาง Plan Cashflow ให้ครบวงเงินงบก่อนส่ง Memo ขอเปิดใช้งบ และก่อนผู้คุมงบยืนยันเปิดใช้งบ (ผลรวมแผนทุกเดือน = วงเงินงบ)
+    if typ = 'CAPEX' and st_o is distinct from st_n
+       and ((st_o in ('pending_open', 'open_returned') and st_n = 'open_review') or (st_o = 'open_review' and st_n = 'active'))
+       and abs(public._v2_cashflow_sum(p_new -> 'cashflow') - public._v2_ledger_total(p_new)) > 0.005 then
+      raise exception 'วาง Plan Cashflow ให้ครบวงเงินงบก่อนขอเปิดใช้งบ — แผนรวม % จากวงเงิน % บาท (Business วางแผนการใช้เงินรายเดือนของงบทั้งก้อนให้เท่าวงเงิน)',
+        to_char(public._v2_cashflow_sum(p_new -> 'cashflow'), 'FM999,999,999,990.00'), to_char(public._v2_ledger_total(p_new), 'FM999,999,999,990.00') using errcode = '42501';
     end if;
 
     -- ระหว่างรอผู้คุมงบตรวจ แก้รายการ/วงเงินไม่ได้
@@ -1304,7 +1332,7 @@ select public._v2_migrate_cut_rule();
 
 revoke all on function public._v2_sees_all(text[]), public._v2_company_ok(public.v2_profiles, text),
   public._v2_doc_visible(public.v2_profiles, text, text, text, text, text), public._v2_doc_readable(public.v2_profiles, text, text, text, text, text, jsonb), public._v2_summary_viewer(public.v2_profiles), public._v2_redact_request(jsonb), public._v2_can_write(text[], text),
-  public._v2_log_visible(public.v2_profiles, uuid, text), public._v2_enforce(), public._v2_num(text), public._v2_ledger_total(jsonb), public._v2_items_nogl(jsonb), public._v2_cashflow_past_changed(jsonb, jsonb),
+  public._v2_log_visible(public.v2_profiles, uuid, text), public._v2_enforce(), public._v2_num(text), public._v2_ledger_total(jsonb), public._v2_items_nogl(jsonb), public._v2_cashflow_past_changed(jsonb, jsonb), public._v2_cashflow_sum(jsonb),
   public._v2_check_doc(public.v2_profiles, text, jsonb, jsonb, jsonb), public._v2_migrate_cut_rule() from public, anon, authenticated;
 revoke all on function public.v2_save_docs(jsonb, jsonb), public.v2_load(timestamptz) from public, anon, authenticated;
 grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(timestamptz) to authenticated;
@@ -1312,6 +1340,6 @@ grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(time
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 23 $$;
+language sql immutable set search_path = public as $$ select 24 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;

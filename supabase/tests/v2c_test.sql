@@ -70,12 +70,16 @@ select pg_temp.ok(pg_temp.try_save('budget', 'cx', 2, pg_temp.bud('CAPEX', 'acti
 select pg_temp.ok(pg_temp.try_save('budget', 'cx', 2, pg_temp.bud('CAPEX', 'pending_open', 5)) = 'OK', 'ผู้คุมงบตรวจผ่าน CAPEX → รอเปิดใช้');
 select pg_temp.as_user(5);
 select pg_temp.ok(pg_temp.try_save('budget', 'cx', 3, pg_temp.bud('CAPEX', 'active', 5)) like '%ไม่ถูกขั้นตอน%', 'Business เปิดใช้ CAPEX เองโดยไม่ส่ง Memo ไม่ได้');
-select pg_temp.ok(pg_temp.try_save('budget', 'cx', 3, pg_temp.bud('CAPEX', 'open_review', 5, '{"openMemo":{"no":"M1"}}')) = 'OK', 'Business ส่ง Memo ขอเปิดใช้ได้');
+select pg_temp.ok(coalesce(pg_temp.try_save('budget', 'cx', 3, pg_temp.bud('CAPEX', 'open_review', 5, '{"openMemo":{"no":"M1"}}')) like '%Plan Cashflow ให้ครบวงเงิน%', false), 'Business ส่ง Memo ขอเปิดใช้โดยไม่ได้วาง Plan Cashflow ไม่ได้ (บังคับวางแผนก่อน)');
+select pg_temp.ok(coalesce(pg_temp.try_save('budget', 'cx', 3, pg_temp.bud('CAPEX', 'open_review', 5, '{"openMemo":{"no":"M1"},"cashflow":{"2030-01":60000}}')) like '%Plan Cashflow ให้ครบวงเงิน%', false), 'วางแผนไม่ครบวงเงิน (60,000 จาก 100,000) ส่ง Memo ไม่ได้');
+select pg_temp.ok(coalesce(pg_temp.try_save('budget', 'cx', 3, pg_temp.bud('CAPEX', 'open_review', 5, '{"openMemo":{"no":"M1"},"cashflow":{"2030-01":60000,"2030-02":60000}}')) like '%Plan Cashflow ให้ครบวงเงิน%', false), 'วางแผนเกินวงเงินก็ส่ง Memo ไม่ได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'cx', 3, pg_temp.bud('CAPEX', 'open_review', 5, '{"openMemo":{"no":"M1"},"cashflow":{"2030-01":60000,"2030-02":40000}}')) = 'OK', 'Business วาง Plan Cashflow ครบวงเงินแล้วส่ง Memo ขอเปิดใช้ได้');
 select pg_temp.ok(pg_temp.try_save('budget', 'cx', 4, pg_temp.bud('CAPEX', 'active', 5)) like '%ไม่ถูกขั้นตอน%', 'Business ยืนยัน Memo ตัวเองไม่ได้');
 select pg_temp.as_user(9);
 select pg_temp.ok(pg_temp.try_save('budget', 'cx', 4, pg_temp.bud('CAPEX', 'active', 5)) like '%ธุรการ%', 'ธุรการยืนยัน Memo / เปิดใช้ไม่ได้');
 select pg_temp.as_user(2);
-select pg_temp.ok(pg_temp.try_save('budget', 'cx', 4, pg_temp.bud('CAPEX', 'active', 5, '{"openMemo":{"no":"M1"}}')) = 'OK', 'ผู้คุมงบยืนยัน Memo → เปิดใช้งบ');
+select pg_temp.ok(coalesce(pg_temp.try_save('budget', 'cx', 4, pg_temp.bud('CAPEX', 'active', 5, '{"openMemo":{"no":"M1"},"cashflow":{"2030-01":10000}}')) like '%Plan Cashflow ให้ครบวงเงิน%', false), 'ผู้คุมงบยืนยันเปิดใช้งบที่แผนไม่ครบวงเงินไม่ได้ (แก้แผนหลังส่ง Memo)');
+select pg_temp.ok(pg_temp.try_save('budget', 'cx', 4, pg_temp.bud('CAPEX', 'active', 5, '{"openMemo":{"no":"M1"},"cashflow":{"2030-01":60000,"2030-02":40000}}')) = 'OK', 'ผู้คุมงบยืนยัน Memo → เปิดใช้งบ');
 
 -- ================================================================ งบที่เปิดใช้แล้ว: วงเงิน / ปรับงบ
 select pg_temp.as_user(5);

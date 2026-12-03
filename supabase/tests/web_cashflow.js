@@ -46,7 +46,7 @@ const FY = Number(CUR.slice(0, 4));
     await sql("insert into public.v2_docs (kind,id,company,owner_id,requester_id,budget_id,department,data,version,deleted,updated_by) values ('budget',$1,'PBI',$2::text,'','','ฝ่าย',$3::jsonb,1,false,$2::uuid)", [id, ids.biz, JSON.stringify(d)]);
   };
   // pa = ผู้คุมงบลงให้แล้ว (รอเปิดใช้) ยังไม่มีแผน · pb = เปิดใช้แล้ว มีแผน + ใช้จริงเดือนที่แล้วไม่ตรงแผน
-  await seed('pa', 'pending_open', {}, 1200000);
+  await seed('pa', 'pending_open', { openMemo: { no: 'M-PA', files: [{ id: 'f1', name: 'memo.pdf', size: 10, type: 'application/pdf' }], createdAt: now } }, 1200000);
   await seed('pb', 'active', { cashflow: { [PREV]: 100000, [CUR]: 200000, [NEXT]: 700000 }, activatedAt: now, activatedBy: ids.ctrl }, 1000000);
   const req = {
     id: 'rq1', budgetId: 'pb', requesterId: ids.biz, status: 'approved', useType: 'direct', amount: 150000, amountBeforeVat: 150000, vat: 0, company: 'PBI',
@@ -75,10 +75,21 @@ const FY = Number(CUR.slice(0, 4));
     const { ctx, p, errs, go } = await login('biz@example.com');
     await go('#/budget/pa');
     ok(/Plan Cashflow/.test(await txt(p, '#app')) && !!(await p.$('a[href="#/budget/pa/cashflow"]')), 'biz: งบรอเปิดใช้ (ยังไม่ Active) มีปุ่มวาง Plan Cashflow');
+    // บังคับ: ยังไม่วางแผนให้ครบ ส่ง Memo ขอเปิดใช้งบไม่ได้
+    ok(await p.$eval('#submitOpenMemo', (e) => e.disabled), 'biz: ยังไม่วาง Plan Cashflow → ปุ่มส่ง Memo ขอเปิดใช้งบกดไม่ได้');
+    ok(/ต้องวาง Plan Cashflow ให้ครบวงเงินงบก่อนส่ง Memo/.test(await txt(p, '#app')) && !!(await p.$('.alert.warn a[href="#/budget/pa/cashflow"]')), 'biz: มีข้อความเตือนพร้อมลิงก์ไปวางแผน');
     await go('#/tasks?tab=cashflow');
     ok(/PA/.test(await txt(p, '#app')), 'biz: งบ pa ขึ้นในงาน Plan Cashflow ที่ต้องทำ');
     await go('#/budget/pa/cashflow');
     ok(!!(await p.$('#cashflowForm')), 'biz: หน้าวางแผนเป็นก้อนเดียว (ไม่แยก Item)');
+    // หน้าตาตามแบบ: การ์ดปี (พ.ศ.) · 4 การ์ดตัวเลข · แถบสัดส่วน · การ์ดรายเดือนครึ่งปีละ 6 · แถบบันทึก
+    ok((await txt(p, '.cf-year')).includes(String(FY + 543)), 'ui: การ์ดปีแผน Cashflow แสดงปี พ.ศ. ' + (FY + 543));
+    ok((await p.$$('.stat-tiles .stat-tile')).length === 4 && !!(await p.$('.stat-tile.is-brand [data-left]')), 'ui: 4 การ์ดตัวเลข (ช่อง "ยังไม่ได้วางแผน" เป็นการ์ดเด่น)');
+    ok(!!(await p.$('.cf-share .bar .plan')) && /สัดส่วนการจัดสรรงบ/.test(await txt(p, '.cf-share')), 'ui: มีแถบสัดส่วนการจัดสรรงบ');
+    ok((await p.$$('.cf-grid')).length === 2 && (await p.$$('.cf-grid .cf-month')).length === 12 && /ครึ่งปีแรก/.test(await txt(p, '.cf-plan')) && /ครึ่งปีหลัง/.test(await txt(p, '.cf-plan')), 'ui: การ์ดรายเดือน 12 เดือน แบ่ง 2 กลุ่ม (ครึ่งปีแรก / ครึ่งปีหลัง)');
+    ok(/กรอกแผนแล้ว 0 จาก 12 เดือน/.test(await txt(p, '.cf-foot')), 'ui: สรุปจำนวนเดือนที่กรอกแล้ว — ' + (await txt(p, '.cf-foot')));
+    ok((await p.$$('.cf-month.is-past')).length === Number(CUR.slice(5)) - 1, 'ui: เดือนที่ผ่านมาแล้วเป็นการ์ด "ผ่านแล้ว" (แก้ไม่ได้)');
+    ok(!!(await p.$('.form-bar button[type=submit]')), 'ui: แถบล่างมีปุ่มยกเลิก / บันทึก');
     ok((await p.$$('input[name=cf]')).length >= 1, 'biz: มีช่องกรอกแผนรายเดือน');
     ok((await p.$$eval('input[name=cf]', (e, c) => e.filter((i) => i.dataset.ym < c).length, CUR)) === 0, 'biz: เดือนที่ผ่านมาแล้วไม่มีช่องกรอก');
     // เกินวงเงิน → บันทึกไม่ได้
@@ -88,13 +99,18 @@ const FY = Number(CUR.slice(0, 4));
     ok(!(await cfOf('pa')).cf && /pa\/cashflow/.test(await p.evaluate(() => location.hash)), 'biz: แผนเกินวงเงินบันทึกไม่ได้');
     // วางบางส่วน แล้วแบ่งที่เหลือเท่าๆ กัน → ครบวงเงิน
     await p.fill('input[name=cf][data-ym="' + CUR + '"]', '200000');
+    if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT, fullPage: true });
     await p.click('[data-spread]');
-    ok(/^0\.00$/.test(await txt(p, '#cfSummary [data-left]')), 'biz: แบ่งยอดที่เหลือแล้ว ยังไม่ได้วางแผน = 0 — ได้ ' + (await txt(p, '#cfSummary [data-left]')));
+    ok(/^0\.00$/.test(await txt(p, '[data-left]')), 'biz: แบ่งยอดที่เหลือแล้ว ยังไม่ได้วางแผน = 0 — ได้ ' + (await txt(p, '[data-left]')));
     await p.click('#cashflowForm button[type=submit]'); await p.waitForTimeout(1500);
     const c1 = await cfOf('pa');
     const keys = Object.keys(c1.cf || {});
     const sum = keys.reduce((s, k) => s + Number(c1.cf[k]), 0);
     ok(keys.length >= 1 && keys.every((k) => /^\d{4}-\d{2}$/.test(k) && k >= CUR) && Math.abs(sum - 1200000) < 0.01, 'db: บันทึกแผนเป็น { เดือน: จำนวน } ทั้งก้อน รวม = วงเงิน — ' + JSON.stringify(c1.cf));
+    await go('#/budget/pa');
+    ok(!(await p.$eval('#submitOpenMemo', (e) => e.disabled)), 'biz: วางแผนครบวงเงินแล้ว ปุ่มส่ง Memo กดได้');
+    await p.click('#submitOpenMemo'); await p.waitForTimeout(1500);
+    ok((await sql("select data ->> 'state' as s from public.v2_docs where id = 'pa'"))[0].s === 'open_review', 'db: ส่ง Memo ขอเปิดใช้งบได้เมื่อแผนครบวงเงิน');
     ok(Number(c1.cf[CUR]) >= 200000, 'db: เดือนปัจจุบันมีแผนไม่ต่ำกว่าที่กรอก (ถ้าปีงบเหลือเดือนเดียว ยอดที่เหลือถูกแบ่งมารวมเดือนนี้)');
     ok(errs.length === 0, 'biz: ไม่มี JS error (1) ' + errs.join(' | '));
     await ctx.close();
@@ -110,10 +126,10 @@ const FY = Number(CUR.slice(0, 4));
     ok(/PB/.test(await txt(p, '#app')), 'biz: Actual ไม่ตรงแผน (ใช้จริง 150,000 + แผนที่เหลือ 900,000 ≠ วงเงิน 1,000,000) → งานกลับมาให้ปรับ');
     await go('#/budget/pb/cashflow');
     ok((await p.$$eval('input[name=cf]', (e, c) => e.filter((i) => i.dataset.ym < c).length, CUR)) === 0, 'biz: เดือนที่ผ่านมาแล้วแก้ไม่ได้ (ไม่มีช่องกรอก)');
-    ok(/100,000/.test(await txt(p, '.cf-edit')) && /150,000/.test(await txt(p, '.cf-edit')), 'biz: ตารางแสดงแผนเดิมและ Actual ของเดือนที่ผ่านมา (แผนไม่หาย)');
-    ok(/50,000\.00/.test(await txt(p, '#cfSummary [data-left]')), 'biz: เกินวงเงิน 50,000 (ใช้จริงเกินแผน 50,000) — ได้ ' + (await txt(p, '#cfSummary [data-left]')));
+    ok(/100,000/.test(await txt(p, '.cf-plan')) && /150,000/.test(await txt(p, '.cf-plan')), 'biz: ตารางแสดงแผนเดิมและ Actual ของเดือนที่ผ่านมา (แผนไม่หาย)');
+    ok(/50,000\.00/.test(await txt(p, '[data-left]')), 'biz: เกินวงเงิน 50,000 (ใช้จริงเกินแผน 50,000) — ได้ ' + (await txt(p, '[data-left]')));
     await p.fill('input[name=cf][data-ym="' + NEXT + '"]', '650000');
-    ok(/^0\.00$/.test(await txt(p, '#cfSummary [data-left]')), 'biz: ปรับเดือนถัดไปเป็น 650,000 → ครบวงเงิน');
+    ok(/^0\.00$/.test(await txt(p, '[data-left]')), 'biz: ปรับเดือนถัดไปเป็น 650,000 → ครบวงเงิน');
     await p.click('#cashflowForm button[type=submit]'); await p.waitForTimeout(1500);
     const c2 = await cfOf('pb');
     ok(Number(c2.cf[PREV]) === 100000 && Number(c2.cf[CUR]) === 200000 && Number(c2.cf[NEXT]) === 650000, 'db: เดือนที่ผ่านมาคงแผนเดิม · ปรับเฉพาะเดือนที่เหลือ — ' + JSON.stringify(c2.cf));
