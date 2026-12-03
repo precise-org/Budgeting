@@ -542,7 +542,7 @@ declare
   u public.v2_profiles;
   txt_docs text; txt_log text; tok text; tmap jsonb := '{}'::jsonb; v_key text; v_n integer;
   d jsonb; l jsonb; ex public.v2_docs; v_kind text; v_id text; expected integer; ver integer; is_del boolean;
-  comp text; own text; req text; bud text; b public.v2_docs; v_proxy_only boolean; v_dept text; owner_depts text[]; dept text;
+  comp text; own text; req text; bud text; b public.v2_docs; v_proxy_only boolean; dept text;
   out_docs jsonb := '[]'::jsonb; out_log jsonb := '[]'::jsonb; rec record; new_id bigint; new_at timestamptz;
 begin
   u := public._v2_user();
@@ -617,14 +617,7 @@ begin
             raise exception 'ธุรการทำรายการได้เฉพาะงบที่เปิดใช้งานแล้ว' using errcode = '42501';
           end if;
         end if;
-        -- หน่วยงานของงบต้องเป็นหน่วยงานของเจ้าของงบ (ตรวจเมื่อสร้างใหม่ หรือเมื่อเปลี่ยนหน่วยงาน/เจ้าของ — งบเดิมที่ไม่ได้แก้ส่วนนี้ไม่ถูกกระทบ)
-        v_dept := btrim(coalesce(d -> 'data' ->> 'department', ''));
-        if own <> '' and v_dept <> '' and (ex.id is null or ex.deleted or ex.owner_id is distinct from own or btrim(coalesce(ex.data ->> 'department', '')) is distinct from v_dept) then
-          select pp.departments into owner_depts from public.v2_profiles pp where pp.id::text = own;
-          if owner_depts is not null and cardinality(owner_depts) > 0 and not (v_dept = any (owner_depts)) then
-            raise exception 'หน่วยงานของงบต้องเป็นหน่วยงานของเจ้าของงบ (เจ้าของงบอยู่หน่วยงาน %)', array_to_string(owner_depts, ', ') using errcode = '42501';
-          end if;
-        end if;
+        -- หน่วยงานของงบ: Business เลือกได้ทุกหน่วยงานในทุกบริษัท (สังกัดของผู้ใช้เป็นแค่ข้อมูล) — ไม่ตรวจกับสังกัดของเจ้าของงบ · ธุรการเห็นงบตามหน่วยงานของงบ
         -- ธุรการ (business.proxy) เป็นเจ้าของงบไม่ได้
         if own <> '' and exists (select 1 from public.v2_profiles pp where pp.id::text = own and 'business.proxy' = any (public._v2_perms(pp.roles))) then
           raise exception 'ธุรการเป็นเจ้าของงบไม่ได้ — เลือก Business เจ้าของงบ' using errcode = '42501';
@@ -784,6 +777,6 @@ grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(time
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 19 $$;
+language sql immutable set search_path = public as $$ select 20 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;

@@ -441,7 +441,6 @@ set role authenticated;
 select pg_temp.as_user(6);
 select pg_temp.ok(pg_temp.try_save('budget', 'vz_active', :bv, (:'bd'::jsonb) || jsonb_build_object('ownerId', '00000000-0000-0000-0000-000000000006', 'department', 'ฝ่ายขาย')) like '%ไม่มีสิทธิ์%' , 'Business โอนงบของคนอื่นมาเป็นของตัวเองไม่ได้');
 select pg_temp.as_user(2);
-select pg_temp.ok(pg_temp.try_save('budget', 'vz_active', :bv, (:'bd'::jsonb) || jsonb_build_object('ownerId', '00000000-0000-0000-0000-000000000006', 'department', 'ฝ่ายวิศวกรรม')) like '%หน่วยงานของงบต้องเป็นหน่วยงานของเจ้าของงบ%', 'โอนงบต้องเปลี่ยนหน่วยงานเป็นของเจ้าของใหม่');
 select pg_temp.ok(pg_temp.try_save('budget', 'vz_active', :bv, (:'bd'::jsonb) || jsonb_build_object('ownerId', '00000000-0000-0000-0000-000000000006', 'department', 'ฝ่ายขาย', 'name', 'ชื่อใหม่')) = 'OK', 'ผู้คุมงบโอนงบ + แก้ชื่องบที่เปิดใช้แล้วได้');
 reset role;
 select pg_temp.ok((select bool_and(owner_id = '00000000-0000-0000-0000-000000000006' and department = 'ฝ่ายขาย') from public.v2_docs where budget_id = 'vz_active' and kind in ('request', 'change')), 'ใบเบิก / คำขอเพิ่มงบเดิมย้ายตามเจ้าของงบและหน่วยงานใหม่');
