@@ -2944,11 +2944,13 @@
       to: (mp.to.length ? mp.to : ['ผู้บริหาร']).concat([cname(b.company)]).join('\n'),
       date: fmtDay(new Date().toISOString()),
       cc: mp.cc.join(' , '),
-      subject: 'ขออนุมัติดำเนินการใช้งบประมาณ ' + (multi ? members.map((x) => x.code).join(', ') : b.code + ' ' + b.name),
+      subject: 'ขออนุมัติดำเนินการใช้งบประมาณ ' + (multi ? members.map((x) => x.code).join(', ') : b.code),
       ref: m.no ? m.no + (m.date ? ' วันที่ ' + fmtDay(m.date) : '') : 'งบประมาณลงทุน (CAPEX) ประจำปี ' + b.fiscalYear,
       background: 'ตามที่' + cname(b.company) + ' ได้รับการจัดสรรงบประมาณลงทุน (CAPEX) ประจำปี ' + b.fiscalYear + ' ' + (multi ? members.length + ' โครงการ ได้แก่ ' + members.map((x) => x.code + ' ' + x.name).join(' , ')
           : 'โครงการ ' + b.code + ' ' + b.name + ' ' + (b.department ? 'ของ' + b.department + ' ' : '')) + ' กรอบวงเงินรวมทั้งสิ้น ' + amt(total) + (!multi && b.note ? '\n\n' + b.note : ''),
       consider: 'เพื่อให้สามารถดำเนินโครงการตามแผนได้ จึงขออนุมัติดำเนินการใช้งบประมาณโครงการ ' + (multi ? members.map((x) => x.code).join(', ') : b.code) + ' ทั้งโครงการ ตามรายการดังนี้',
+      propose: 'จึงเรียนเสนอเพื่อโปรดพิจารณาอนุมัติงบประมาณดำเนินการโครงการ ' + (multi ? members.map((x) => x.code).join(', ') : b.code),
+      doaSize: '', doaVersion: '', doaClause: '', doaReviewer: '', doaApprover: '',
       signerName: ownerText(b),
       signerTitle: mp.proposer || '',
       reviewers: mp.reviewers.slice(),
@@ -2960,7 +2962,8 @@
         ref: 'งบดำเนินงาน (OPEX) ประจำปี ' + b.fiscalYear,
         background: 'ตามที่' + (b.department ? ' ' + b.department + ' ' : ' ') + cname(b.company) + ' มีความจำเป็นต้องใช้งบดำเนินงาน (OPEX) ประจำปี ' + b.fiscalYear +
           ' สำหรับ ' + b.code + ' ' + b.name + ' กรอบวงเงินรวมทั้งสิ้น ' + amt(total) + (b.note ? '\n\n' + b.note : ''),
-        consider: 'เพื่อให้สามารถดำเนินงานตามแผนได้ จึงขออนุมัติงบประมาณดำเนินงาน (OPEX) ' + b.code + ' ' + b.name + ' วงเงิน ' + amt(total) + ' ตามรายการดังต่อไปนี้'
+        consider: 'เพื่อให้สามารถดำเนินงานตามแผนได้ จึงขออนุมัติงบประมาณดำเนินงาน (OPEX) ' + b.code + ' ' + b.name + ' วงเงิน ' + amt(total) + ' ตามรายการดังนี้',
+        propose: 'จึงเรียนเสนอเพื่อโปรดพิจารณาอนุมัติงบประมาณดำเนินงาน (OPEX) ' + b.code
       });
     }
     return { b, r: { memoDoc: (b[memoKeyOf(b)] || {}).doc }, total, items, amt, defaults };
@@ -2976,12 +2979,14 @@
     const paras = (v) => String(v || '').split(/\n\s*\n/).map((p) => '<p>' + text(p.trim()) + '</p>').join('');
     const inp = (k, ph, cls) => (edit ? '<input class="mf' + (cls ? ' ' + cls : '') + '" name="md_' + k + '" value="' + esc(d[k]) + '" placeholder="' + esc(ph || '') + '" aria-label="' + esc(ph || k) + '">' : text(d[k]));
     const area = (k, rows, ph) => '<textarea class="mf" name="md_' + k + '" rows="' + rows + '" placeholder="' + esc(ph || '') + '" aria-label="' + esc(ph || k) + '">' + esc(d[k]) + '</textarea>';
+    // ช่องกรอกแทรกในประโยค (ขนาดโครงการ / Delegation of Authority / ผู้เห็นชอบ-อนุมัติ) — ไม่กรอก = จุดไข่ปลาให้เขียนมือ
+    const fld = (k, ph, cls) => (edit ? '<input class="mf mf-inline ' + cls + '" name="md_' + k + '" value="' + esc(d[k]) + '" placeholder="' + esc(ph) + '" aria-label="' + esc(ph) + '">' : (esc(d[k]) || '..............'));
     const signRows = (k) => (d[k].length ? d[k] : ['']).map((x) => '<tr>' + (edit
       ? '<td><div class="mf-row"><input class="mf" name="md_' + k + '" value="' + esc(x) + '" placeholder="ชื่อ / ตำแหน่ง" aria-label="ชื่อ / ตำแหน่ง">' +
         '<button type="button" class="btn small bad no-print" data-mf-del title="ลบแถว">×</button></div></td>'
-      : '<td>' + esc(x) + '</td>') + '<td>☐ อนุมัติ &nbsp; ☐ ไม่อนุมัติ</td><td></td><td></td></tr>').join('');
+      : '<td>' + esc(x) + '</td>') + '<td>' + (k === 'reviewers' ? '☐ เห็นชอบ &nbsp; ☐ ไม่เห็นชอบ' : '☐ อนุมัติ &nbsp; ☐ ไม่อนุมัติ') + '</td><td></td><td></td></tr>').join('');
     const signTable = (k, title) => '<h2 class="memo-h">' + title + '</h2>' +
-      '<table class="memo-sign"><thead><tr><th>ชื่อ / ตำแหน่ง</th><th style="width:9rem">ผลการพิจารณา</th><th style="width:11rem">ลงนามอนุมัติ</th><th style="width:6rem">วันที่</th></tr></thead>' +
+      '<table class="memo-sign"><thead><tr><th>ชื่อ / ตำแหน่ง</th><th style="width:11.5rem">ผลการพิจารณา</th><th style="width:11rem">ลงนามอนุมัติ</th><th style="width:6rem">วันที่</th></tr></thead>' +
       '<tbody data-mf-list="' + k + '">' + signRows(k) + '</tbody></table>' +
       (edit ? '<button type="button" class="btn small no-print mf-add" data-mf-add="' + k + '">+ เพิ่มผู้ลงนาม</button>' : '');
     const rows = M.items.length ? M.items : [{ code: b.code, name: 'งบรวมทั้งโครงการ', amount: M.total }];
@@ -2991,22 +2996,28 @@
       '<tr><td><div class="mh-row"><span class="lbl">เรียน</span><div class="mh-val">' + (edit ? area('to', 2, 'ชื่อ (ตำแหน่ง) และบริษัท — บรรทัดละรายการ') : String(d.to || '').split('\n').map(esc).join('<br>')) + '</div></div></td>' +
       '<td class="memo-date"><div class="mh-row"><span class="lbl lbl-s">วันที่</span><div class="mh-val">' + inp('date', 'วันที่', 'mf-date') + '</div></div>' +
         '<div class="mh-row"><span class="lbl lbl-s">เลขที่</span><div class="mh-val">' + esc((b[memoKeyOf(b)] || {}).no || '........') + '</div></div>' +
-        '<div class="mh-row mh-sub"><span class="lbl lbl-s">งบ</span><div class="mh-val">' + esc(groupMembers(groupLead(b)).map((x) => x.code).join(', ')) + '</div></div></td></tr>' +
+        '<div class="mh-row mh-sub"><span class="lbl lbl-s">รหัสงบ</span><div class="mh-val">' + esc(groupMembers(groupLead(b)).map((x) => x.code).join(', ')) + '</div></div></td></tr>' +
       '<tr><td colspan="2"><div class="mh-row"><span class="lbl">เรื่อง</span><div class="mh-val">' + inp('subject', 'เรื่อง') + '</div></div></td></tr>' +
-      '<tr><td colspan="2"><div class="mh-row"><span class="lbl">สำเนาถึง</span><div class="mh-val">' + inp('cc', 'ผู้รับสำเนา (คั่นด้วย ,)') + '</div></div></td></tr>' +
-      '<tr><td colspan="2"><div class="mh-row"><span class="lbl">อ้างอิง</span><div class="mh-val">' + (edit ? area('ref', 1, 'มติ / เอกสารอนุมัติงบประจำปี') : text(d.ref)) + '</div></div></td></tr>' +
+      '<tr><td colspan="2"><div class="mh-row"><span class="lbl">เอกสารแนบ</span><div class="mh-val">' + (edit ? area('ref', 1, 'เอกสารที่แนบประกอบ เช่น งบประมาณลงทุน (CAPEX) ประจำปี') : text(d.ref)) + '</div></div></td></tr>' +
       '</tbody></table>' +
       '<h2 class="memo-h">1. เรื่องสืบเนื่อง</h2>' +
       (edit ? area('background', 6, 'ที่มาของงบและกรอบวงเงินที่ได้รับจัดสรร') : '<div class="memo-text">' + paras(d.background) + '</div>') +
-      '<h2 class="memo-h">2. เรื่องเพื่อพิจารณาลงนาม</h2>' +
+      '<h2 class="memo-h">2. เรื่องเพื่อพิจารณา</h2>' +
       (edit ? area('consider', 3, 'ความประสงค์ในการขอดำเนินการใช้งบ') : '<div class="memo-text">' + paras(d.consider) + '</div>') +
+      '<h2 class="memo-h">รายละเอียดงานที่ขออนุมัติ</h2>' +
       '<table class="memo-sum"><thead><tr><th style="width:3rem">ลำดับ</th><th>รายการ</th><th class="num" style="width:9rem">วงเงิน (บาท)</th></tr></thead><tbody>' +
       rows.map((it, i) => '<tr><td class="center">' + (i + 1) + '</td><td>' + esc(it.code + ' ' + it.name) +
         '</td>' +
         '<td class="num">' + money(it.amount !== undefined && M.items.length ? itemTotal(it) : it.amount) + '</td></tr>').join('') +
-      '<tr><td></td><td><strong>' + (opex ? 'รวมวงเงินที่ขออนุมัติ' : 'รวมวงเงินที่ขอดำเนินการใช้งบ') + '</strong></td><td class="num"><strong>' + money(M.total) + '</strong></td></tr></tbody></table>' +
-      '<p>' + (opex ? 'จึงขออนุมัติงบประมาณ' : 'จึงขออนุมัติดำเนินการใช้งบประมาณ') + ' รวมเป็นเงินทั้งสิ้น ' + esc(M.amt(M.total)) + '</p>' +
+      '<tr><td></td><td><strong>' + (opex ? 'รวมวงเงินที่ขออนุมัติ' : 'รวมงบประมาณที่ขอดำเนินการใช้') + '</strong></td><td class="num"><strong>' + money(M.total) + '</strong></td></tr></tbody></table>' +
       (edit ? '<p class="mf-note no-print">' + (opex ? 'รายการและวงเงินดึงจากงบที่ขออนุมัติ — ถ้าไม่ถูกต้องให้แก้ไขงบก่อน' : 'รายการและวงเงินดึงจากงบที่ผู้คุมงบลงไว้ — ถ้าไม่ถูกต้องให้แจ้งผู้คุมงบแก้ไขงบ') + '</p>' : '') +
+      '<h2 class="memo-h">3. เรื่องเสนอเพื่อพิจารณาอนุมัติ</h2>' +
+      (edit ? area('propose', 2, 'ข้อเสนอเพื่อพิจารณาอนุมัติ') : '<div class="memo-text">' + paras(d.propose) + '</div>') +
+      '<p class="memo-line"><strong>รวมเป็นเงินทั้งสิ้น ' + esc(M.amt(M.total)) + ' รวมภาษีมูลค่าเพิ่ม 7% แล้ว</strong></p>' +
+      '<p class="memo-line">ทั้งนี้ยอดรวมงบประมาณโครงการ ' + esc(money(M.total)) + ' บาท คิดเป็นขนาดโครงการ ' + fld('doaSize', 'เช่น 0.00% (ขนาดเล็ก)', 'mf-w-m') + '</p>' +
+      '<p class="memo-line">ซึ่งอำนาจอนุมัติระดับบริษัทตาม Company Delegation of Authority ฉบับที่ ' + fld('doaVersion', 'เช่น 44', 'mf-w-s') + '</p>' +
+      '<p class="memo-line">ข้อ ' + fld('doaClause', 'เช่น 2.4.3.3 (2) การทำรายการได้มา/จำหน่ายไปซึ่งทรัพย์สินน้อยกว่า 1 ล้านบาท', 'mf-w-l') + '</p>' +
+      '<p class="memo-line">เห็นชอบโดย ' + fld('doaReviewer', 'ตำแหน่ง', 'mf-w-s') + ' และ อนุมัติโดย ' + fld('doaApprover', 'ตำแหน่ง', 'mf-w-s') + '</p>' +
       '<p class="memo-close">จึงเรียนมาเพื่อโปรดพิจารณาลงนาม</p>' +
       '<div class="memo-signoff"><div>ขอแสดงความนับถือ</div><div class="memo-sig-line"></div>' +
       '<div>(' + inp('signerName', 'ชื่อผู้ลงนามเสนอ', 'mf-center') + ')</div><div>' + inp('signerTitle', 'ตำแหน่ง', 'mf-center') + '</div></div>' +
@@ -5982,7 +5993,7 @@
     };
     return { b, r, cname, seq, approved, priorRows, after, groups, invCodes, byInv, scopeCodes, capexItems, amt, defaults };
   }
-  const MEMO_DOC_KEYS = ['to', 'date', 'cc', 'subject', 'ref', 'background', 'consider', 'signerName', 'signerTitle', 'reviewers', 'approvers'];
+  const MEMO_DOC_KEYS = ['to', 'date', 'cc', 'subject', 'ref', 'background', 'consider', 'propose', 'doaSize', 'doaVersion', 'doaClause', 'doaReviewer', 'doaApprover', 'signerName', 'signerTitle', 'reviewers', 'approvers'];
   /** ค่าที่ใช้ใน Memo: ค่าที่ผู้ขอกรอกไว้ (r.memoDoc) ทับค่าเริ่มต้นจากระบบ */
   function memoDocOf(model) {
     const saved = model.r.memoDoc || {};
@@ -6116,7 +6127,7 @@
         const k = add.dataset.mfAdd;
         const tb = form.querySelector('[data-mf-list="' + k + '"]');
         tb.insertAdjacentHTML('beforeend', '<tr><td><div class="mf-row"><input class="mf" name="md_' + k + '" placeholder="ชื่อ / ตำแหน่ง" aria-label="ชื่อ / ตำแหน่ง">' +
-          '<button type="button" class="btn small bad no-print" data-mf-del title="ลบแถว">×</button></div></td><td>☐ อนุมัติ &nbsp; ☐ ไม่อนุมัติ</td><td></td><td></td></tr>');
+          '<button type="button" class="btn small bad no-print" data-mf-del title="ลบแถว">×</button></div></td><td>' + (k === 'reviewers' ? '☐ เห็นชอบ &nbsp; ☐ ไม่เห็นชอบ' : '☐ อนุมัติ &nbsp; ☐ ไม่อนุมัติ') + '</td><td></td><td></td></tr>');
         tb.lastElementChild.querySelector('input').focus();
       }
       if (e.target.matches('[data-mf-del]')) e.target.closest('tr').remove();

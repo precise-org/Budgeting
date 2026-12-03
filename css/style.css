@@ -772,6 +772,12 @@ input.locked { background: var(--surface-2, #f3f4f6); color: var(--muted, #6b728
 .memo-edit .mf:focus { outline: 2px solid var(--primary, #2563eb); outline-offset: 1px; background: #fff; }
 .memo-edit .mf-date { width: 8.5rem; }
 .memo-edit .mf-center { text-align: center; }
+/* Memo: ช่องกรอกแทรกในประโยค (ขนาดโครงการ / DOA / ผู้เห็นชอบ-อนุมัติ) */
+.memo-doc p.memo-line { margin: var(--s-2) 0; text-indent: 0; text-align: left; }
+.memo-edit .mf.mf-inline { display: inline-block; width: auto; vertical-align: baseline; margin: 0 2px; }
+.memo-edit .mf.mf-w-s { width: 9rem; }
+.memo-edit .mf.mf-w-m { width: 14rem; }
+.memo-edit .mf.mf-w-l { width: min(34rem, calc(100% - 2.5rem)); }
 .memo-edit .memo-signoff .mf { display: inline-block; width: calc(100% - 1.2rem); }
 .memo-edit .mf-row { display: flex; gap: .4rem; align-items: center; }
 .memo-edit .mf-add { margin: calc(-1 * var(--s-2)) 0 var(--s-3); }

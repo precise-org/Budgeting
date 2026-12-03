@@ -65,11 +65,17 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
     ok(/รายการทดสอบ/.test(await txt(p, '.memo-sum')) && /107,000/.test(await txt(p, '.memo-sum')), 'OPEX: Memo แสดงรายการ + ยอดรวม VAT จากงบ');
     await p.fill('[name=md_to]', 'ผู้บริหาร\nบริษัทสมมติ');
     await p.fill('[name=md_approvers]', 'กรรมการผู้จัดการ');
+    ok(!(await p.$('[name=md_cc]')) && /เอกสารแนบ/.test(await txt(p, '.memo-head')) && /รหัสงบ/.test(await txt(p, '.memo-head')), 'Memo ใหม่: หัวตารางมี "เอกสารแนบ" / "รหัสงบ" ไม่มีสำเนาถึง');
+    await p.fill('[name=md_doaSize]', '0.00% (ขนาดเล็ก)'); await p.fill('[name=md_doaVersion]', '44');
+    await p.fill('[name=md_doaClause]', '2.4.3.3 (2)'); await p.fill('[name=md_doaReviewer]', 'VP-FIN'); await p.fill('[name=md_doaApprover]', 'VP-FIN');
     await p.click('[data-mf-go=stay]'); await p.waitForTimeout(1200);
     const d1 = (await doc('od')).data;
+    ok(d1.apprMemo.doc.doaVersion === '44' && d1.apprMemo.doc.doaReviewer === 'VP-FIN', 'Memo ใหม่: เก็บขนาดโครงการ / DOA ฉบับที่ / ข้อ / เห็นชอบโดย / อนุมัติโดย');
     ok(d1.apprMemo && /^MEMO-OP/.test(d1.apprMemo.no) && d1.apprMemo.doc.approvers[0] === 'กรรมการผู้จัดการ', 'OPEX: บันทึก Memo ออกเลข MEMO-OP พร้อมผู้อนุมัติ');
     await go('#/budget/od/memo?view=1');
     ok(/กรรมการผู้จัดการ/.test(await txt(p, '.memo-doc')) && !!(await p.$('button[onclick="window.print()"]')), 'OPEX: ฉบับพิมพ์ มีปุ่มพิมพ์ / บันทึก PDF');
+    const mt = await txt(p, '.memo-doc');
+    ok(/ฉบับที่ 44/.test(mt) && /ข้อ 2\.4\.3\.3 \(2\)/.test(mt) && /เห็นชอบโดย VP-FIN และ อนุมัติโดย VP-FIN/.test(mt) && /รวมภาษีมูลค่าเพิ่ม 7% แล้ว/.test(mt) && /☐ เห็นชอบ/.test(mt), 'Memo ใหม่: ฉบับพิมพ์แสดง DOA / เห็นชอบโดย-อนุมัติโดย / ยอดรวม VAT / ช่องเห็นชอบของผู้ทบทวน');
     await go('#/budget/od');
     ok(await p.$eval('#submitBudget button[type=submit]', (e) => e.disabled), 'OPEX: ทำ Memo แล้วแต่ยังไม่แนบไฟล์ที่เซ็น → ส่งไม่ได้');
     await p.setInputFiles('#budgetFiles', PDF); await p.waitForTimeout(1500);
