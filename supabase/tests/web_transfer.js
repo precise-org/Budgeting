@@ -19,8 +19,8 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   const ids = {};
   const mk = async (k, email, name, role, dept) => {
     const u = await fake.admin('user', { email, password: 'Passw0rd1' });
-    await sql("insert into public.v2_profiles (id, email, name, role, companies, company, departments, department, password_set_at) values ($1,$2,$3,$4,'{PBI}','PBI',$5,$6,now())",
-      [u.id, email, name, role, dept ? [dept] : [], dept || '']);
+    await sql("insert into public.v2_profiles (id, email, name, role, companies, company, departments, department, password_set_at) values ($1,$2,$3,$4,$7,'PBI',$5,$6,now())",
+      [u.id, email, name, role, dept ? [dept] : [], dept || '', role === 'business' ? ['PBI', 'PCC'] : ['PBI']]); // Business: บริษัทที่มีสิทธิ์ PBI + PCC
     ids[k] = u.id;
   };
   await mk('biz', 'biz@example.com', 'บิสเดิม', 'business', 'ฝ่ายเก่า');
@@ -97,13 +97,15 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   await ctl.selectOption('#budgetInfoForm [name=company]', 'PCC');
   await ctl.selectOption('#budgetInfoForm [name=listGroup]', 'กลุ่ม B');
   await ctl.fill('#budgetInfoForm [name=meetingNo]', 'มติ 2');
-  // หน่วยงานของงบกับเจ้าของงบเลือกแยกกันได้อิสระ (สังกัดของผู้ใช้เป็นแค่ข้อมูล)
-  const dopt = await ctl.$$eval('#budgetInfoForm [name=department] option', (e) => e.map((x) => x.value));
-  ok(dopt.includes('ฝ่ายใหม่') && dopt.includes('ฝ่ายเก่า'), 'department list has every department: ' + dopt.join());
-  await ctl.selectOption('#budgetInfoForm [name=department]', 'ฝ่ายใหม่');
+  // เลือกเจ้าของงบก่อน → หน่วยงาน / บริษัทของงบเหลือเฉพาะที่เจ้าของงบได้รับสิทธิ์
   const oopt = await ctl.$$eval('#budgetInfoForm [name=ownerId] option', (e) => e.map((x) => x.value).filter(Boolean));
-  ok(oopt.includes(ids.biz) && oopt.includes(ids.biz2) && !oopt.includes(ids.ctrl), 'owner list = every Business (independent of department): ' + oopt.length);
+  ok(oopt.includes(ids.biz) && oopt.includes(ids.biz2) && !oopt.includes(ids.ctrl), 'owner list = every Business: ' + oopt.length);
+  const dold = await ctl.$$eval('#budgetInfoForm [name=department] option', (e) => e.map((x) => x.value).filter(Boolean));
+  ok(JSON.stringify(dold) === '["ฝ่ายเก่า"]', 'department list = the current owner granted departments: ' + dold.join());
   await ctl.selectOption('#budgetInfoForm [name=ownerId]', ids.biz2);
+  const dnew = await ctl.$$eval('#budgetInfoForm [name=department] option', (e) => e.map((x) => x.value).filter(Boolean));
+  ok(JSON.stringify(dnew) === '["ฝ่ายใหม่"]', 'department list follows the new owner: ' + dnew.join());
+  await ctl.selectOption('#budgetInfoForm [name=department]', 'ฝ่ายใหม่');
   await ctl.click('#budgetInfoForm button[type=submit]'); await ctl.waitForTimeout(1500);
   const bd = await doc('budget', 'ca');
   ok(bd.data.name === 'งบชื่อใหม่' && bd.data.code === 'CPX-1A' && bd.data.fiscalYear === year + 1 && bd.data.company === 'PCC' && bd.data.listGroup === 'กลุ่ม B' && bd.data.meeting.no === 'มติ 2'

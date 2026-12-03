@@ -23,10 +23,10 @@ const csv = (rows) => Buffer.from(rows.map((r) => r.map((c) => '"' + String(c).r
   const ids = {};
   const mk = async (k, email, name, role, dept) => {
     const u = await fake.admin('user', { email, password: 'Passw0rd1' });
-    await sql("insert into public.v2_profiles (id, email, name, role, company, companies, department, departments, password_set_at) values ($1,$2,$3,$4,'PBI','{PBI}',$5,$6,now())", [u.id, email, name, role, dept || '', dept ? [dept] : []]);
+    await sql("insert into public.v2_profiles (id, email, name, role, company, companies, department, departments, password_set_at) values ($1,$2,$3,$4,'PBI','{PBI}',$5,$6,now())", [u.id, email, name, role, [].concat(dept || '')[0], dept ? [].concat(dept) : []]);
     ids[k] = u.id;
   };
-  await mk('biz', 'biz@example.com', 'บิสหนึ่ง', 'business', 'ฝ่ายเอ');
+  await mk('biz', 'biz@example.com', 'บิสหนึ่ง', 'business', ['ฝ่ายเอ', 'ฝ่ายบี']); // บิสหนึ่งมีสิทธิ์ 2 หน่วยงาน · บิสสองมีสิทธิ์ ฝ่ายเอ เท่านั้น
   await mk('biz2', 'biz2@example.com', 'บิสสอง', 'business', 'ฝ่ายเอ');
   await mk('ctrl', 'ctrl@example.com', 'คุมงบ', 'controller');
   const now = new Date().toISOString(); const y = new Date().getFullYear() + 1;
@@ -110,6 +110,11 @@ const csv = (rows) => Buffer.from(rows.map((r) => r.map((c) => '"' + String(c).r
     ['CAPEX', y, 'CP-Z', 'งบหน่วยงานที่ไม่มี', 'ฝ่ายที่ไม่มี', 'บิสหนึ่ง', 'CP-Z-01', 'รายการ', 500]]);
   await p.setInputFiles('#importFile', { name: 'dept.csv', mimeType: 'text/csv', buffer: byName }); await p.waitForTimeout(1200);
   const rn = await rowOf('CP-N'), rz = await rowOf('CP-Z');
+  // เจ้าของงบนำเข้าได้เฉพาะหน่วยงานที่ได้รับสิทธิ์ (ฐานข้อมูลบังคับ — นำเข้าจะแจ้งก่อนบันทึก)
+  await p.setInputFiles('#importFile', { name: 'rights.csv', mimeType: 'text/csv', buffer: csv([H, ['CAPEX', y, 'CP-R', 'งบนอกสิทธิ์', 'ฝ่ายบี', 'บิสสอง', 'CP-R-01', 'รายการ', 500]]) }); await p.waitForTimeout(1200);
+  const rr = await rowOf('CP-R');
+  ok(rr && rr.disabled && /ไม่อยู่ในสิทธิ์ของ บิสสอง/.test(rr.text), 'หน่วยงานนอกสิทธิ์ของเจ้าของงบ → นำเข้าไม่ได้: ' + (rr && rr.text.slice(0, 160)));
+  await p.setInputFiles('#importFile', { name: 'dept.csv', mimeType: 'text/csv', buffer: byName }); await p.waitForTimeout(1200);
   ok(rn && !rn.disabled && rn.checked, 'หน่วยงานใส่ชื่อเต็ม (ฝ่ายบีชื่อเต็ม) → พร้อมนำเข้า');
   ok(rz && rz.disabled && /ไม่พบหน่วยงาน/.test(rz.text), 'หน่วยงานที่ไม่มีในข้อมูลหลัก → ผิด: ' + (rz && rz.text.slice(0, 120)));
   await p.click('#importGo'); await p.waitForTimeout(2000);

@@ -72,7 +72,7 @@ const ok = (c, m) => { if (c) pass += 1; else { fail += 1; console.log('FAIL', m
   const biz = await open('biz@example.com');
   await go(biz, '#/budget/new');
   const opts = await biz.$$eval('[name=department] option', (o) => o.map((x) => x.value));
-  ok(opts.includes('DEP-NEW') && opts.length > 2, 'business budget form offers every department (incl. the new one): ' + opts.join('|'));
+  ok(opts.length === 1 && opts[0] === 'DEP-NEW', 'business budget form offers only the departments the owner was granted (auto-selected): ' + opts.join('|'));
   const label = await biz.$eval('[name=department] option[value="DEP-NEW"]', (o) => o.textContent.trim());
   ok(label === 'DEP-NEW — ฝ่ายใหม่ (เฟส 2)', 'department option shows "code — full name": ' + label);
   await go(biz, '#/master/companies');

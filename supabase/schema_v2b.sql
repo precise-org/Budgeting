@@ -542,7 +542,7 @@ declare
   u public.v2_profiles;
   txt_docs text; txt_log text; tok text; tmap jsonb := '{}'::jsonb; v_key text; v_n integer;
   d jsonb; l jsonb; ex public.v2_docs; v_kind text; v_id text; expected integer; ver integer; is_del boolean;
-  comp text; own text; req text; bud text; b public.v2_docs; v_proxy_only boolean; dept text;
+  comp text; own text; req text; bud text; b public.v2_docs; v_proxy_only boolean; dept text; owner_p public.v2_profiles;
   out_docs jsonb := '[]'::jsonb; out_log jsonb := '[]'::jsonb; rec record; new_id bigint; new_at timestamptz;
 begin
   u := public._v2_user();
@@ -617,7 +617,20 @@ begin
             raise exception 'ธุรการทำรายการได้เฉพาะงบที่เปิดใช้งานแล้ว' using errcode = '42501';
           end if;
         end if;
-        -- หน่วยงานของงบ: Business เลือกได้ทุกหน่วยงานในทุกบริษัท (สังกัดของผู้ใช้เป็นแค่ข้อมูล) — ไม่ตรวจกับสังกัดของเจ้าของงบ · ธุรการเห็นงบตามหน่วยงานของงบ
+        -- บริษัท / หน่วยงานของงบ: เจ้าของงบ (Business) เลือกได้เฉพาะที่ Admin ให้สิทธิ์ในหน้าผู้ใช้ (companies / departments) — ว่าง = ข้อมูลเก่า ไม่จำกัด
+        --   ตรวจเมื่อสร้างใหม่ หรือเมื่อเปลี่ยนบริษัท / หน่วยงาน / เจ้าของ (งบเดิมที่ไม่ได้แก้ส่วนนี้ไม่ถูกกระทบ) · เจ้าของที่ดูงานทั้งบริษัทได้ (ผู้คุมงบ ฯลฯ) ใช้ขอบเขตบริษัทเดิม
+        if own <> '' and (ex.id is null or ex.deleted or ex.owner_id is distinct from own or ex.company is distinct from comp
+                          or btrim(coalesce(ex.data ->> 'department', '')) is distinct from dept) then
+          select * into owner_p from public.v2_profiles pp where pp.id::text = own;
+          if owner_p.id is not null and not public._v2_sees_all(owner_p.roles) then
+            if dept <> '' and cardinality(owner_p.departments) > 0 and not (dept = any (owner_p.departments)) then
+              raise exception 'หน่วยงานของงบต้องเป็นหน่วยงานที่เจ้าของงบได้รับสิทธิ์ (เจ้าของงบมีสิทธิ์: %)', array_to_string(owner_p.departments, ', ') using errcode = '42501';
+            end if;
+            if comp <> '' and cardinality(owner_p.companies) > 0 and not (comp = any (owner_p.companies)) then
+              raise exception 'บริษัทของงบต้องเป็นบริษัทที่เจ้าของงบได้รับสิทธิ์ (เจ้าของงบมีสิทธิ์: %)', array_to_string(owner_p.companies, ', ') using errcode = '42501';
+            end if;
+          end if;
+        end if;
         -- ธุรการ (business.proxy) เป็นเจ้าของงบไม่ได้
         if own <> '' and exists (select 1 from public.v2_profiles pp where pp.id::text = own and 'business.proxy' = any (public._v2_perms(pp.roles))) then
           raise exception 'ธุรการเป็นเจ้าของงบไม่ได้ — เลือก Business เจ้าของงบ' using errcode = '42501';
@@ -777,6 +790,6 @@ grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(time
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 21 $$;
+language sql immutable set search_path = public as $$ select 22 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;
