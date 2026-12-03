@@ -317,7 +317,7 @@ end $$;
 
 /**
  * ข้อมูลหลัก 1 แถวต่อ 1 รายการ (key) — items เป็นอาร์เรย์ JSON ตามโครงเดียวกับที่หน้าเว็บใช้
- *   companies [{code,name,logo?}] · departments [{name}] · listGroups [{name}]
+ *   companies [{code,name,logo?}] · departments [{code,name}] (รหัส + ชื่อเต็ม · ไม่ผูกกับบริษัท) · listGroups [{name}]
  *   suppliers [{name}] · priorityGroups [{name}] · investGroups [{name}]
  * ยังไม่มีแถวของ key ไหน = หน้าเว็บใช้ค่าตั้งต้นของระบบ · ผู้จัดการข้อมูลหลักคนแรกที่เข้าระบบจะบันทึกค่าปัจจุบันขึ้นมาเป็นต้นฉบับ
  */
@@ -339,6 +339,13 @@ alter table public.v2_master         enable row level security;
 alter table public.v2_master_history enable row level security;
 revoke all on public.v2_master, public.v2_master_history from anon, authenticated;
 revoke all on sequence public.v2_master_history_id_seq from anon, authenticated;
+
+-- หน่วยงานรุ่นเก่า { name (= รหัส), company } → { code, name (ชื่อเต็ม ว่างไว้ให้ Admin กรอก) } — ไม่ผูกกับบริษัทแล้ว (รันซ้ำได้ แปลงเฉพาะรายการที่ยังเป็นรุ่นเก่า)
+update public.v2_master m set items = coalesce((
+  select jsonb_agg(case when e ? 'code' then e - 'company' else jsonb_build_object('code', coalesce(e ->> 'name', ''), 'name', '') end order by ord)
+  from jsonb_array_elements(m.items) with ordinality as t(e, ord)
+  where coalesce(e ->> 'code', e ->> 'name', '') <> ''), '[]'::jsonb)
+where m.key = 'departments' and exists (select 1 from jsonb_array_elements(m.items) e where not (e ? 'code'));
 
 create or replace function public._v2_master_keys() returns text[]
 language sql immutable set search_path = public as $$
@@ -385,6 +392,7 @@ begin
   return case p_key
     when 'companies' then exists (select 1 from public.v2_docs d where d.kind = 'budget' and not d.deleted and d.company = p_name)
     when 'departments' then exists (select 1 from public.v2_docs d where d.kind = 'budget' and not d.deleted and (d.department = p_name or d.data ->> 'department' = p_name))
+      or exists (select 1 from public.v2_profiles pr where p_name = any (pr.departments))   -- ผู้ใช้ที่สังกัดหน่วยงานนี้อยู่
     when 'listGroups' then exists (select 1 from public.v2_docs d where d.kind = 'budget' and not d.deleted and d.data ->> 'listGroup' = p_name)
     when 'priorityGroups' then exists (select 1 from public.v2_docs d where d.kind = 'budget' and not d.deleted and d.data ->> 'priorityGroup' = p_name)
     when 'investGroups' then exists (select 1 from public.v2_docs d where d.kind = 'budget' and not d.deleted and d.data ->> 'investGroup' = p_name)
@@ -413,7 +421,7 @@ begin
     raise exception 'มีผู้อื่นแก้ข้อมูลหลักนี้ไปก่อนแล้ว กรุณาโหลดหน้าใหม่แล้วแก้อีกครั้ง' using errcode = '40001';
   end if;
   if cur.key is not null then
-    col := case when p_key = 'companies' then 'code' else 'name' end;
+    col := case when p_key in ('companies', 'departments') then 'code' else 'name' end;   -- บริษัท / หน่วยงาน: อ้างอิงด้วยรหัส (code)
     for gone in
       select distinct o ->> col from jsonb_array_elements(cur.items) o
       where coalesce(o ->> col, '') <> '' and not exists (select 1 from jsonb_array_elements(p_items) n where n ->> col = o ->> col)
@@ -1260,6 +1268,6 @@ grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(time
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 20 $$;
+language sql immutable set search_path = public as $$ select 21 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;

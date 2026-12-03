@@ -448,4 +448,19 @@ set role authenticated;
 select pg_temp.as_user(6);
 select pg_temp.ok(pg_temp.try_save('request', 'pr_rej', 1, pg_temp.req('vz_active', 5, 'direct', 'pending')) = 'OK', 'เจ้าของงบคนใหม่ส่งใบเบิกเดิมที่ถูกส่งกลับใหม่ได้');
 select pg_temp.ok((select count(*) from jsonb_array_elements(public.v2_load() -> 'docs') d where d ->> 'id' = 'pp1') = 1, 'เจ้าของงบคนใหม่เห็นใบเบิกเดิมของงบ');
+-- ================================================================ หน่วยงาน = รหัส + ชื่อเต็ม (ไม่ผูกกับบริษัท): ลบ / เปลี่ยนรหัสที่ถูกใช้อยู่ไม่ได้ · แก้ชื่อเต็มได้
+reset role;
+insert into public.v2_master (key, items) values ('departments', '[{"code":"ฝ่ายวิศวกรรม","name":"ฝ่ายวิศวกรรมโรงงาน"},{"code":"ฝ่ายขาย","name":""},{"code":"DEP-FREE","name":"หน่วยงานว่าง"}]')
+  on conflict (key) do update set items = excluded.items;
+insert into public.v2_docs (kind, id, company, owner_id, requester_id, budget_id, department, data, version, deleted) values
+  ('budget', 'dp_b1', 'PBI', '', '', '', 'ฝ่ายวิศวกรรม', '{"code":"DP-1","state":"draft","department":"ฝ่ายวิศวกรรม"}', 1, false);
+set role authenticated;
+select pg_temp.as_user(1);
+select pg_temp.ok(pg_temp.try_master('departments', '[{"code":"ฝ่ายวิศวกรรม","name":"ชื่อเต็มใหม่"},{"code":"ฝ่ายขาย","name":"ฝ่ายขายในประเทศ"},{"code":"DEP-FREE","name":"หน่วยงานว่าง"}]') = 'OK', 'แก้ชื่อเต็มของหน่วยงานที่ถูกใช้อยู่ได้ (รหัสคงเดิม)');
+select pg_temp.ok(pg_temp.try_master('departments', '[{"code":"ฝ่ายขาย","name":"x"},{"code":"DEP-FREE","name":"y"}]') like '%"ฝ่ายวิศวกรรม"%ไม่ได้%', 'ลบหน่วยงานที่งบใช้อยู่ไม่ได้ (ตรวจจากรหัส)');
+select pg_temp.ok(pg_temp.try_master('departments', '[{"code":"ฝ่ายวิศวกรรม","name":"a"},{"code":"DEP-FREE","name":"y"}]') like '%"ฝ่ายขาย"%ไม่ได้%', 'ลบหน่วยงานที่ผู้ใช้สังกัดอยู่ไม่ได้');
+select pg_temp.ok(pg_temp.try_master('departments', '[{"code":"ฝ่ายวิศวกรรม","name":"a"},{"code":"ฝ่ายขาย","name":"b"},{"code":"DEP-NEW","name":"ใหม่"}]') = 'OK', 'ลบหน่วยงานที่ไม่มีใครใช้ + เพิ่มใหม่ได้');
+select pg_temp.ok(pg_temp.try_master('departments', '[{"code":"ฝ่ายวิศวกรรม2","name":"a"},{"code":"ฝ่ายขาย","name":"b"},{"code":"DEP-NEW","name":"ใหม่"}]') like '%"ฝ่ายวิศวกรรม"%ไม่ได้%', 'เปลี่ยนรหัสหน่วยงานที่ถูกใช้อยู่ไม่ได้');
+reset role;
+
 \echo ALL V2C TESTS PASSED

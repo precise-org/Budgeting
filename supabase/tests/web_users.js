@@ -28,39 +28,33 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   const go = async (p, h) => { await p.evaluate((x) => { location.hash = x; }, h); await p.waitForTimeout(600); };
   const a = await open('admin1@example.com');
 
-  // ---- ข้อมูลหลัก: บริษัทและหน่วยงาน (หน่วยงานเป็นบรรทัดย่อยของบริษัท)
+  // ---- ข้อมูลหลัก: บริษัท / หน่วยงาน แยกหน้ากัน (หน่วยงาน = รหัส + ชื่อเต็ม ไม่ผูกกับบริษัท)
   await go(a, '#/master/companies');
-  ok(!(await a.$('#nav a[href="#/master/departments"]')), 'no separate department menu');
-  const nsel = await a.$$eval('.master-form tr[data-unassigned] select[data-k=company]', e => e.length);
-  ok(nsel >= 5, 'legacy departments shown in the unassigned group with a company select: ' + nsel);
-  await a.click('.master-form button[type=submit]'); await a.waitForTimeout(500);
-  ok(/เลือกบริษัทของหน่วยงาน/.test(await a.textContent('#app')), 'save blocked without company');
-  const sels = await a.$$('.master-form tr[data-unassigned] select[data-k=company]');
-  for (const [i, s] of sels.entries()) await s.selectOption(i === 1 ? 'PCC' : 'PBI');
-  await a.click('.master-form button[type=submit]'); await a.waitForTimeout(900);
+  ok(!!(await a.$('#nav a[href="#/master/departments"]')) && !(await a.$('.master-form tr.dept-row')) && !(await a.$('.master-form select[data-k=company]')), 'separate department menu; companies page has no department rows');
+  // รุ่นเดิมเก็บหน่วยงานเป็น { name, company } → แปลงเป็นรหัส (ชื่อเต็มว่าง ไม่มีบริษัท)
   const items = (await sql("select items from public.v2_master where key='departments'"))[0].items;
-  ok(items.every(d => d.company) && items.some(d => d.company === 'PCC'), 'departments saved with company: ' + JSON.stringify(items.slice(0, 2)));
-  ok(!(await a.$('.dept-unassigned-head')) && (await a.$$('.master-form tr.dept-row')).length === items.length, 'after save every department sits under its company');
-  // เพิ่มบริษัทใหม่ + หน่วยงานใต้บริษัทนั้น
-  await a.click('[data-co-add]'); await a.keyboard.type('NEWCO');
-  await a.locator('.co-row').last().locator('input[data-k=name]').fill('บริษัทใหม่');
-  await a.locator('[data-dept-add]').last().click(); await a.keyboard.type('ฝ่ายใหม่ใต้บริษัท');
+  ok(items.length >= 5 && items.every((d) => d.code && d.name === '' && d.company === undefined), 'default departments stored as {code, name:""} without company: ' + JSON.stringify(items.slice(0, 2)));
+  // เพิ่มบริษัทใหม่ (ไม่มีหน่วยงานใต้บริษัทแล้ว)
+  await a.click('.master-form [data-m-add]'); await a.keyboard.type('NEWCO');
+  await a.locator('.master-form tbody tr:last-child input[data-k=name]').fill('บริษัทใหม่');
   await a.click('.master-form button[type=submit]'); await a.waitForTimeout(1000);
   const cos = (await sql("select items from public.v2_master where key='companies'"))[0].items;
-  const ds2 = (await sql("select items from public.v2_master where key='departments'"))[0].items;
-  ok(cos.some(c => c.code === 'NEWCO') && ds2.some(d => d.name === 'ฝ่ายใหม่ใต้บริษัท' && d.company === 'NEWCO'), 'new company and its department saved together');
-  // ลบบริษัทที่ยังมีหน่วยงานไม่ได้ · ลบหน่วยงานก่อนแล้วลบบริษัทได้
-  const nCo = (await a.$$('.co-row')).length;
-  const newRow = a.locator('.co-row', { has: a.locator('input[data-k=code][value=NEWCO]') });
-  await newRow.locator('[data-m-remove]').click();
-  ok((await a.$$('.co-row')).length === nCo, 'cannot remove a company that still has departments');
-  await a.locator('tr.dept-row', { has: a.locator('input[data-k=dept][value="ฝ่ายใหม่ใต้บริษัท"]') }).locator('[data-m-remove]').click();
-  await newRow.locator('[data-m-remove]').click();
-  ok((await a.$$('.co-row')).length === nCo - 1, 'company removed after its departments are removed');
+  ok(cos.some((c) => c.code === 'NEWCO' && c.name === 'บริษัทใหม่'), 'new company saved');
+  // รหัสบริษัทแก้ไม่ได้หลังสร้าง · ลบบริษัทที่ไม่มีใครใช้ได้
+  await go(a, '#/master/companies');
+  ok(await a.$eval('.master-form tbody tr:has(input[data-k=code][value=NEWCO]) input[data-k=code]', (e) => e.readOnly), 'company code is locked after it is saved');
+  await a.locator('.master-form tbody tr', { has: a.locator('input[data-k=code][value=NEWCO]') }).locator('[data-m-remove]').click();
   await a.click('.master-form button[type=submit]'); await a.waitForTimeout(1000);
-  const cos2 = (await sql("select items from public.v2_master where key='companies'"))[0].items;
-  const ds3 = (await sql("select items from public.v2_master where key='departments'"))[0].items;
-  ok(!cos2.some(c => c.code === 'NEWCO') && !ds3.some(d => d.company === 'NEWCO'), 'removal saved on server');
+  ok(!(await sql("select items from public.v2_master where key='companies'"))[0].items.some((c) => c.code === 'NEWCO'), 'unused company removed');
+  // หน่วยงาน: เพิ่มรหัส + ชื่อเต็ม · รหัสแก้ไม่ได้หลังสร้าง
+  await go(a, '#/master/departments');
+  await a.click('.master-form [data-m-add]'); await a.keyboard.type('DEP-X');
+  await a.locator('.master-form tbody tr:last-child input[data-k=name]').fill('หน่วยงานเอ็กซ์');
+  await a.click('.master-form button[type=submit]'); await a.waitForTimeout(1000);
+  const ds2 = (await sql("select items from public.v2_master where key='departments'"))[0].items;
+  ok(ds2.some((d) => d.code === 'DEP-X' && d.name === 'หน่วยงานเอ็กซ์' && d.company === undefined), 'new department saved with code + full name');
+  await go(a, '#/master/departments');
+  ok(await a.$eval('.master-form tbody tr:has(input[data-k=code][value="DEP-X"]) input[data-k=code]', (e) => e.readOnly), 'department code is locked after it is saved');
 
   // ---- ผู้ใช้: Business = บริษัท+หน่วยงาน 1 อัน
   await go(a, '#/admin');
@@ -68,10 +62,14 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   const vis = async (id) => a.$eval('#' + id, e => e.style.display !== 'none');
   ok(await vis('affilField') && await vis('affilDept') && !(await vis('deptMultiField')) && !(await vis('coField')), 'business: company + department');
   const opts = await a.$$eval('#userForm [name=department] option', e => e.map(x => x.value));
-  ok(opts.includes('PBI101') && !opts.includes('ฝ่ายโครงการ'), 'dept list filtered by company PBI: ' + opts.join());
+  ok(opts.includes('PBI101') && opts.includes('DEP-X'), 'business department list offers every department: ' + opts.join());
+  const labelX = await a.$eval('#userForm [name=department] option[value="DEP-X"]', (o) => o.textContent.trim());
+  ok(labelX === 'DEP-X — หน่วยงานเอ็กซ์', 'department option shows "code — full name": ' + labelX);
   await a.selectOption('#userForm [name=company]', 'PCC');
   const opts2 = await a.$$eval('#userForm [name=department] option', e => e.map(x => x.value));
-  ok(opts2.includes('ฝ่ายโครงการ') && !opts2.includes('PBI101'), 'dept list follows company PCC: ' + opts2.join());
+  ok(JSON.stringify(opts2) === JSON.stringify(opts), 'changing the company does not change the department list (not related): ' + opts2.join());
+  ok(await a.inputValue('#userForm [name=department]') === 'PBI101', 'changing the company keeps the chosen department (not related)');
+  await a.selectOption('#userForm [name=department]', '');
   await a.click('#userForm button[type=submit]'); await a.waitForTimeout(400);
   ok(/เลือกหน่วยงานสังกัดของผู้ใช้/.test(await a.evaluate(() => document.getElementById('userFormError').innerText)), 'business requires a department');
   await a.selectOption('#userForm [name=company]', 'PBI'); await a.selectOption('#userForm [name=department]', 'PBI103');
@@ -84,8 +82,8 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   // ---- ธุรการ: หลายหน่วยงาน + บริษัทที่รับผิดชอบ
   await a.click('tr[data-uid="' + astId + '"] [data-user-edit]');
   ok(await vis('affilField') && !(await vis('affilDept')) && await vis('deptMultiField') && !(await vis('coField')) && !(await a.$('#proxyField')), 'assistant: company (optional) + multi dept (no own department, no pick-a-person field)');
-  const groups = await a.$$eval('#deptChecks .muted', (e) => e.map((x) => x.innerText));
-  ok(groups.some((g) => /^PBI/.test(g)) && groups.some((g) => /^PCC/.test(g)), 'assistant departments grouped under companies: ' + groups.join(' | '));
+  const chips = await a.$$eval('#deptChecks label.chip', (e) => e.map((x) => x.innerText.trim()));
+  ok(chips.length >= 6 && chips.includes('DEP-X — หน่วยงานเอ็กซ์') && !(await a.$('#deptChecks .muted')), 'assistant departments: one flat list of every department (code — full name), not grouped by company: ' + chips.join(' | '));
   await a.click('#userForm button[type=submit]'); await a.waitForTimeout(400);
   ok(/เลือกหน่วยงานที่ธุรการช่วยงาน/.test(await a.evaluate(() => document.getElementById('userFormError').innerText)), 'assistant requires at least one department');
   await a.check('#userForm [name=departments][value=PBI101]'); await a.check('#userForm [name=departments][value=PBI104]');
@@ -121,7 +119,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   const biz = await open('biz@example.com');
   await go(biz, '#/budget/new');
   const dopts = await biz.$$eval('[name=department] option', e => e.map(x => x.value));
-  ok(dopts.includes('PBI103') && dopts.includes('ฝ่ายโครงการ') && dopts.length > 5, 'business budget form: any department of any company: ' + dopts.join());
+  ok(dopts.includes('PBI103') && dopts.includes('DEP-X') && dopts.length > 5, 'business budget form: any department of any company: ' + dopts.join());
   ok(await biz.inputValue('[name=department]') === 'PBI103', 'default department = own affiliation');
   const copts = await biz.$$eval('[name=company] option', e => e.map(x => x.value));
   ok(copts.includes('PBI') && copts.includes('PCC'), 'business can pick any company: ' + copts.join());

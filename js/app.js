@@ -192,7 +192,9 @@
     const addBy = (arr, key, item) => { if (item[key] && !arr.some((x) => x[key] === item[key])) arr.push(item); };
     const companies = list('companies').slice();
     if (!REMOTE) Object.keys(COMPANIES).forEach((c) => addBy(companies, 'code', { code: c, name: COMPANIES[c] }));
-    const departments = list('departments').slice();
+    // หน่วยงาน: { code = รหัส (ค่าที่งบ / ผู้ใช้เก็บอ้างอิง), name = ชื่อเต็ม } ไม่ผูกกับบริษัท · รุ่นเดิมเก็บ { name (= รหัส), company } → แปลงเป็นรหัส
+    const departments = [];
+    list('departments').forEach((x) => addBy(departments, 'code', { code: String(x.code !== undefined ? x.code : x.name || '').trim(), name: x.code !== undefined ? String(x.name || '') : '' }));
     const priorityGroups = list('priorityGroups').slice();
     if (!priorityGroups.length) DEFAULT_PRIORITY_GROUPS.forEach((n) => priorityGroups.push({ name: n }));
     const investGroups = list('investGroups').slice();
@@ -207,7 +209,7 @@
     (d.requests || []).forEach((r) => { if (r.payee && !/ราย \(ดูรายการ\)$/.test(r.payee) && !(r.lines || []).some((l) => l.supplier)) addBy(suppliers, 'name', { name: r.payee }); });
     (d.budgets || []).forEach((b) => {
       addBy(companies, 'code', { code: b.company, name: '' });
-      addBy(departments, 'name', { name: b.department });
+      addBy(departments, 'code', { code: b.department, name: '' });
       addBy(priorityGroups, 'name', { name: b.priorityGroup });
       addBy(investGroups, 'name', { name: b.investGroup });
       addBy(listGroups, 'name', { name: b.listGroup });
@@ -222,13 +224,18 @@
       const used = new Set((d.budgets || []).map((b) => b.priorityGroup).filter(Boolean));
       const oldDefault = 'จำเป็นต้องมี/ตามกฎหมาย (Mandatory/Compliance/BAU)';
       prio = DEFAULT_PRIORITY_GROUPS.map((n) => ({ name: n })).concat(priorityGroups.filter((x) => !DEFAULT_PRIORITY_GROUPS.includes(x.name) && (x.name !== oldDefault || used.has(x.name))));
-      DEFAULT_DEPARTMENTS.forEach((n) => addBy(departments, 'name', { name: n }));
+      DEFAULT_DEPARTMENTS.forEach((n) => addBy(departments, 'code', { code: n, name: '' }));
       DEFAULT_INVEST_GROUPS.forEach((n) => addBy(investGroups, 'name', { name: n }));
     }
     d.master = { companies, departments, priorityGroups: prio, investGroups, listGroups, suppliers, memoRule: 2, listsV: MASTER_LISTS_V };
     return d;
   }
   const companyMap = () => Object.fromEntries(db.master.companies.map((c) => [c.code, c.name]));
+  /** หน่วยงาน: งบ / ผู้ใช้เก็บ "รหัสหน่วยงาน" · แสดงเป็น "รหัส — ชื่อเต็ม" เมื่อมีชื่อเต็ม */
+  const deptName = (code) => { const d = ((db.master || {}).departments || []).find((x) => x.code === code); return d ? d.name || '' : ''; };
+  const deptLabel = (code) => { const n = deptName(code); return n && n !== code ? code + ' — ' + n : code || ''; };
+  /** หาหน่วยงานจากรหัสหรือชื่อเต็ม (ไม่สนช่องว่าง / ตัวพิมพ์) — ใช้ตอน Import */
+  const findDept = (v) => { const t = normTxt(v); return t ? (db.master.departments || []).find((d) => normTxt(d.code) === t || (d.name && normTxt(d.name) === t)) : null; };
   /** บริษัทที่ลงทุน: ทุก Item ใช้งบของบริษัทเจ้าของงบ (ไม่มีการใช้งบข้ามบริษัทราย Item) · งบที่ไม่มี Item เลือกรายบรรทัดตอนขอเบิกใช้งบ */
   const itemInvestor = (b) => b.company;
   // ใบเบิก: ไม่เลือกบริษัทที่ลงทุนรายบรรทัดแล้ว — ทั้งงบเป็นของบริษัทเจ้าของงบที่ตั้งไว้ตอนตั้งงบ (ค่า investor เดิมในบรรทัดไม่ใช้)
@@ -1684,7 +1691,7 @@
       '</div></div>' +
       '<div class="rr-filter-row">' +
       '<label class="input-wrap search">' + ICON_SEARCH + '<input id="fSearch" type="search" placeholder="ค้นหาชื่องบ รหัส หรือหน่วยงาน" aria-label="ค้นหา" value="' + esc(budgetFilter.q) + '"></label>' +
-      selWrap('fDept', 'หน่วยงาน', opt('', 'หน่วยงาน: ทั้งหมด', budgetFilter.dept) + depts.map((d) => opt(d, 'หน่วยงาน: ' + d, budgetFilter.dept)).join('')) +
+      selWrap('fDept', 'หน่วยงาน', opt('', 'หน่วยงาน: ทั้งหมด', budgetFilter.dept) + depts.map((d) => opt(d, 'หน่วยงาน: ' + deptLabel(d), budgetFilter.dept)).join('')) +
       selWrap('fType', 'ประเภทงบ', opt('', 'ประเภทงบ: ทั้งหมด', budgetFilter.type) + ['CAPEX', 'CBS'].map((t) => opt(t, 'ประเภทงบ: ' + TYPE_LABEL[t], budgetFilter.type)).join('')) +
       selWrap('fState', 'สถานะงบ', opt('', 'สถานะ: ทั้งหมด', budgetFilter.state) + opt('notactive', 'สถานะ: ยังไม่เปิดใช้งบ (ทุกสถานะ)', budgetFilter.state) +
         states.map((s2) => opt(s2, 'สถานะ: ' + BUDGET_STATE[s2], budgetFilter.state)).join('')) +
@@ -1971,18 +1978,12 @@
     return m;
   }
 
-  /** ตัวเลือกหน่วยงานของงบ: ทุกหน่วยงานในข้อมูลหลัก (จัดกลุ่มตามบริษัทของหน่วยงาน) — Business เลือกได้ทุกหน่วยงานในทุกบริษัท · สังกัดของผู้ใช้เป็นแค่ข้อมูล
-   *  บริษัทของงบเลือกอิสระ ไม่ผูกกับหน่วยงาน · ส่ง current = หน่วยงานเดิมของงบที่อาจไม่อยู่ในข้อมูลหลักแล้ว (ไม่ให้หายไป) */
+  /** ตัวเลือกหน่วยงานของงบ: ทุกหน่วยงานในข้อมูลหลัก (รหัส — ชื่อเต็ม) · ไม่ผูกกับบริษัทของงบ · ส่ง current = หน่วยงานเดิมของงบที่อาจไม่อยู่ในข้อมูลหลักแล้ว */
   function budgetDeptOptions(ownerId, current) {
     const all = db.master.departments;
-    const known = new Set(all.map((d) => d.name));
-    const co = (code) => { const c = db.master.companies.find((x) => x.code === code); return c ? c.code + (c.name ? ' — ' + c.name : '') : 'ยังไม่ระบุบริษัท'; };
-    const groups = [];
-    all.forEach((d) => { const k = d.company || ''; let g = groups.find((x) => x.k === k); if (!g) { g = { k, list: [] }; groups.push(g); } g.list.push(d.name); });
-    groups.sort((a, b) => (a.k ? 0 : 1) - (b.k ? 0 : 1));
-    const extra = current && !known.has(current) ? opt(current, current + ' (ไม่อยู่ในข้อมูลหลัก)', current) : '';
-    if (!all.length && !extra) return '<option value="">— ยังไม่มีหน่วยงาน (เพิ่มที่ข้อมูลหลัก → บริษัทและหน่วยงาน) —</option>';
-    return '<option value="">— เลือกหน่วยงาน —</option>' + groups.map((g) => '<optgroup label="' + esc(co(g.k)) + '">' + g.list.map((n) => opt(n, n, current || '')).join('') + '</optgroup>').join('') + extra;
+    const extra = current && !all.some((d) => d.code === current) ? opt(current, current + ' (ไม่อยู่ในข้อมูลหลัก)', current) : '';
+    if (!all.length && !extra) return '<option value="">— ยังไม่มีหน่วยงาน (เพิ่มที่ข้อมูลหลัก → หน่วยงาน) —</option>';
+    return '<option value="">— เลือกหน่วยงาน —</option>' + all.map((d) => opt(d.code, deptLabel(d.code), current || '')).join('') + extra;
   }
   /** คัดลอกงบ OPEX เป็นงบร่างทันที (Business เจ้าของงบ): ทุกอย่างของงบ (Item หลัก + Item ย่อย + วงเงิน + GL + ข้อมูลโครงการ / Priority / ปีงบ) ·
    *  ไม่ติดไป: หลักฐานการอนุมัติ / ไฟล์แนบ / ประวัติ / Plan Cashflow / การใช้งบ · รหัสโครงการเติม -COPY (ต้องไม่ซ้ำ) · ตั้งเป็น "ยังกรอกไม่ครบ" ให้ตรวจผ่านฟอร์มก่อนส่ง */
@@ -2373,7 +2374,7 @@
       fact('กลุ่ม Priority การลงทุน', esc(b.investGroup)) +
       fact('เจ้าของฝ่ายการเงิน (ติดตามร่วม)', esc(b.financeOwner)) +
       fact('เหตุผลสนับสนุน Priority', esc(b.priorityReason), true) +
-      fact('หน่วยงาน', esc(b.department)) +
+      fact('หน่วยงาน', esc(deptLabel(b.department))) +
       fact('Business เจ้าของงบ', esc(ownerLabel(b))) +
       fact('โครงสร้างงบ', isProject ? 'งบรวมทั้งโครงการ' : (isCapex ? b.items.length + ' รายการย่อย' : ledgerItems(b).length + ' Item หลัก')) +
       fact(apprOf(b.type).short, b.meeting && b.meeting.no ? esc(b.meeting.no) + (b.meeting.date || b.meeting.by ? '<small>' + (b.meeting.date ? fmtDay(b.meeting.date) : '') + (b.meeting.by ? ' · ' + esc(b.meeting.by) : '') + '</small>' : '') : '') +
@@ -3257,7 +3258,7 @@
       const owner = findOwner(get(r0, 'owner'));
       if (!owner) errors.push('ไม่พบ Business เจ้าของงบ "' + get(r0, 'owner') + '" (ใส่ชื่อ หรือรหัสผู้ใช้)');
       const dept = get(r0, 'dept');
-      if (dept && !db.master.departments.some((d) => d.name === dept)) errors.push('ไม่พบหน่วยงาน "' + dept + '" ในข้อมูลหลัก');
+      if (dept && !findDept(dept)) errors.push('ไม่พบหน่วยงาน "' + dept + '" ในข้อมูลหลัก (ใส่รหัสหรือชื่อเต็มของหน่วยงาน)');
       if (!dept) errors.push('ไม่ได้ระบุหน่วยงาน');
       if (!g.code) errors.push('ไม่ได้ระบุรหัสโครงการ');
       else if (db.budgets.some((b) => b.code === g.code && b.state !== 'cancelled')) errors.push('รหัสโครงการ "' + g.code + '" มีอยู่แล้วในระบบ');
@@ -3280,7 +3281,7 @@
         });
       }
       const data = {
-        type: type || 'CAPEX', code: g.code, name: get(r0, 'name'), company, fiscalYear: fy, department: dept,
+        type: type || 'CAPEX', code: g.code, name: get(r0, 'name'), company, fiscalYear: fy, department: (findDept(dept) || {}).code || dept,
         ownerId: owner ? owner.id : '', structure: 'items', note: get(r0, 'note'), items,
         meeting: { date: '', no: get(r0, 'ref'), note: '', by: '' }
       };
@@ -3293,7 +3294,7 @@
   function importTemplate() {
     const y = new Date().getFullYear() + 1;
     const ownerA = (USERS.filter(canRequestUser)[0] || {}).name || '';
-    const dept = (db.master.departments[0] || {}).name || '';
+    const dept = (db.master.departments[0] || {}).code || '';
     const rows = [
       ['CAPEX', y, 'CP-' + y + '-01', 'ตัวอย่าง: เครื่องจักรสายการผลิตใหม่', dept, ownerA, 'CP-' + y + '-01-01', 'เครื่องจักรหลัก', 1500000, '', ''],
       ['CAPEX', y, 'CP-' + y + '-01', 'ตัวอย่าง: เครื่องจักรสายการผลิตใหม่', dept, ownerA, 'CP-' + y + '-01-02', 'งานติดตั้ง', 300000, '', ''],
@@ -3303,7 +3304,7 @@
       ['1 แถว = 1 Item · แถวที่ "รหัสโครงการ" เดียวกันรวมเป็นงบเดียวกัน (ข้อมูลระดับงบใช้จากแถวแรกของโครงการ)'],
       ['ประเภทงบ: CAPEX เท่านั้น (OPEX ใช้ไฟล์รูปแบบ Governance) · ไม่ต้องใส่บริษัทในไฟล์ — เลือกบริษัทที่หน้า Import ก่อนเลือกไฟล์ ทุกงบในไฟล์จะเป็นบริษัทที่เลือก'],
       ['Business เจ้าของงบ: ชื่อ หรือรหัสผู้ใช้ (' + USERS.filter(canRequestUser).map((u) => u.name).join(', ') + ')'],
-      ['หน่วยงาน: ตามข้อมูลหลัก (' + db.master.departments.map((d) => d.name).join(', ') + ')'],
+      ['หน่วยงาน: ใส่รหัสหน่วยงานตามข้อมูลหลัก (' + db.master.departments.map((d) => d.code + (d.name ? ' = ' + d.name : '')).join(', ') + ')'],
       ['วงเงินรวม VAT'],
       ['หลัง Import งบจะอยู่สถานะ "ยังไม่เปิดใช้งบ" — Business ต้องทำ Memo ให้ผู้บริหารเซ็น แนบไฟล์ แล้วผู้คุมงบตรวจและยืนยัน'],
       ['บันทึกเป็น .xlsx หรือ .csv (UTF-8) ก็ได้']
@@ -4040,7 +4041,7 @@
   function govTemplate() {
     const co = (db.master.companies[0] || {}).code || 'PBI';
     const y = new Date().getFullYear() + 1;
-    const dept = (db.master.departments[0] || {}).name || 'ฝ่ายตัวอย่าง';
+    const dept = (db.master.departments[0] || {}).code || 'ฝ่ายตัวอย่าง';
     const owner = (USERS.filter(canRequestUser)[0] || {}).name || 'ชื่อ นามสกุล';
     const pg = (db.master.priorityGroups || []).map((x) => x.name);
     const rec = (type, n, name, total, group, prio, invest) => ({ type, code: (type === 'CAPEX' ? 'CX-' : 'OX-') + y + '-' + String(n).padStart(3, '0'), name, dept, prio: prio || pg[0] || '', invest: invest || '', reason: 'ตัวอย่างเหตุผลสนับสนุน',
@@ -4143,7 +4144,7 @@
         }
         const dept = get(r, 'dept');
         if (!dept) warnings.push('ไม่ได้ระบุหน่วยงานที่ขอ');
-        else if (!db.master.departments.some((d) => d.name === dept)) newDepts.add(dept);
+        else if (!findDept(dept)) newDepts.add(dept);
         const ownerRaw = get(r, 'owner');
         const owner = findOwner(ownerRaw);
         if (!ownerRaw) warnings.push('ไม่ได้ระบุ Owner');
@@ -4153,7 +4154,7 @@
         const item = Object.assign({ id: '', code: code || '-', name: 'งบรวมทั้งโครงการ', amount, vat: 0, qty: '', unit: '', glCode: '', glName: '' },
           {});
         const data = {
-          type, code, name, company, fiscalYear: fy || new Date().getFullYear() + 1, department: dept,
+          type, code, name, company, fiscalYear: fy || new Date().getFullYear() + 1, department: (findDept(dept) || {}).code || dept,
           ownerId: owner ? owner.id : '', ownerName: owner ? '' : ownerRaw, structure: 'project', note: '', items: [item],
           listGroup: groupOf[code] || '', priorityGroup: get(r, 'prio'), investGroup: type === 'CAPEX' ? get(r, 'invest') : '',
           priorityReason: get(r, 'reason'), financeOwner: get(r, 'fin'), meeting: { date: '', no: '', note: '', by: '' }
@@ -4520,7 +4521,7 @@
       '<div class="alert info no-print">แบบฟอร์มชั่วคราว — จะปรับตามแบบฟอร์มจริงที่ทีมผู้ใช้ส่งมา</div>' +
       '<article class="doc"><header><div><h1>' + esc(companyMap()[b.company] || b.company) + '</h1><div class="doc-sub">' + (isCapex ? 'แบบขออนุมัติงบประมาณ ' : 'แบบขออนุมัติงบประมาณ (เสนอผู้บริหาร) ') +
       (isCapex ? '(งบลงทุน CAPEX)' : '(งบดำเนินงาน OPEX)') + '</div></div><div class="docno">ปีงบประมาณ <strong>' + esc(b.fiscalYear) + '</strong><br>พิมพ์วันที่ ' + fmtDay(new Date().toISOString()) + '</div></header>' +
-      '<div class="section"><table><tbody>' + tr('รหัสโครงการ', esc(b.code)) + tr('ชื่อโครงการ', esc(b.name)) + tr('หน่วยงาน', esc(b.department)) +
+      '<div class="section"><table><tbody>' + tr('รหัสโครงการ', esc(b.code)) + tr('ชื่อโครงการ', esc(b.name)) + tr('หน่วยงาน', esc(deptLabel(b.department))) +
       tr('ผู้ขออนุมัติ (Business)', esc(ownerLabel(b))) + tr('ความจำเป็น / หมายเหตุ', esc(b.note || '-')) + '</tbody></table></div>' +
       '<div class="section"><h2>รายการที่ขออนุมัติ</h2><table><thead><tr><th style="width:2rem">#</th><th>รายการ</th><th class="num">วงเงิน (รวม VAT)</th></tr></thead><tbody>' + rows +
       '<tr><th colspan="2" class="right">รวมทั้งสิ้น</th><td class="num"><strong>' + money(budgetTotal(b)) + '</strong></td></tr></tbody></table></div>' +
@@ -6247,16 +6248,13 @@
 
   /** รายการข้อมูลหลัก: cols[0] เป็นรหัส/ชื่อที่ใช้อ้างอิง — รหัส (lock) แก้ไม่ได้หลังสร้าง, ชื่อที่ใช้อ้างอิง (เช่น หน่วยงาน) เปลี่ยนแล้วระบบแก้ให้ทุกงบ */
   const MASTER_SECTIONS = [
-    { key: 'companies', title: 'บริษัทและหน่วยงาน', hint: 'หน่วยงานอยู่ใต้บริษัท (บรรทัดย่อยของบริษัท) — ชื่อหน่วยงานต้องไม่ซ้ำกันทั้งระบบ · งบจะขึ้นเป็นหน่วยงานของเจ้าของงบ (เลือกบริษัทของงบเป็นบริษัทอื่นได้ ไม่ผูกกับบริษัทของหน่วยงาน) · ใช้กับงบทุกประเภท · Memo ทำครั้งเดียวตอนขอเปิดใช้งบ (CAPEX) — การเบิกใช้ครั้งต่อไปไม่ต้องทำ Memo ระบบคุมตามวงเงินที่เปิดใช้', lock: true,
+    { key: 'companies', title: 'บริษัท', hint: 'บริษัทของงบ — กำหนดว่าผู้คุมงบ / จัดซื้อ / บัญชีคนไหนเห็นและจัดการงบได้ · รหัสบริษัทแก้ไม่ได้หลังสร้าง (ข้อมูลอื่นอ้างด้วยรหัส) · โลโก้ใช้ที่หัวกระดาษ Memo · บริษัทกับหน่วยงานไม่เกี่ยวข้องกัน (หน่วยงานตั้งแยกที่เมนู หน่วยงาน)', lock: true,
       cols: [{ k: 'code', label: 'รหัสบริษัท', w: '10rem' }, { k: 'name', label: 'ชื่อบริษัท' }, 
         { k: 'logo', label: 'โลโก้หัวกระดาษ Memo', type: 'image', w: '14rem' }],
       inUse: (it) => db.budgets.some((b) => b.company === it.code) },
-    { key: 'departments', title: 'หน่วยงาน', hint: 'หน่วยงานอยู่ใต้บริษัท — ต้องเลือกบริษัทของหน่วยงานทุกรายการ · ชื่อหน่วยงานต้องไม่ซ้ำกันทั้งระบบ · งบจะขึ้นเป็นหน่วยงานของเจ้าของงบ (เลือกบริษัทของงบเป็นบริษัทอื่นได้ ไม่ผูกกับบริษัทของหน่วยงาน) · ใช้เป็นตัวกรองในหน้ารายการงบ', lock: false,
-      cols: [{ k: 'name', label: 'ชื่อหน่วยงาน' },
-        { k: 'company', label: 'บริษัทของหน่วยงาน', type: 'select', required: true, w: '16rem',
-          options: () => [['', '— เลือกบริษัท —']].concat(db.master.companies.map((c) => [c.code, c.code + (c.name ? ' — ' + c.name : '')])) }],
-      inUse: (it) => db.budgets.some((b) => b.department === it.name) || USERS.some((u) => deptsOf(u).includes(it.name)),
-      rename: (from, to) => db.budgets.forEach((b) => { if (b.department === from) b.department = to; }) },
+    { key: 'departments', title: 'หน่วยงาน', hint: 'หน่วยงานของงบและของผู้ใช้ — รหัสหน่วยงานคือค่าที่งบ / ผู้ใช้เก็บอ้างอิง (แก้ไม่ได้หลังสร้าง · ต้องไม่ซ้ำกัน) ส่วนชื่อหน่วยงาน (ชื่อเต็ม) แก้ได้ตลอด · ไม่ผูกกับบริษัท (เลือกหน่วยงานกับบริษัทของงบแยกกัน) · Import ใส่รหัสหรือชื่อเต็มก็ได้', lock: true,
+      cols: [{ k: 'code', label: 'รหัสหน่วยงาน', w: '16rem' }, { k: 'name', label: 'ชื่อหน่วยงาน (ชื่อเต็ม)' }],
+      inUse: (it) => db.budgets.some((b) => b.department === it.code) || USERS.some((u) => deptsOf(u).includes(it.code)) },
     { key: 'listGroups', title: 'กลุ่มรายการ', hint: 'จัดกลุ่มโครงการตามที่ใช้ในไฟล์สรุปโปรเจ็ค เช่น "1. วงศ์สว่าง" (ตั้งว่างไว้ได้ — Import จากไฟล์จะเพิ่มให้เอง)', lock: false, optional: true,
       cols: [{ k: 'name', label: 'กลุ่มรายการ' }],
       inUse: (it) => db.budgets.some((b) => b.listGroup === it.name),
@@ -6276,7 +6274,7 @@
   ];
 
   /** เมนูย่อยของข้อมูลหลัก: [key, ชื่อเมนู] */
-  const MASTER_NAV = [['companies', 'บริษัทและหน่วยงาน'], ['suppliers', 'Supplier'], ['listGroups', 'กลุ่มรายการ'], ['priorityGroups', 'กลุ่ม Priority'], ['investGroups', 'กลุ่ม Priority การลงทุน']];
+  const MASTER_NAV = [['companies', 'บริษัท'], ['departments', 'หน่วยงาน'], ['suppliers', 'Supplier'], ['listGroups', 'กลุ่มรายการ'], ['priorityGroups', 'กลุ่ม Priority'], ['investGroups', 'กลุ่ม Priority การลงทุน']];
 
   function masterRow(sec, it, isNew) {
     return '<tr data-orig="' + (isNew ? '' : esc(it[sec.cols[0].k])) + '">' + sec.cols.map((c, i) => (c.type === 'image'
@@ -6293,40 +6291,11 @@
   }
 
 
-  // ---- บริษัท + หน่วยงาน (หน่วยงานเป็นบรรทัดย่อยของบริษัท) ----------------------------------
-  const DEPT_SEC = () => MASTER_SECTIONS.find((x) => x.key === 'departments');
-  /** บรรทัดหน่วยงาน (บรรทัดย่อย) — unassigned = หน่วยงานเดิมที่ยังไม่ระบุบริษัท: เลือกบริษัทให้ครบก่อนบันทึก */
-  function deptSubRow(d, unassigned) {
-    const co = unassigned
-      ? '<td><div class="select-wrap"><select data-k="company" aria-label="บริษัทของหน่วยงาน">' + [['', '— เลือกบริษัท —']].concat(db.master.companies.map((c) => [c.code, c.code + (c.name ? ' — ' + c.name : '')])).map(([v, t]) => opt(v, t, '')).join('') + '</select></div></td>'
-      : '<td></td>';
-    return '<tr class="dept-row" data-orig="' + esc((d && d.name) || '') + '"' + (unassigned ? ' data-unassigned="1"' : '') + '><td class="dept-mark"><span class="muted">↳ หน่วยงาน</span></td>' +
-      '<td><input data-k="dept" value="' + esc((d && d.name) || '') + '" aria-label="ชื่อหน่วยงาน" placeholder="ชื่อหน่วยงาน"></td>' + co +
-      '<td style="width:3rem"><button type="button" class="btn small bad" data-m-remove title="ลบหน่วยงาน">×</button></td></tr>';
-  }
-  const DEPT_ADD_ROW = '<tr class="dept-add-row"><td></td><td colspan="3"><button type="button" class="btn small" data-dept-add>+ เพิ่มหน่วยงาน</button></td></tr>';
-  function companyGroupHtml(sec, c, isNew) {
-    const depts = isNew ? [] : db.master.departments.filter((d) => d.company === c.code);
-    return masterRow(sec, c, isNew).replace('<tr ', '<tr class="co-row" ') + depts.map((d) => deptSubRow(d, false)).join('') + DEPT_ADD_ROW;
-  }
-  function companiesSection(sec) {
-    const known = new Set(db.master.companies.map((c) => c.code));
-    const loose = db.master.departments.filter((d) => !known.has(d.company));
-    return '<section class="card form-section"><div class="section-head"><div><h2 class="section-title">' + sec.title + '</h2><div class="muted section-hint">' + sec.hint + '</div></div></div>' +
-      '<form class="master-form" data-key="companies"><div class="table-wrap"><table class="edit-table" data-searchable="always" data-search-groups data-search-placeholder="ค้นหาบริษัทหรือหน่วยงาน"><thead><tr>' +
-      sec.cols.map((c) => '<th>' + c.label + '</th>').join('') + '<th></th></tr></thead><tbody>' +
-      db.master.companies.map((c) => companyGroupHtml(sec, c, false)).join('') +
-      (loose.length ? '<tr class="dept-unassigned-head"><td colspan="4"><div class="alert warn small">หน่วยงานที่ยังไม่ระบุบริษัท — เลือกบริษัทของหน่วยงานให้ครบก่อนบันทึก</div></td></tr>' + loose.map((d) => deptSubRow(d, true)).join('') : '') +
-      '</tbody></table></div>' +
-      '<template id="tplCompany">' + companyGroupHtml(sec, {}, true) + '</template><template id="tplDept">' + deptSubRow(null, false) + '</template>' +
-      '<div class="actions"><button type="button" class="btn" data-co-add>+ เพิ่มบริษัท</button><button class="btn primary" type="submit">บันทึกบริษัทและหน่วยงาน</button></div></form></section>';
-  }
-
   function viewMaster(sub) {
     if (!can('master.manage')) return '<div class="alert error">ไม่มีสิทธิ์จัดการข้อมูลหลัก</div>';
     const key = MASTER_NAV.some(([k]) => k === sub) ? sub : MASTER_NAV[0][0];
     const navTitle = MASTER_NAV.find(([k]) => k === key)[1];
-    const sections = MASTER_SECTIONS.filter((sec) => sec.key === key).map((sec) => (sec.key === 'companies' ? companiesSection(sec) : '<section class="card form-section"><div class="section-head"><div><h2 class="section-title">' + sec.title +
+    const sections = MASTER_SECTIONS.filter((sec) => sec.key === key).map((sec) => ('<section class="card form-section"><div class="section-head"><div><h2 class="section-title">' + sec.title +
       '</h2><div class="muted section-hint">' + sec.hint + '</div></div></div>' +
       '<form class="master-form" data-key="' + sec.key + '"><div class="table-wrap"><table class="edit-table" data-searchable="always" data-search-placeholder="ค้นหา' + esc(sec.title) + '"><thead><tr>' +
       sec.cols.map((c) => '<th>' + c.label + '</th>').join('') + '<th></th></tr></thead><tbody>' +
@@ -6411,94 +6380,10 @@
     });
   }
 
-  /** ฟอร์ม "บริษัทและหน่วยงาน": บริษัท 1 บรรทัด + หน่วยงานเป็นบรรทัดย่อยใต้บริษัท · เพิ่ม/ลบได้ทั้งสองระดับ · บันทึกรวม (บริษัทก่อน แล้วหน่วยงาน) */
-  function bindCompaniesForm(form) {
-    const coSec = MASTER_SECTIONS.find((x) => x.key === 'companies');
-    const deptSec = DEPT_SEC();
-    const tbody = form.querySelector('tbody');
-    const back = '#/master/companies';
-    bindLogoCells(form);
-    const groupRows = (coRow) => { const out = []; let n = coRow.nextElementSibling; while (n && !n.matches('.co-row, .dept-unassigned-head')) { out.push(n); n = n.nextElementSibling; } return out; };
-    form.addEventListener('click', (e) => {
-      if (e.target.matches('[data-co-add]')) {
-        const head = tbody.querySelector('.dept-unassigned-head');
-        const frag = document.createElement('tbody');
-        frag.innerHTML = form.querySelector('#tplCompany').innerHTML;
-        Array.from(frag.children).forEach((tr) => tbody.insertBefore(tr, head));
-        tbody.querySelectorAll('.co-row')[tbody.querySelectorAll('.co-row').length - 1].querySelector('input:not([type="hidden"])').focus();
-      } else if (e.target.matches('[data-dept-add]')) {
-        const addRow = e.target.closest('tr');
-        const frag = document.createElement('tbody');
-        frag.innerHTML = form.querySelector('#tplDept').innerHTML;
-        const tr = frag.firstElementChild;
-        addRow.parentNode.insertBefore(tr, addRow);
-        tr.querySelector('input').focus();
-      } else if (e.target.matches('[data-m-remove]')) {
-        const tr = e.target.closest('tr');
-        const orig = tr.dataset.orig;
-        if (tr.matches('.dept-row')) {
-          const item = orig && db.master.departments.find((x) => x.name === orig);
-          if (item && deptSec.inUse(item)) { alert('ลบไม่ได้ — "' + orig + '" ถูกใช้อยู่ในงบหรือมีผู้ใช้สังกัดอยู่แล้ว'); return; }
-          tr.remove();
-          return;
-        }
-        // ลบบริษัท: ต้องไม่มีหน่วยงานเหลืออยู่ใต้บริษัทนี้ และไม่ถูกใช้ในงบ
-        const rest = groupRows(tr);
-        if (rest.some((x) => x.matches('.dept-row'))) { alert('ลบบริษัทไม่ได้ — ยังมีหน่วยงานอยู่ใต้บริษัทนี้ (ลบหน่วยงานก่อน)'); return; }
-        const item = orig && db.master.companies.find((x) => x.code === orig);
-        if (item && coSec.inUse(item)) { alert('ลบไม่ได้ — "' + orig + '" ถูกใช้อยู่ในงบหรือเอกสารแล้ว'); return; }
-        rest.forEach((x) => x.remove());
-        tr.remove();
-      }
-    });
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const coRows = [], deptRows = [];
-      const errors = [];
-      let cur = null;
-      Array.from(tbody.rows).forEach((tr) => {
-        if (tr.matches('.co-row')) {
-          const it = { orig: tr.dataset.orig };
-          coSec.cols.forEach((c) => { it[c.k] = tr.querySelector('[data-k="' + c.k + '"]').value.trim(); });
-          cur = it;
-          if (it.code || it.orig) coRows.push(it);
-        } else if (tr.matches('.dept-unassigned-head')) {
-          cur = null;
-        } else if (tr.matches('.dept-row')) {
-          const name = tr.querySelector('[data-k="dept"]').value.trim();
-          const sel = tr.querySelector('[data-k="company"]');
-          const company = sel ? sel.value : (cur ? cur.code : '');
-          if (!name && !tr.dataset.orig) return;
-          if (!name) { errors.push('กรุณากรอกชื่อหน่วยงานให้ครบ'); return; }
-          if (!company) errors.push(sel ? 'เลือกบริษัทของหน่วยงาน "' + name + '"' : 'กรอกรหัสบริษัทก่อนเพิ่มหน่วยงาน "' + name + '"');
-          deptRows.push({ orig: tr.dataset.orig, name, company });
-        }
-      });
-      if (!coRows.length) errors.push('ต้องมีอย่างน้อย 1 บริษัท');
-      coRows.forEach((it) => { if (!it.code) errors.push('กรุณากรอกรหัสบริษัท'); });
-      const codes = coRows.map((it) => it.code.toLowerCase());
-      if (codes.some((k, i) => k && codes.indexOf(k) !== i)) errors.push('รหัสบริษัทซ้ำกัน');
-      const names = deptRows.map((it) => it.name.toLowerCase());
-      if (names.some((k, i) => names.indexOf(k) !== i)) errors.push('ชื่อหน่วยงานซ้ำกัน (ชื่อหน่วยงานต้องไม่ซ้ำกันทั้งระบบ)');
-      // หน่วยงานที่มีผู้ใช้สังกัดอยู่ เปลี่ยนชื่อไม่ได้ (ผู้ใช้เก็บชื่อหน่วยงาน) — ย้ายผู้ใช้ก่อน
-      deptRows.filter((it) => it.orig && it.orig !== it.name && USERS.some((u) => deptsOf(u).includes(it.orig))).forEach((it) => errors.push('เปลี่ยนชื่อ "' + it.orig + '" ไม่ได้ — ยังมีผู้ใช้สังกัดหน่วยงานนี้ (แก้หน่วยงานของผู้ใช้ก่อน)'));
-      errors.push(...renameBlockedErrors(deptSec, deptRows));
-      if (errors.length) { showErrors(uniq(errors)); return; }
-      const coData = coRows.map((it) => { const o = {}; coSec.cols.forEach((c) => { o[c.k] = it[c.k]; }); return o; });
-      const deptData = deptRows.map((it) => ({ name: it.name, company: it.company }));
-      const same = (key, data) => JSON.stringify(db.master[key]) === JSON.stringify(data);
-      // บริษัทก่อน แล้วหน่วยงาน — รายการที่ไม่เปลี่ยนไม่ต้องบันทึก (ลดโอกาสชนกับแอดมินคนอื่น)
-      if (!same('companies', coData) && !(await saveMasterData(coSec, coData, coRows, back))) return;
-      if (!same('departments', deptData) && !(await saveMasterData(deptSec, deptData, deptRows, back))) return;
-      setFlash('success', 'บันทึกบริษัทและหน่วยงานแล้ว');
-      go(back);
-    });
-  }
-
   function bindMaster() {
     document.querySelectorAll('.master-form').forEach((form) => {
-      if (form.dataset.key === 'companies') { bindCompaniesForm(form); return; }
       const sec = MASTER_SECTIONS.find((x) => x.key === form.dataset.key);
+      bindLogoCells(form);
       const tbody = form.querySelector('tbody');
       form.addEventListener('click', (e) => {
         if (e.target.matches('[data-m-add]')) {
@@ -6580,7 +6465,7 @@
       '<div class="admin-filters"><label class="input-wrap search">' + ICON_SEARCH + '<input id="uSearch" type="search" placeholder="ค้นหาชื่อ อีเมล หน่วยงาน" aria-label="ค้นหา"></label>' +
       '<div class="select-wrap"><select id="uRole" aria-label="กรองตามบทบาท">' + opt('', 'บทบาท: ทั้งหมด', '') + opt('none', 'บทบาท: รอกำหนด', '') + roles.map((r) => opt(r.key, 'บทบาท: ' + r.name, '')).join('') + '</select></div>' +
       '<div class="select-wrap"><select id="uStatus" aria-label="กรองตามสถานะ">' + opt('', 'สถานะ: ทั้งหมด', '') + opt('on', 'สถานะ: ใช้งาน', '') + opt('off', 'สถานะ: ปิดการใช้งาน', '') + '</select></div></div>' +
-      '<datalist id="deptList">' + db.master.departments.map((d) => '<option value="' + esc(d.name) + '"></option>').join('') + '</datalist>' +
+      '<datalist id="deptList">' + db.master.departments.map((d) => '<option value="' + esc(d.code) + '">' + esc(d.name) + '</option>').join('') + '</datalist>' +
       '<div class="table-wrap"><table class="edit-table users-table"><thead><tr><th>อีเมล</th><th>ชื่อ-นามสกุล</th><th>ตำแหน่ง</th><th>หน่วยงาน</th><th>บทบาท</th><th>ใช้งาน</th><th></th></tr></thead><tbody id="uRows">' +
       users.map((u) => '<tr data-uid="' + esc(u.id) + '" data-search="' + esc((u.email + ' ' + u.name + ' ' + u.department).toLowerCase()) + '" data-role="' + esc(u.role || 'none') + '" data-active="' + (u.active ? 'on' : 'off') + '">' +
         '<td class="nowrap">' + esc(u.email) + (u.id === me().id ? ' <span class="muted">(คุณ)</span>' : '') + (!u.role && u.active ? '<div><span class="badge pending">รอกำหนดบทบาท</span></div>' : '') + '</td>' +
@@ -7356,10 +7241,8 @@
       '<label class="field" id="affilDept" style="display:none"><span>หน่วยงาน (Business)</span><div class="select-wrap"><select name="department"><option value="">— เลือกหน่วยงาน —</option></select></div></label></div></div>' +
       // ธุรการ: ช่วยงานตามหน่วยงาน (เลือกหลายหน่วยงานได้ แยกตามบริษัทของหน่วยงาน) — เห็นและทำแทนเฉพาะงบของหน่วยงานที่เลือก ที่เปิดใช้งานแล้ว (บริษัทของงบเป็นบริษัทไหนก็ได้)
       '<div class="field full" id="deptMultiField" style="display:none"><span>หน่วยงานที่ช่วยงาน (ธุรการ — เลือกได้หลายหน่วยงาน · เห็นและทำแทนเฉพาะงบของหน่วยงานที่เลือกซึ่งเปิดใช้งานแล้ว)</span><div id="deptChecks">' +
-      db.master.companies.map((c) => ({ label: c.code + (c.name ? ' — ' + c.name : ''), list: db.master.departments.filter((d) => d.company === c.code) }))
-        .concat([{ label: 'ยังไม่ระบุบริษัท (ไปตั้งที่ข้อมูลหลัก → หน่วยงาน)', list: db.master.departments.filter((d) => !d.company || !db.master.companies.some((c) => c.code === d.company)) }])
-        .filter((g) => g.list.length).map((g) => '<div class="muted">' + esc(g.label) + '</div><div class="actions">' +
-          g.list.map((d) => '<label class="chip"><input type="checkbox" name="departments" value="' + esc(d.name) + '"> ' + esc(d.name) + '</label>').join('') + '</div>').join('') + '</div></div>' +
+      (db.master.departments.length ? '<div class="actions">' + db.master.departments.map((d) => '<label class="chip"><input type="checkbox" name="departments" value="' + esc(d.code) + '"> ' + esc(deptLabel(d.code)) + '</label>').join('') + '</div>'
+        : '<div class="muted">ยังไม่มีหน่วยงาน — เพิ่มที่ข้อมูลหลัก → หน่วยงาน</div>') + '</div></div>' +
       '<div class="field full" id="coField" style="display:none"><span>บริษัทที่รับผิดชอบ (ผู้คุมงบ · บัญชี · จัดซื้อ · ธุรการ — เลือกได้หลายบริษัท · เห็นและทำงานของบริษัทที่เลือกเท่านั้น)</span><div class="actions" id="coChecks">' +
       db.master.companies.map((c) => '<label class="chip"><input type="checkbox" name="companies" value="' + esc(c.code) + '"> ' + esc(c.code) + '</label>').join('') + '</div></div>' +
       '</div><div class="muted section-hint" id="userFormHint">ผู้ดูแลระบบไม่ตั้งรหัสผ่านให้ — ผู้ใช้เข้าหน้าล็อกอิน → "' + (AUTH_REMOTE ? 'เปิดใช้ครั้งแรก' : 'ตั้งรหัสผ่าน') + '" แล้วกรอกอีเมลนี้เพื่อตั้งรหัสผ่านเอง</div>' +
@@ -7585,19 +7468,17 @@
       showIf('deptMultiField', need.deptMulti);
       showIf('coField', need.companies);
     };
-    // หน่วยงานของ Business: เลือกได้เฉพาะที่อยู่ใต้บริษัทสังกัดที่เลือก (ข้อมูลเก่าที่ยังไม่ระบุบริษัทเลือกได้ด้วย)
+    // หน่วยงานของ Business: เลือกได้ทุกหน่วยงานในข้อมูลหลัก (ไม่ผูกกับบริษัทสังกัด)
     const fillDeptSelect = (selected) => {
-      const sel = form.elements.department, company = form.elements.company.value;
-      const list = db.master.departments.filter((d) => !d.company || d.company === company);
-      sel.innerHTML = '<option value="">' + (company ? (list.length ? '— เลือกหน่วยงาน —' : '— ยังไม่มีหน่วยงานของบริษัทนี้ (เพิ่มที่ข้อมูลหลัก → หน่วยงาน) —') : '— เลือกบริษัทก่อน —') + '</option>' +
-        list.map((d) => opt(d.name, d.name + (d.company ? '' : ' (ยังไม่ระบุบริษัท)'), selected || '')).join('') +
-        (selected && !list.some((d) => d.name === selected) ? opt(selected, selected + ' (ไม่อยู่ใต้บริษัทนี้)', selected) : '');
+      const sel = form.elements.department, list = db.master.departments;
+      sel.innerHTML = '<option value="">' + (list.length ? '— เลือกหน่วยงาน —' : '— ยังไม่มีหน่วยงาน (เพิ่มที่ข้อมูลหลัก → หน่วยงาน) —') + '</option>' +
+        list.map((d) => opt(d.code, deptLabel(d.code), selected || '')).join('') +
+        (selected && !list.some((d) => d.code === selected) ? opt(selected, selected + ' (ไม่อยู่ในข้อมูลหลัก)', selected) : '');
       sel.value = selected || '';
     };
     form.addEventListener('change', (e) => {
       if (!e.target) return;
       if (e.target.name === 'roles') syncProxyField();
-      else if (e.target.name === 'company') fillDeptSelect('');
     });
     const openForm = (u) => {
       editId = u ? u.id : '';
@@ -8348,7 +8229,7 @@
   // ข้อมูลหลัก (db.master) ไม่อยู่ในชั้นนี้ — เก็บแยกที่ v2_master (loadRemoteMaster / bindMaster)
   // แอปแก้ข้อมูลใน db แล้วเรียก save() ตามเดิม → save() ตั้งเวลาให้ syncPush() ส่งเฉพาะเอกสารที่เปลี่ยน (เทียบกับ snapshot ล่าสุดที่ตรงกับเซิร์ฟเวอร์)
   // เลขเวอร์ชันสคีมาที่เว็บนี้ต้องการ — ต้องเท่ากับ v2_schema_version() ใน supabase/schema_v2b.sql (ตรวจด้วย supabase/tests/check_schema.js)
-  const SCHEMA_VERSION = 20;
+  const SCHEMA_VERSION = 21;
   let schemaStale = false; // ฐานข้อมูลยังไม่ได้รันสคีมาล่าสุด → แสดงแถบเตือน
   async function checkSchemaVersion() {
     try {

@@ -24,7 +24,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   const sup = Array.from({ length: 40 }, (_, i) => ({ name: (i % 2 ? 'บจก. ผู้ขายคู่ ' : 'ร้าน ผู้ขายคี่ ') + (i + 1) }));
   await sql("insert into public.v2_master (key, items) values ('suppliers', $1)", [JSON.stringify(sup)]);
   await sql("insert into public.v2_master (key, items) values ('companies', $1)", [JSON.stringify([{ code: 'PBI', name: 'บริษัท พีบีไอ', logo: '' }, { code: 'PCC', name: 'บริษัท พีซีซี', logo: '' }])]);
-  await sql("insert into public.v2_master (key, items) values ('departments', $1)", [JSON.stringify([{ name: 'ฝ่ายบัญชี', company: 'PBI' }, { name: 'ฝ่ายผลิต', company: 'PBI' }, { name: 'ฝ่ายขาย', company: 'PCC' }])]);
+  await sql("insert into public.v2_master (key, items) values ('departments', $1)", [JSON.stringify([{ code: 'ฝ่ายบัญชี', name: 'ฝ่ายบัญชีและการเงิน' }, { code: 'ฝ่ายผลิต', name: 'ฝ่ายผลิตสินค้า' }, { code: 'ฝ่ายขาย', name: 'ชื่อเต็มฝ่ายขายในประเทศ' }])]);
 
   // คำขอเบิก 14 ใบ (≥ 12 แถว) + งบ 1 ใบ
   const budget = { id: 'b1', type: 'CBS', code: 'X1', name: 'งบทดสอบ', company: 'PBI', department: 'ฝ่ายบัญชี', ownerId: bizId, structure: 'items', state: 'active', fiscalYear: 2026,
@@ -67,16 +67,20 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   await p.click('.master-form button[type=submit]'); await p.waitForTimeout(1000);
   ok((await sql("select items from public.v2_master where key='suppliers'"))[0].items.some((x) => x.name === 'บจก. ผู้ขายใหม่ทดสอบ'), 'saving still works with the search row present');
 
-  // ---- ข้อมูลหลัก → บริษัทและหน่วยงาน (กลุ่ม)
+  // ---- ข้อมูลหลัก → บริษัท / หน่วยงาน (แยกหน้า · ตารางแบนทั้งคู่)
   await go('#/master/companies');
   ok(!!(await p.$('.table-search input')), 'companies page has a search box');
+  await p.fill('.table-search input', 'PCC'); await p.waitForTimeout(200);
+  const co = await p.$$eval('.master-form tbody tr:not([hidden]):not(.search-empty) input[data-k=code]', (e) => e.map((x) => x.value));
+  ok(co.length === 1 && co[0] === 'PCC', 'company search shows only that company: ' + co);
+  await go('#/master/departments');
+  ok(!!(await p.$('.table-search input')), 'departments page has a search box');
   await p.fill('.table-search input', 'ฝ่ายขาย'); await p.waitForTimeout(200);
-  const co = await p.$$eval('.master-form tr.co-row:not([hidden]) input[data-k=code]', (e) => e.map((x) => x.value));
-  const dp = await p.$$eval('.master-form tr.dept-row:not([hidden]) input[data-k=dept]', (e) => e.map((x) => x.value));
-  ok(co.length === 1 && co[0] === 'PCC' && dp.length === 1 && dp[0] === 'ฝ่ายขาย', 'department search shows its company + that department only: ' + co + ' / ' + dp);
-  await p.fill('.table-search input', 'PBI'); await p.waitForTimeout(200);
-  const dp2 = await p.$$eval('.master-form tr.dept-row:not([hidden]) input[data-k=dept]', (e) => e.map((x) => x.value));
-  ok(dp2.length === 2, 'company search shows all of its departments: ' + dp2.join(','));
+  const dp = await p.$$eval('.master-form tbody tr:not([hidden]):not(.search-empty) input[data-k=code]', (e) => e.map((x) => x.value));
+  ok(dp.length === 1 && dp[0] === 'ฝ่ายขาย', 'department search (by code) shows only that department: ' + dp);
+  await p.fill('.table-search input', 'ชื่อเต็มฝ่ายขายในประเทศ'); await p.waitForTimeout(200);
+  const dp2 = await p.$$eval('.master-form tbody tr:not([hidden]):not(.search-empty) input[data-k=code]', (e) => e.map((x) => x.value));
+  ok(dp2.length === 1 && dp2[0] === 'ฝ่ายขาย', 'department search also matches the full name: ' + dp2);
 
   // ---- ตารางรายการทั่วไป: ≥ 12 แถว = มีช่องค้นหาอัตโนมัติ (ผู้คุมงบเปิดรายการเบิกใช้งบ — Admin ไม่เห็นใบเบิก)
   await p.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });

@@ -41,10 +41,8 @@ const ok = (c, m) => { if (c) pass += 1; else { fail += 1; console.log('FAIL', m
     await p.waitForTimeout(500);
     return p;
   };
-  // หน่วยงานต้องมีบริษัท: เติมบริษัทให้แถวที่ยังว่างก่อนกดบันทึก
-  const fixCo = async (p) => { for (const sel of await p.$$('.master-form select[data-k=company]')) { if (!(await sel.inputValue())) await sel.selectOption('PBI'); } };
-  // หน่วยงานเป็นบรรทัดย่อยของบริษัท: กด "+ เพิ่มหน่วยงาน" ของบริษัทลำดับ idx แล้วพิมพ์ชื่อ (ช่องใหม่ได้ focus อัตโนมัติ)
-  const addDept = async (p, idx, name) => { await p.locator('[data-dept-add]').nth(idx).click(); await p.keyboard.type(name); };
+  // หน่วยงาน = รหัส + ชื่อเต็ม (ตารางแยกที่ #/master/departments · ไม่ผูกกับบริษัท): กด "+ เพิ่ม" แล้วพิมพ์รหัส (ช่องใหม่ได้ focus เอง) + ชื่อเต็ม
+  const addDept = async (p, code, name) => { await p.click('.master-form [data-m-add]'); await p.keyboard.type(code); await p.locator('.master-form tbody tr:last-child input[data-k=name]').fill(name || ''); };
   const go = async (p, h) => { await p.evaluate((x) => { location.hash = x; }, h); await p.waitForTimeout(400); };
   const keys = async () => (await sql('select key from public.v2_master order by key')).map((r) => r.key);
   const items = async (k) => (await sql('select items from public.v2_master where key = $1', [k]))[0].items;
@@ -57,45 +55,62 @@ const ok = (c, m) => { if (c) pass += 1; else { fail += 1; console.log('FAIL', m
   const hist0 = (await sql('select count(*)::int n from public.v2_master_history'))[0].n;
   ok(hist0 === 6, 'history has 6 seed rows: ' + hist0);
 
-  // ---- Admin แก้หน่วยงาน → ขึ้นเซิร์ฟเวอร์
-  await go(a1, '#/master/companies');
+  // ---- Admin แก้หน่วยงาน → ขึ้นเซิร์ฟเวอร์ (รหัส + ชื่อเต็ม · ไม่มีบริษัท)
+  await go(a1, '#/master/departments');
   ok(!!(await a1.$('.alert.info')) && !(await a1.$('.alert.error')), 'master page shows server-backed notice');
-  await addDept(a1, 0, 'ฝ่ายใหม่ (เฟส 2)');
-  await fixCo(a1);
+  ok(!(await a1.$('.master-form select[data-k=company]')) && /รหัสหน่วยงาน/.test(await a1.textContent('.master-form thead')) && /ชื่อหน่วยงาน/.test(await a1.textContent('.master-form thead')), 'departments page: code + full name columns, no company');
+  await addDept(a1, 'DEP-NEW', 'ฝ่ายใหม่ (เฟส 2)');
   await a1.click('.master-form button[type=submit]'); await a1.waitForTimeout(700);
-  const firstCo = (await items('companies'))[0].code;
-  ok((await items('departments')).some((d) => d.name === 'ฝ่ายใหม่ (เฟส 2)' && d.company === firstCo), 'department saved on server under its company');
+  ok((await items('departments')).some((d) => d.code === 'DEP-NEW' && d.name === 'ฝ่ายใหม่ (เฟส 2)' && d.company === undefined), 'department saved on server as {code, name} (no company)');
+  await go(a1, '#/master/departments');
+  ok((await a1.$$eval('.master-form tbody tr input[data-k=code]', (x) => x.filter((i) => i.value === 'DEP-NEW' && i.readOnly).length)) === 1, 'saved department code is locked');
   ok(/บันทึกหน่วยงานแล้ว|บันทึก/.test(await a1.textContent('#app')), 'success flash');
 
   // ---- ผู้ใช้อื่นเห็นค่าที่ Admin บันทึก (เครื่อง/เบราว์เซอร์คนละ context)
   // หน่วยงานในฟอร์มงบ = ทุกหน่วยงานในข้อมูลหลัก (Admin เพิ่ม — Admin ตั้งให้ผู้ขอจากหน่วยงานที่เพิ่งบันทึกในข้อมูลหลัก)
-  await sql("update public.v2_profiles set departments = array['ฝ่ายใหม่ (เฟส 2)'], company = 'PBI' where lower(email) = 'biz@example.com'");
+  await sql("update public.v2_profiles set departments = array['DEP-NEW'], company = 'PBI' where lower(email) = 'biz@example.com'");
   const biz = await open('biz@example.com');
   await go(biz, '#/budget/new');
   const opts = await biz.$$eval('[name=department] option', (o) => o.map((x) => x.value));
-  ok(opts.includes('ฝ่ายใหม่ (เฟส 2)') && opts.length > 2, 'business budget form offers every department (incl. the new one): ' + opts.join('|'));
+  ok(opts.includes('DEP-NEW') && opts.length > 2, 'business budget form offers every department (incl. the new one): ' + opts.join('|'));
+  const label = await biz.$eval('[name=department] option[value="DEP-NEW"]', (o) => o.textContent.trim());
+  ok(label === 'DEP-NEW — ฝ่ายใหม่ (เฟส 2)', 'department option shows "code — full name": ' + label);
   await go(biz, '#/master/companies');
   ok(/ไม่มีสิทธิ์จัดการข้อมูลหลัก/.test(await biz.textContent('#app')), 'business cannot open master page');
 
   // ---- บันทึกทับกัน: Admin2 แก้ก่อน → Admin1 บันทึกด้วยค่าเก่าถูกปฏิเสธ
   const a2 = await open('admin2@example.com');
-  await go(a2, '#/master/companies');
-  await addDept(a2, 0, 'โดย Admin2');
-  await fixCo(a2);
+  await go(a2, '#/master/departments');
+  await addDept(a2, 'ADM2', 'โดย Admin2');
   await a2.click('.master-form button[type=submit]'); await a2.waitForTimeout(700);
-  await addDept(a1, 0, 'โดย Admin1');   // a1 ยังอยู่หน้าเดิมที่โหลดค่าเก่าไว้ (ก่อน Admin2 บันทึก)
-  await fixCo(a1);
+  await go(a1, '#/master/departments');
+  await a1.evaluate(() => { window.__stale = true; });
+  await addDept(a1, 'ADM1', 'โดย Admin1');   // a1 ยังอยู่หน้าเดิมที่โหลดค่าเก่าไว้ (ก่อน Admin2 บันทึก)
   await a1.click('.master-form button[type=submit]'); await a1.waitForTimeout(900);
   const txt = await a1.textContent('#app');
   ok(/มีผู้อื่นแก้ข้อมูลหลักนี้ไปก่อน/.test(txt), 'stale save rejected with message');
-  const deps = (await items('departments')).map((d) => d.name);
-  ok(deps.includes('โดย Admin2') && !deps.includes('โดย Admin1'), 'server keeps the other admin change: ' + deps.join('|'));
-  ok((await a1.$$eval('.master-form input[data-k=dept]', (x) => x.map((i) => i.value))).includes('โดย Admin2'), 'page reloaded with the latest list');
+  const deps = (await items('departments')).map((d) => d.code);
+  ok(deps.includes('ADM2') && !deps.includes('ADM1'), 'server keeps the other admin change: ' + deps.join('|'));
+  ok((await a1.$$eval('.master-form input[data-k=code]', (x) => x.map((i) => i.value))).includes('ADM2'), 'page reloaded with the latest list');
   // แก้ซ้ำหลังเห็นค่าล่าสุดได้
-  await addDept(a1, 0, 'โดย Admin1');
-  await fixCo(a1);
+  await addDept(a1, 'ADM1', 'โดย Admin1');
   await a1.click('.master-form button[type=submit]'); await a1.waitForTimeout(700);
-  ok((await items('departments')).some((d) => d.name === 'โดย Admin1'), 'second attempt saves');
+  ok((await items('departments')).some((d) => d.code === 'ADM1'), 'second attempt saves');
+  // แก้ชื่อเต็มของหน่วยงานที่ผู้ใช้สังกัดอยู่ได้ · ลบไม่ได้ · รหัสซ้ำไม่ได้
+  await go(a1, '#/master/departments');
+  await a1.fill('.master-form tbody tr:has(input[data-k=code][value="DEP-NEW"]) input[data-k=name]', 'ฝ่ายใหม่ ชื่อแก้แล้ว');
+  await a1.click('.master-form button[type=submit]'); await a1.waitForTimeout(700);
+  ok((await items('departments')).some((d) => d.code === 'DEP-NEW' && d.name === 'ฝ่ายใหม่ ชื่อแก้แล้ว'), 'full name editable even when the code is in use');
+  await go(a1, '#/master/departments');
+  a1.once('dialog', (d) => d.accept());
+  await a1.click('.master-form tbody tr:has(input[data-k=code][value="DEP-NEW"]) [data-m-remove]'); await a1.waitForTimeout(300);
+  // (หน้าเว็บของ a1 โหลดรายชื่อผู้ใช้ก่อนที่ผู้ใช้จะถูกกำหนดหน่วยงาน จึงยังลบแถวได้ — ฐานข้อมูลเป็นด่านสุดท้ายที่ปฏิเสธ)
+  await a1.click('.master-form button[type=submit]'); await a1.waitForTimeout(800);
+  ok((await items('departments')).some((d) => d.code === 'DEP-NEW') && /ไม่ได้ — ถูกใช้อยู่/.test(await a1.textContent('#app')), 'department used by a user cannot be removed (server refuses)');
+  await go(a1, '#/master/departments');
+  await addDept(a1, 'adm1', 'ซ้ำรหัส');
+  await a1.click('.master-form button[type=submit]'); await a1.waitForTimeout(500);
+  ok(/ซ้ำกัน/.test(await a1.textContent('#app')), 'duplicate department code is rejected');
 
   // ---- เปลี่ยนชื่อบริษัท / ลบ: ส่งขึ้นเซิร์ฟเวอร์ และ business เห็นเมื่อโหลดใหม่
   await go(a1, '#/master/companies');
