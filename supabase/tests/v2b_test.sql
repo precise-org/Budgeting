@@ -225,19 +225,31 @@ select pg_temp.ok((select department from public.v2_profiles where id = '0000000
 select pg_temp.ok((select departments from public.v2_profiles where id = '00000000-0000-0000-0000-000000000009') = array['ฝ่ายผลิต', 'ฝ่าย IT'], 'ธุรการมีได้หลายหน่วยงาน');
 set role authenticated;
 select pg_temp.as_user(5);
+-- สิทธิ์เลือกบริษัท / หน่วยงานของงบ: Biz1 ได้สิทธิ์หน่วยงาน {ฝ่ายวิศวกรรม} · ยังไม่กำหนดบริษัท (ข้อมูลเก่า) = ทุกบริษัท
 select public.v2_save_docs('[{"kind":"budget","id":"bD1","version":0,"data":{"company":"PCC","department":"ฝ่ายวิศวกรรม","ownerId":"00000000-0000-0000-0000-000000000005","code":"D1","state":"draft"}}]');
-select pg_temp.ok(pg_temp.ids(public.v2_load(), 'budget') like '%bD1%', 'Business เลือกบริษัทอื่นได้ งบขึ้นเป็นหน่วยงานของตัวเอง');
-select public.v2_save_docs('[{"kind":"budget","id":"bD2","version":0,"data":{"company":"PBI","department":"ฝ่ายการตลาด","ownerId":"00000000-0000-0000-0000-000000000005","code":"D2","state":"draft"}}]');
-select pg_temp.ok(pg_temp.ids(public.v2_load(), 'budget') like '%bD2%', 'Business เลือกหน่วยงานอื่นนอกสังกัดของตัวเองได้ (สังกัดเป็นแค่ข้อมูล)');
-select public.v2_save_docs('[{"kind":"budget","id":"bD1","version":1,"data":{"company":"PCC","department":"ฝ่ายผลิต","ownerId":"00000000-0000-0000-0000-000000000005","code":"D1","state":"draft"}}]');
-select pg_temp.ok(true, 'แก้งบเปลี่ยนเป็นหน่วยงานอื่นได้');
-select public.v2_save_docs('[{"kind":"budget","id":"bD1","version":2,"data":{"company":"PBI","department":"ฝ่ายวิศวกรรม","ownerId":"00000000-0000-0000-0000-000000000005","code":"D1","state":"draft"}}]');
+select pg_temp.ok(pg_temp.ids(public.v2_load(), 'budget') like '%bD1%', 'Business ที่ยังไม่กำหนดบริษัทที่มีสิทธิ์ เลือกบริษัทอื่นได้ (ข้อมูลเก่าไม่จำกัด)');
+select pg_temp.expect_fail($$select public.v2_save_docs('[{"kind":"budget","id":"bD2","version":0,"data":{"company":"PBI","department":"ฝ่ายการตลาด","ownerId":"00000000-0000-0000-0000-000000000005","code":"D2","state":"draft"}}]')$$, 'หน่วยงานของงบนอกสิทธิ์ของเจ้าของงบไม่ได้', 'หน่วยงานที่เจ้าของงบได้รับสิทธิ์');
+select pg_temp.expect_fail($$select public.v2_save_docs('[{"kind":"budget","id":"bD1","version":1,"data":{"company":"PCC","department":"ฝ่ายผลิต","ownerId":"00000000-0000-0000-0000-000000000005","code":"D1","state":"draft"}}]')$$, 'แก้งบเปลี่ยนเป็นหน่วยงานนอกสิทธิ์ไม่ได้', 'หน่วยงานที่เจ้าของงบได้รับสิทธิ์');
+select public.v2_save_docs('[{"kind":"budget","id":"bD1","version":1,"data":{"company":"PBI","department":"ฝ่ายวิศวกรรม","ownerId":"00000000-0000-0000-0000-000000000005","code":"D1","state":"draft"}}]');
 select pg_temp.ok(true, 'เปลี่ยนบริษัทของงบได้ หน่วยงานคงเดิม');
 select pg_temp.as_user(2);
 select public.v2_save_docs('[{"kind":"budget","id":"bD3","version":0,"data":{"company":"PBI","department":"ฝ่ายวิศวกรรม","ownerId":"00000000-0000-0000-0000-000000000005","code":"D3","state":"pending_open","setup":true}}]');
-select pg_temp.ok(true, 'ผู้คุมงบลงงบให้ Business ด้วยหน่วยงานของเจ้าของงบได้');
-select public.v2_save_docs('[{"kind":"budget","id":"bD4","version":0,"data":{"company":"PBI","department":"ฝ่ายผลิต","ownerId":"00000000-0000-0000-0000-000000000005","code":"D4","state":"pending_open","setup":true}}]');
-select pg_temp.ok(true, 'ผู้คุมงบลงงบให้ Business ด้วยหน่วยงานใดก็ได้');
+select pg_temp.ok(true, 'ผู้คุมงบลงงบให้ Business ด้วยหน่วยงานที่เจ้าของมีสิทธิ์ได้');
+select pg_temp.expect_fail($$select public.v2_save_docs('[{"kind":"budget","id":"bD4","version":0,"data":{"company":"PBI","department":"ฝ่ายผลิต","ownerId":"00000000-0000-0000-0000-000000000005","code":"D4","state":"pending_open","setup":true}}]')$$, 'ผู้คุมงบลงงบด้วยหน่วยงานนอกสิทธิ์ของเจ้าของไม่ได้', 'หน่วยงานที่เจ้าของงบได้รับสิทธิ์');
+-- Business ที่ Admin กำหนดบริษัทที่มีสิทธิ์: เลือกบริษัทของงบได้เฉพาะที่ติ๊กให้
+reset role;
+update public.v2_profiles set companies = array['PBI'] where id = '00000000-0000-0000-0000-000000000005';
+set role authenticated;
+select pg_temp.as_user(5);
+select pg_temp.expect_fail($$select public.v2_save_docs('[{"kind":"budget","id":"bD5","version":0,"data":{"company":"PCC","department":"ฝ่ายวิศวกรรม","ownerId":"00000000-0000-0000-0000-000000000005","code":"D5","state":"draft"}}]')$$, 'Business เลือกบริษัทนอกสิทธิ์ไม่ได้', 'บริษัทที่เจ้าของงบได้รับสิทธิ์');
+select public.v2_save_docs('[{"kind":"budget","id":"bD5","version":0,"data":{"company":"PBI","department":"ฝ่ายวิศวกรรม","ownerId":"00000000-0000-0000-0000-000000000005","code":"D5","state":"draft"}}]');
+select pg_temp.ok(true, 'Business เลือกบริษัทที่ได้สิทธิ์ได้');
+-- งบเดิมที่ไม่ได้แก้บริษัท / หน่วยงาน / เจ้าของ ยังแก้ข้อมูลอื่นได้ (ไม่ถูกกระทบ)
+select public.v2_save_docs('[{"kind":"budget","id":"bD1","version":2,"data":{"company":"PBI","department":"ฝ่ายวิศวกรรม","ownerId":"00000000-0000-0000-0000-000000000005","code":"D1","state":"draft","name":"แก้ชื่อ"}}]');
+select pg_temp.ok(true, 'งบเดิมที่ไม่แตะบริษัท / หน่วยงานแก้ข้อมูลอื่นได้');
+reset role;
+update public.v2_profiles set companies = '{}' where id = '00000000-0000-0000-0000-000000000005';
+set role authenticated;
 
 -- ---------------------------------------------------------------- เรียกตรงๆ ไม่ได้
 select pg_temp.as_user(5);
