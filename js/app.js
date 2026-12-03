@@ -164,7 +164,7 @@
   /** ประเภทการเบิกใช้งบ (CAPEX) และจังหวะที่ตัดงบจริง */
   const USE_TYPES = {
     prpo: { label: 'ซื้อโดยเปิด PR / PO', short: 'PR/PO', cut: 'ตัดงบเมื่อจัดซื้อบันทึก PO (ตามยอด PO) แล้วปิดยอดทันที ส่วนต่างคืนเข้างบ', who: 'จัดซื้อ' },
-    advance: { label: 'Advance (เงินทดรอง)', short: 'Advance', cut: 'ผู้คุมงบอนุมัติ = จ่ายเงินทดรอง · ตัดงบเมื่อ Business / ธุรการเคลียร์เงินทดรองพร้อมใบเสร็จ', who: 'Business / ธุรการ (เคลียร์)' },
+    advance: { label: 'Advance (เงินทดรอง)', short: 'Advance', cut: 'ผู้คุมงบอนุมัติ = จ่ายเงินทดรอง · Business / ธุรการส่งหลักฐานเคลียร์ → ผู้คุมงบตรวจแล้วตัดงบตามยอดที่แจ้ง', who: 'Business / ธุรการ (ส่งหลักฐาน) · ผู้คุมงบ (ตรวจ + ตัดงบ)' },
     reimburse: { label: 'พนักงานสำรองจ่าย', short: 'สำรองจ่าย', cut: 'ตัดงบทันทีเมื่อผู้คุมงบตรวจผ่าน (ปิดยอดอัตโนมัติ)', who: 'ผู้คุมงบ (อัตโนมัติ)' },
     direct: { label: 'จ่ายตรงให้ Supplier', short: 'จ่ายตรง', cut: 'ตัดงบทันทีเมื่อผู้คุมงบตรวจผ่าน (ปิดยอดอัตโนมัติ)', who: 'ผู้คุมงบ (อัตโนมัติ)', hint: 'ค่าแรง · จ้างเหมา · จ่ายรายวัน · ค่าน้ำมัน · Stock' }
   };
@@ -1361,10 +1361,15 @@
   /** จัดซื้อต้องบันทึก PO */
   const needsPO = (r) => r.status === 'approved' && r.useType === 'prpo' && !hasPO(r);
   /** ผู้คุมงบต้องบันทึกการตัดงบหรือปิดยอด */
-  /** รอ Business / ธุรการ เคลียร์เงินทดรอง (กฎตัดงบใหม่ cutRule 2: ผู้คุมงบอนุมัติ = จ่ายเงินทดรองแล้ว) */
-  const needsClear = (r) => r.status === 'approved' && r.cutRule === 2 && r.useType === 'advance';
-  /** ผู้คุมงบต้องบันทึกการตัดงบหรือปิดยอด (ใบกฎเก่า + PR/PO ที่จัดซื้อออก PO แล้วรอผู้คุมงบยืนยันยอด) */
-  const needsCut = (r) => r.status === 'approved' && !needsPO(r) && !needsClear(r);
+  /** ใบเงินทดรอง (กฎตัดงบใหม่ cutRule 2) ที่ผู้คุมงบอนุมัติ = จ่ายเงินทดรองแล้ว และยังไม่ปิดยอด */
+  const isAdvOpen = (r) => r.status === 'approved' && r.cutRule === 2 && r.useType === 'advance';
+  const clearStatus = (r) => (r.clearing && r.clearing.status) || '';
+  /** รอ Business / ธุรการ ส่งหลักฐานเคลียร์เงินทดรอง (ยังไม่ส่ง หรือผู้คุมงบส่งกลับให้แก้) */
+  const needsClear = (r) => isAdvOpen(r) && clearStatus(r) !== 'pending';
+  /** รอผู้คุมงบตรวจหลักฐานเคลียร์ที่ Business ส่งมา (ตรวจผ่าน = ตัดงบ + ปิดยอด) */
+  const needsClearReview = (r) => isAdvOpen(r) && clearStatus(r) === 'pending';
+  /** ผู้คุมงบต้องบันทึกการตัดงบหรือปิดยอด (เฉพาะใบกฎเก่า + PR/PO ที่จัดซื้อออก PO แล้วรอผู้คุมงบยืนยัน) */
+  const needsCut = (r) => r.status === 'approved' && !needsPO(r) && !isAdvOpen(r);
   /** ผู้ขอ (Business) หรือธุรการในบริษัทที่มีสิทธิ์ */
   const isRequesterOrProxy = (r) => { const b = budgetById(r.budgetId); return r.requesterId === me().id || (!!b && b.ownerId === me().id) || proxyOf(b); };
   /** ข้อความสถานะของเอกสาร */
@@ -2360,7 +2365,7 @@
     if (canEditBudgetInfo(b)) actions.push('<a class="btn" href="#/budget/' + b.id + '/info">แก้ไขงบ</a>');
     // งบที่เปิดใช้แล้วไม่ต้องทำ Memo ขอดำเนินการใช้งบอีก (ไม่มีปุ่มที่หัวหน้า — Memo เดิมยังเปิดดูได้ในส่วน "ขอดำเนินการใช้งบครั้งแรก")
     if (!brief && !active && openFlow(b) && groupLead(b).openMemo && b.type === 'CAPEX' && (own || canViewAll() || actsFor(b))) actions.push('<a class="btn" href="#/budget/' + b.id + '/memo' + (canEditOpenMemo(groupLead(b)) ? '' : '?view=1') + '">Memo ขอดำเนินการใช้งบ</a>');
-    if (!brief && !b.setup && (own || canViewAll() || actsFor(b))) actions.push('<a class="btn" href="#/budget/' + b.id + '/form">พิมพ์แบบฟอร์มขออนุมัติ</a>');
+    if (!brief && !b.setup && (own || canViewAll() || actsFor(b))) actions.push('<a class="btn" href="#/budget/' + b.id + '/form">' + (usesApprMemo(b) ? 'พิมพ์แบบฟอร์มขออนุมัติ' : 'สรุปรายการที่ขอ (PDF)') + '</a>');
     if (manageSub) actions.push('<a class="btn" href="#/budget/' + b.id + '/items">จัดการ Item ย่อย</a>');
     if (canEditGl(b)) actions.push('<a class="btn" href="#/budget/' + b.id + '/gl">ใส่ GL Code</a>');
     if (canPlanCashflow(b)) actions.push('<a class="btn" href="#/budget/' + b.id + '/cashflow">' + (hasCashflow(b) ? 'แก้ไข Plan Cashflow' : 'วาง Plan Cashflow') + '</a>');
@@ -2491,7 +2496,25 @@
       evidence += '<div class="alert warn">ร่างนี้คัดลอกมาจาก ' + esc(b.copiedFrom) + ' — <a href="#/budget/' + b.id + '/edit">แก้ไขร่าง</a> ตรวจรหัสโครงการ (ระบบเติม -COPY ไว้) ปีงบประมาณ ชื่อ และวงเงิน แล้วกด "บันทึกและสร้างงบ" ก่อน จึงจะแนบเอกสารอนุมัติและส่งให้ผู้คุมงบตรวจได้</div>';
     } else if (editable && b.incomplete) {
       evidence += '<div class="alert warn">ร่างนี้ยังกรอกไม่ครบ — <a href="#/budget/' + b.id + '/edit">แก้ไขร่าง</a> ให้ครบแล้วกด "บันทึกและสร้างงบ" ก่อน จึงจะแนบหลักฐานและส่งอนุมัติได้</div>';
+    } else if (editable && usesApprMemo(b)) {
+      // OPEX ที่ Business สร้างเอง: ทำ Memo → พิมพ์ให้ผู้อนุมัติเซ็น → แนบไฟล์ที่เซ็นแล้ว → ส่งผู้คุมงบตรวจ (แทนการกรอกเลขที่เอกสาร / ผู้อนุมัติเอง)
+      const am = b.apprMemo;
+      const afiles = b.attachments || [];
+      evidence += '<form id="submitBudget" data-id="' + b.id + '" data-memo="' + (am ? esc(am.no) : '') + '"><ol class="open-steps">' +
+        '<li class="' + (am ? 'done' : 'current') + '"><strong>1. ทำ Memo ขออนุมัติงบ OPEX (ใส่รายละเอียด)</strong><span>' + (am ? 'เลขที่ ' + esc(am.no) + ' · ' : '') +
+          '<a href="#/budget/' + b.id + '/memo">' + (am ? 'แก้ไข Memo' : 'ทำ Memo') + '</a>' + (am ? ' · <a href="#/budget/' + b.id + '/memo?view=1">ฉบับพิมพ์ / บันทึก PDF</a>' : '') + '</span></li>' +
+        '<li class="' + (am && !afiles.length ? 'current' : am ? 'done' : '') + '"><strong>2. พิมพ์ให้ผู้อนุมัติเซ็น แล้วแนบไฟล์ Memo ที่เซ็นแล้ว (PDF หรือรูปภาพ)</strong>' +
+          (am ? '<div class="field">' + attachList(afiles, { del: true, empty: 'ยังไม่ได้แนบ Memo ที่เซ็นแล้ว' }) +
+            '<label class="btn small file-btn">+ แนบ Memo ที่เซ็นแล้ว<input type="file" id="budgetFiles" accept="application/pdf,image/png,image/jpeg" multiple hidden></label></div>' : '') + '</li>' +
+        '<li class="' + (am && afiles.length ? 'current' : '') + '"><strong>3. ส่งให้ผู้คุมงบตรวจสอบ</strong>' +
+          (am ? '<div class="actions"><button class="btn primary" type="submit"' + (afiles.length ? '' : ' disabled') + '>ส่งให้ผู้คุมงบตรวจสอบ</button>' +
+            (afiles.length ? '' : '<span class="guard-hint">ต้องแนบ Memo ที่ผู้อนุมัติเซ็นแล้วก่อน</span>') + '</div>' : '') + '</li></ol></form>';
     } else if (editable) {
+      // CAPEX ที่ Business เริ่มขอเอง: สรุปรายการที่ขอเป็นเอกสาร (บันทึกเป็น PDF) ไปแนบประกอบการขออนุมัติ / วาระที่ประชุม
+      if (b.type === 'CAPEX' && !b.setup) {
+        evidence += '<div class="alert info">ดาวน์โหลดเอกสารสรุปรายการที่ขอ (' + (b.items || []).length + ' รายการ · รวม ' + money(budgetTotal(b)) + ' บาท) ไปแนบประกอบการขออนุมัติ ' +
+          '<a class="btn small" href="#/budget/' + b.id + '/form">สรุปรายการที่ขอ (PDF)</a></div>';
+      }
       evidence += '<form id="submitBudget" data-id="' + b.id + '"><div class="form-grid">' +
         '<label class="field"><span>' + ap.date + '</span><input name="meetingDate" type="date" value="' + esc((b.meeting && b.meeting.date) || '') + '"></label>' +
         '<label class="field"><span>' + ap.no + '</span><input name="meetingNo" placeholder="' + ap.noEx + '" value="' + esc((b.meeting && b.meeting.no) || '') + '"></label>' +
@@ -2500,6 +2523,9 @@
         '<div class="field"><span>' + ap.file + ' (PDF หรือรูปภาพ)</span>' + attachList(b.attachments, { del: true, empty: ap.empty }) +
         '<label class="btn small file-btn">+ แนบไฟล์<input type="file" id="budgetFiles" accept="application/pdf,image/png,image/jpeg" multiple hidden></label></div>' +
         '<div class="actions"><button class="btn primary" type="submit">ส่งให้ผู้คุมงบตรวจสอบ</button><button class="btn" type="button" id="saveMeeting">บันทึกข้อมูล' + (ap.exec ? 'การอนุมัติ' : 'มติ') + 'ไว้ก่อน</button></div></form>';
+    } else if (usesApprMemo(b) && b.apprMemo) {
+      evidence += '<p>Memo เลขที่ ' + esc(b.apprMemo.no) + apprMetaText(ap, b.meeting) + ' · <a href="#/budget/' + b.id + '/memo?view=1">เปิด Memo</a></p>' +
+        attachList(b.attachments, { empty: 'ยังไม่ได้แนบ Memo ที่เซ็นแล้ว' });
     } else {
       evidence += (b.meeting && b.meeting.no
         ? '<p>' + esc(b.meeting.no) + apprMetaText(ap, b.meeting) + (b.meeting.note ? ' · ' + esc(b.meeting.note) : '') + '</p>'
@@ -2543,7 +2569,7 @@
         '<p class="muted small-note" style="margin:var(--s-2) 0 0">สถานะ: ' + esc(BUDGET_STATE[state]) + '</p></div>';
     }
     if (state === 'review' && can('budget.verify')) {
-      side += '<div class="card decision"><h3 class="side-title">' + ap.verify + ' (อนุมัติงบ)</h3>' +
+      side += '<div class="card decision"><h3 class="side-title">' + (usesApprMemo(b) && b.apprMemo ? 'ตรวจ Memo ขออนุมัติงบ' : ap.verify) + ' (อนุมัติงบ)</h3>' +
         '<p class="muted small-note" style="margin:0 0 var(--s-3)">ตรวจว่า' + (ap.exec ? 'เอกสารอนุมัติของผู้บริหาร' : 'มติ') + 'ตรงกับวงเงินและรายการในคำขอ ผู้คุมงบแก้ตัวงบไม่ได้ ถ้าไม่ตรงให้ส่งกลับ</p>' +
         '<form id="verifyBudget" data-id="' + b.id + '"><label class="field"><span>หมายเหตุ (จำเป็นเมื่อส่งกลับ)</span><textarea name="comment" rows="3"></textarea></label>' +
         '<div class="actions"><button class="btn primary" type="submit" data-verify="active">' + (b.type === 'CBS' ? 'ตรวจผ่านและเปิดใช้งบ' : 'ตรวจผ่าน (อนุมัติ)') + '</button>' +
@@ -2600,10 +2626,12 @@
     if (sub) {
       const b = budgetById(sub.dataset.id);
       const keepMeeting = () => {
+        if (!sub.elements.meetingNo) return; // OPEX ที่ใช้ Memo ไม่มีช่องกรอกเลขที่ / ผู้อนุมัติ — ระบบเติมจาก Memo ตอนส่ง
         b.meeting = { date: sub.elements.meetingDate.value, no: sub.elements.meetingNo.value.trim(), note: sub.elements.meetingNote.value.trim(),
           by: sub.elements.meetingBy ? sub.elements.meetingBy.value.trim() : '' };
       };
-      sub.querySelector('#budgetFiles').addEventListener('change', async (e) => {
+      const budgetFilesIn = sub.querySelector('#budgetFiles'); // OPEX ที่ใช้ Memo: ช่องแนบไฟล์โผล่หลังทำ Memo แล้วเท่านั้น
+      if (budgetFilesIn) budgetFilesIn.addEventListener('change', async (e) => {
         const files = await readFiles(e.target, 'resolution');
         if (!files.length) return;
         keepMeeting();
@@ -2623,7 +2651,8 @@
         save();
         go('#/budget/' + b.id);
       });
-      sub.querySelector('#saveMeeting').addEventListener('click', () => {
+      const saveMeetingBtn = sub.querySelector('#saveMeeting');
+      if (saveMeetingBtn) saveMeetingBtn.addEventListener('click', () => {
         keepMeeting();
         addHistory(b, apprOf(b.type).exec ? 'บันทึกข้อมูลการอนุมัติ' : 'บันทึกข้อมูลมติ', b.meeting.no, 'งบ ' + b.code);
         save();
@@ -2635,13 +2664,21 @@
         keepMeeting();
         const errors = [];
         const ap = apprOf(b.type);
-        if (!b.meeting.no) errors.push('กรุณาระบุ' + ap.no);
-        if (ap.exec && !b.meeting.by) errors.push('กรุณาระบุ' + ap.by);
-        if (!b.attachments.length) errors.push('กรุณาแนบ' + ap.file);
+        const viaMemo = usesApprMemo(b);
+        if (viaMemo) {
+          if (!b.apprMemo) errors.push('กรุณาทำ Memo ขออนุมัติงบ OPEX ก่อน');
+          if (!(b.attachments || []).length) errors.push('กรุณาแนบไฟล์ Memo ที่ผู้อนุมัติเซ็นแล้ว');
+        } else {
+          if (!b.meeting.no) errors.push('กรุณาระบุ' + ap.no);
+          if (ap.exec && !b.meeting.by) errors.push('กรุณาระบุ' + ap.by);
+          if (!b.attachments.length) errors.push('กรุณาแนบ' + ap.file);
+        }
         if (errors.length) { alert(errors.join('\n')); return; }
+        // เติมข้อมูลหลักฐานจาก Memo (เลขที่ Memo / ผู้อนุมัติ) ให้รายงาน / ส่งออกยังอ่านได้เหมือนเดิม
+        if (viaMemo) b.meeting = { date: today(), no: b.apprMemo.no, note: '', by: ((b.apprMemo.doc || {}).approvers || [])[0] || (b.apprMemo.doc || {}).signerName || '' };
         b.state = 'review';
         b.submittedAt = new Date().toISOString();
-        addHistory(b, ap.exec ? 'แนบเอกสารอนุมัติผู้บริหารและส่งให้ผู้คุมงบตรวจสอบ' : 'แนบมติที่ประชุมและส่งให้ผู้คุมงบตรวจสอบ', b.meeting.no, 'งบ ' + b.code);
+        addHistory(b, viaMemo ? 'แนบ Memo ที่ผู้อนุมัติเซ็นแล้วและส่งให้ผู้คุมงบตรวจสอบ' : ap.exec ? 'แนบเอกสารอนุมัติผู้บริหารและส่งให้ผู้คุมงบตรวจสอบ' : 'แนบมติที่ประชุมและส่งให้ผู้คุมงบตรวจสอบ', b.meeting.no, 'งบ ' + b.code);
         save();
         setFlash('success', 'ส่งงบ ' + b.code + ' ให้ผู้คุมงบตรวจสอบแล้ว');
         go('#/budget/' + b.id);
@@ -2742,6 +2779,13 @@
   const groupMembers = (lead) => ((lead.openMemo && lead.openMemo.group) || [lead.id]).map(budgetById).filter(Boolean);
   const canOpenBudget = (b) => openFlow(b) && waitingOpen(b) && b.ownerId === me().id && can('request.create') && !isProxy() && !needsItems(b) && groupLead(b) === b;
   const canEditOpenMemo = (b) => b.type === 'CAPEX' && canOpenBudget(b);
+  /**
+   * Memo ขออนุมัติงบ OPEX (Business สร้างงบเอง): เก็บที่ b.apprMemo = { no, doc, createdAt } — ไฟล์ Memo ที่ผู้อนุมัติเซ็นแล้วอยู่ใน b.attachments (slot resolution)
+   * ขั้นตอนเหมือน Memo ขอเปิดใช้งบของ CAPEX: ทำ Memo → พิมพ์ / บันทึก PDF → ผู้อนุมัติเซ็น → แนบไฟล์ที่เซ็นแล้ว → ส่งผู้คุมงบตรวจ
+   */
+  const memoKeyOf = (b) => (b.type === 'CBS' ? 'apprMemo' : 'openMemo');
+  const usesApprMemo = (b) => b.type === 'CBS' && !b.setup;
+  const canEditApprMemo = (b) => usesApprMemo(b) && !b.incomplete && actsFor(b) && (b.state === 'draft' || b.state === 'returned');
 
   /** ส่วน "ขอดำเนินการใช้งบครั้งแรก" ในหน้างบ */
   function openSection(b, own) {
@@ -2910,12 +2954,22 @@
       reviewers: mp.reviewers.slice(),
       approvers: mp.approvers.slice()
     };
-    return { b, r: { memoDoc: (b.openMemo || {}).doc }, total, items, amt, defaults };
+    if (b.type === 'CBS') {
+      Object.assign(defaults, {
+        subject: 'ขออนุมัติงบประมาณดำเนินงาน (OPEX) ' + b.code + ' ' + b.name,
+        ref: 'งบดำเนินงาน (OPEX) ประจำปี ' + b.fiscalYear,
+        background: 'ตามที่' + (b.department ? ' ' + b.department + ' ' : ' ') + cname(b.company) + ' มีความจำเป็นต้องใช้งบดำเนินงาน (OPEX) ประจำปี ' + b.fiscalYear +
+          ' สำหรับ ' + b.code + ' ' + b.name + ' กรอบวงเงินรวมทั้งสิ้น ' + amt(total) + (b.note ? '\n\n' + b.note : ''),
+        consider: 'เพื่อให้สามารถดำเนินงานตามแผนได้ จึงขออนุมัติงบประมาณดำเนินงาน (OPEX) ' + b.code + ' ' + b.name + ' วงเงิน ' + amt(total) + ' ตามรายการดังต่อไปนี้'
+      });
+    }
+    return { b, r: { memoDoc: (b[memoKeyOf(b)] || {}).doc }, total, items, amt, defaults };
   }
   const openMemoDocOf = (b) => memoDocOf(openMemoModel(b));
 
   /** Memo ขอดำเนินการใช้งบ — โครงเดียวกับ Memo ขอเบิกใช้งบ (หัวกระดาษ / ตารางหัว / ตารางผู้ลงนาม) */
   function openMemoHtml(b, edit) {
+    const opex = b.type === 'CBS';
     const M = openMemoModel(b);
     const d = memoDocOf(M);
     const text = (v) => esc(v || '').replace(/\n/g, '<br>');
@@ -2936,7 +2990,7 @@
       '<table class="memo-head"><tbody>' +
       '<tr><td><div class="mh-row"><span class="lbl">เรียน</span><div class="mh-val">' + (edit ? area('to', 2, 'ชื่อ (ตำแหน่ง) และบริษัท — บรรทัดละรายการ') : String(d.to || '').split('\n').map(esc).join('<br>')) + '</div></div></td>' +
       '<td class="memo-date"><div class="mh-row"><span class="lbl lbl-s">วันที่</span><div class="mh-val">' + inp('date', 'วันที่', 'mf-date') + '</div></div>' +
-        '<div class="mh-row"><span class="lbl lbl-s">เลขที่</span><div class="mh-val">' + esc((b.openMemo || {}).no || '........') + '</div></div>' +
+        '<div class="mh-row"><span class="lbl lbl-s">เลขที่</span><div class="mh-val">' + esc((b[memoKeyOf(b)] || {}).no || '........') + '</div></div>' +
         '<div class="mh-row mh-sub"><span class="lbl lbl-s">งบ</span><div class="mh-val">' + esc(groupMembers(groupLead(b)).map((x) => x.code).join(', ')) + '</div></div></td></tr>' +
       '<tr><td colspan="2"><div class="mh-row"><span class="lbl">เรื่อง</span><div class="mh-val">' + inp('subject', 'เรื่อง') + '</div></div></td></tr>' +
       '<tr><td colspan="2"><div class="mh-row"><span class="lbl">สำเนาถึง</span><div class="mh-val">' + inp('cc', 'ผู้รับสำเนา (คั่นด้วย ,)') + '</div></div></td></tr>' +
@@ -2950,15 +3004,15 @@
       rows.map((it, i) => '<tr><td class="center">' + (i + 1) + '</td><td>' + esc(it.code + ' ' + it.name) +
         '</td>' +
         '<td class="num">' + money(it.amount !== undefined && M.items.length ? itemTotal(it) : it.amount) + '</td></tr>').join('') +
-      '<tr><td></td><td><strong>รวมวงเงินที่ขอดำเนินการใช้งบ</strong></td><td class="num"><strong>' + money(M.total) + '</strong></td></tr></tbody></table>' +
-      '<p>จึงขออนุมัติดำเนินการใช้งบประมาณ รวมเป็นเงินทั้งสิ้น ' + esc(M.amt(M.total)) + '</p>' +
-      (edit ? '<p class="mf-note no-print">รายการและวงเงินดึงจากงบที่ผู้คุมงบลงไว้ — ถ้าไม่ถูกต้องให้แจ้งผู้คุมงบแก้ไขงบ</p>' : '') +
+      '<tr><td></td><td><strong>' + (opex ? 'รวมวงเงินที่ขออนุมัติ' : 'รวมวงเงินที่ขอดำเนินการใช้งบ') + '</strong></td><td class="num"><strong>' + money(M.total) + '</strong></td></tr></tbody></table>' +
+      '<p>' + (opex ? 'จึงขออนุมัติงบประมาณ' : 'จึงขออนุมัติดำเนินการใช้งบประมาณ') + ' รวมเป็นเงินทั้งสิ้น ' + esc(M.amt(M.total)) + '</p>' +
+      (edit ? '<p class="mf-note no-print">' + (opex ? 'รายการและวงเงินดึงจากงบที่ขออนุมัติ — ถ้าไม่ถูกต้องให้แก้ไขงบก่อน' : 'รายการและวงเงินดึงจากงบที่ผู้คุมงบลงไว้ — ถ้าไม่ถูกต้องให้แจ้งผู้คุมงบแก้ไขงบ') + '</p>' : '') +
       '<p class="memo-close">จึงเรียนมาเพื่อโปรดพิจารณาลงนาม</p>' +
       '<div class="memo-signoff"><div>ขอแสดงความนับถือ</div><div class="memo-sig-line"></div>' +
       '<div>(' + inp('signerName', 'ชื่อผู้ลงนามเสนอ', 'mf-center') + ')</div><div>' + inp('signerTitle', 'ตำแหน่ง', 'mf-center') + '</div></div>' +
       signTable('reviewers', 'ทบทวน และให้ความเห็นชอบ') +
       signTable('approvers', 'ผู้พิจารณาอนุมัติ') +
-      (edit ? '' : '<p class="note no-print">เมื่อผู้บริหารลงนามแล้ว ให้สแกน / ถ่ายรูป แนบในหน้างบ (ขอดำเนินการใช้งบครั้งแรก) แล้วส่งให้ผู้คุมงบตรวจ</p>') +
+      (edit ? '' : '<p class="note no-print">' + (opex ? 'เมื่อผู้อนุมัติลงนามแล้ว ให้สแกน / ถ่ายรูป แนบในหน้างบ (หัวข้อหลักฐานการอนุมัติ) แล้วส่งให้ผู้คุมงบตรวจสอบ' : 'เมื่อผู้บริหารลงนามแล้ว ให้สแกน / ถ่ายรูป แนบในหน้างบ (ขอดำเนินการใช้งบครั้งแรก) แล้วส่งให้ผู้คุมงบตรวจ') + '</p>') +
       '</article>';
   }
 
@@ -2966,19 +3020,24 @@
   function viewOpenMemo(id, params) {
     const b0 = budgetById(id);
     if (!b0) return notFound();
-    const b = groupLead(b0); // งบที่รวม Memo ใช้ Memo ของงบหลัก
-    if (!openFlow(b) || b.type !== 'CAPEX') return '<div class="alert error">Memo ขอดำเนินการใช้งบใช้กับงบ CAPEX ที่ถึงขั้นเปิดใช้งบแล้วเท่านั้น</div>';
-    const editable = canEditOpenMemo(b);
-    if (!b.openMemo && !editable) return '<div class="alert info">ยังไม่มี Memo ขอดำเนินการใช้งบ</div>';
+    const opex = b0.type === 'CBS';
+    const b = opex ? b0 : groupLead(b0); // งบที่รวม Memo ใช้ Memo ของงบหลัก
+    if (opex ? !usesApprMemo(b) : (!openFlow(b) || b.type !== 'CAPEX')) {
+      return '<div class="alert error">' + (opex ? 'Memo ขออนุมัติงบ OPEX ใช้กับงบ OPEX ที่ Business สร้างขออนุมัติเองเท่านั้น' : 'Memo ขอดำเนินการใช้งบใช้กับงบ CAPEX ที่ถึงขั้นเปิดใช้งบแล้วเท่านั้น') + '</div>';
+    }
+    const editable = opex ? canEditApprMemo(b) : canEditOpenMemo(b);
+    const mem = b[memoKeyOf(b)];
+    const mTitle = opex ? 'Memo ขออนุมัติงบ OPEX' : 'Memo ขอดำเนินการใช้งบ';
+    if (!mem && !editable) return '<div class="alert info">ยังไม่มี ' + mTitle + '</div>';
     if (editable && !(params && params.get('view'))) {
-      return '<div class="page-head no-print"><div><h1>Memo ขอดำเนินการใช้งบ · ' + esc(b.code) + '</h1>' +
+      return '<div class="page-head no-print"><div><h1>' + mTitle + ' · ' + esc(b.code) + '</h1>' +
         '<div class="page-sub">ขอดำเนินการใช้งบ CAPEX ครั้งแรกต้องมี Memo ที่ผู้บริหารเซ็น — กรอกในช่องตามโครงแบบฟอร์ม Memo ของบริษัท แล้วกด "บันทึกและดูฉบับพิมพ์"' +
-        (b.openMemo ? '' : ' (ระบบออกเลขที่ Memo เมื่อบันทึกครั้งแรก)') + '</div></div></div>' +
+        (mem ? '' : ' (ระบบออกเลขที่ Memo เมื่อบันทึกครั้งแรก)') + '</div></div></div>' +
         takeFlash() +
         '<form id="memoDocForm" data-kind="budget" data-id="' + b.id + '">' +
         '<div class="actions no-print memo-toolbar"><button class="btn primary" type="submit" data-mf-go="view">บันทึกและดูฉบับพิมพ์</button>' +
         '<button class="btn" type="submit" data-mf-go="stay">บันทึก</button>' +
-        (b.openMemo && b.openMemo.doc ? '<button class="btn" type="button" id="memoDocReset">ใช้ค่าเริ่มต้นจากระบบ</button>' : '') +
+        (mem && mem.doc ? '<button class="btn" type="button" id="memoDocReset">ใช้ค่าเริ่มต้นจากระบบ</button>' : '') +
         '<a class="btn" href="#/budget/' + b.id + '">กลับไปที่งบ</a></div>' +
         openMemoHtml(b, true) + '</form>';
     }
@@ -4618,17 +4677,18 @@
     const isCapex = b.type === 'CAPEX';
     const tr = (k, v) => '<tr><th style="width:30%">' + k + '</th><td>' + v + '</td></tr>';
     const rows = b.structure === 'project'
-      ? '<tr><td>1</td><td>งบรวมทั้งโครงการ (ยังไม่แยกรายการย่อย)</td><td class="num">' + money(budgetTotal(b)) + '</td></tr>'
-      : ledgerItems(b).map((i, n) => '<tr><td>' + (n + 1) + '</td><td>' + esc(i.code + ' ' + i.name) +
-        '</td><td class="num">' + money(itemTotal(i)) + '</td></tr>').join('');
-    return '<div class="actions no-print" style="margin:0 0 1rem"><button class="btn primary" onclick="window.print()">พิมพ์ / บันทึกเป็น PDF</button></div>' +
-      '<div class="alert info no-print">แบบฟอร์มชั่วคราว — จะปรับตามแบบฟอร์มจริงที่ทีมผู้ใช้ส่งมา</div>' +
+      ? '<tr><td>1</td><td>งบรวมทั้งโครงการ (ยังไม่แยกรายการย่อย)</td><td class="num">-</td><td class="num">-</td><td class="num">' + money(budgetTotal(b)) + '</td></tr>'
+      : ledgerItems(b).map((i, n) => '<tr><td>' + (n + 1) + '</td><td>' + esc(i.code + ' ' + i.name) + (i.qty ? '<div class="muted">' + esc(i.qty + ' ' + (i.unit || '')) + '</div>' : '') +
+        '</td><td class="num">' + money(i.amount) + '</td><td class="num">' + money(i.vat || 0) + '</td><td class="num">' + money(itemTotal(i)) + '</td></tr>').join('');
+    return '<div class="actions no-print" style="margin:0 0 1rem"><button class="btn primary" onclick="window.print()">ดาวน์โหลด / พิมพ์ (บันทึกเป็น PDF)</button>' +
+      '<a class="btn" href="#/budget/' + b.id + '">กลับไปที่งบ</a></div>' +
+      '<div class="alert info no-print">กด "ดาวน์โหลด / พิมพ์" แล้วเลือก "บันทึกเป็น PDF" ในหน้าต่างพิมพ์ — นำไฟล์ไปแนบประกอบการขออนุมัติ' + (isCapex ? ' / วาระที่ประชุม' : '') + ' (รูปแบบเอกสารอาจปรับตามแบบฟอร์มจริงที่ทีมผู้ใช้ส่งมา)</div>' +
       '<article class="doc"><header><div><h1>' + esc(companyMap()[b.company] || b.company) + '</h1><div class="doc-sub">' + (isCapex ? 'แบบขออนุมัติงบประมาณ ' : 'แบบขออนุมัติงบประมาณ (เสนอผู้บริหาร) ') +
       (isCapex ? '(งบลงทุน CAPEX)' : '(งบดำเนินงาน OPEX)') + '</div></div><div class="docno">ปีงบประมาณ <strong>' + esc(b.fiscalYear) + '</strong><br>พิมพ์วันที่ ' + fmtDay(new Date().toISOString()) + '</div></header>' +
       '<div class="section"><table><tbody>' + tr('รหัสโครงการ', esc(b.code)) + tr('ชื่อโครงการ', esc(b.name)) + tr('หน่วยงาน', esc(deptLabel(b.department))) +
       tr('ผู้ขออนุมัติ (Business)', esc(ownerLabel(b))) + tr('ความจำเป็น / หมายเหตุ', esc(b.note || '-')) + '</tbody></table></div>' +
-      '<div class="section"><h2>รายการที่ขออนุมัติ</h2><table><thead><tr><th style="width:2rem">#</th><th>รายการ</th><th class="num">วงเงิน (รวม VAT)</th></tr></thead><tbody>' + rows +
-      '<tr><th colspan="2" class="right">รวมทั้งสิ้น</th><td class="num"><strong>' + money(budgetTotal(b)) + '</strong></td></tr></tbody></table></div>' +
+      '<div class="section"><h2>รายการที่ขออนุมัติ</h2><table><thead><tr><th style="width:2rem">#</th><th>รายการ</th><th class="num">ก่อน VAT</th><th class="num">VAT</th><th class="num">วงเงิน (รวม VAT)</th></tr></thead><tbody>' + rows +
+      '<tr><th colspan="4" class="right">รวมทั้งสิ้น (' + esc(bahtText(budgetTotal(b))) + ')</th><td class="num"><strong>' + money(budgetTotal(b)) + '</strong></td></tr></tbody></table></div>' +
       '<div class="section"><h2>' + apprOf(b.type).result + '</h2><table><tbody>' +
       tr(isCapex ? 'มติ' : 'ผลการพิจารณา', '☐ อนุมัติเต็มจำนวน &nbsp; ☐ อนุมัติบางส่วน จำนวน ........................ บาท &nbsp; ☐ ไม่อนุมัติ') +
       tr(isCapex ? 'ครั้งที่ / วันที่ประชุม' : 'วันที่อนุมัติ', '.......................................') + tr('หมายเหตุ', '<br><br>') + '</tbody></table></div>' +
@@ -5163,7 +5223,7 @@
     const nowIso = new Date().toISOString();
     if (r.useType === 'advance') {
       r.advance = { date: nowIso.slice(0, 10), amount: r.amount, by: me().id, at: nowIso, auto: true };
-      addEvent(r, 'จ่ายเงินทดรอง (ผู้คุมงบอนุมัติ)', money(r.amount) + ' บาท — รอ Business / ธุรการเคลียร์ตามใบเสร็จ');
+      addEvent(r, 'จ่ายเงินทดรอง (ผู้คุมงบอนุมัติ)', money(r.amount) + ' บาท — รอ Business / ธุรการส่งหลักฐานเคลียร์ให้ผู้คุมงบตรวจ');
     } else if (r.useType === 'reimburse' || r.useType === 'direct') {
       const kind = CUT_FOR_TYPE[r.useType];
       r.cuts = (r.cuts || []).concat({ id: nextId('x'), kind, date: nowIso.slice(0, 10), amount: r.amount, note: 'ตัดงบอัตโนมัติเมื่อผู้คุมงบตรวจผ่าน', by: me().id, at: nowIso, attachments: [], asset: 0, expense: 0, ref: '', auto: true });
@@ -5281,6 +5341,48 @@
   const CUT_CLOSES = { clear: true, reimburse: true, po: true }; // PO: จัดซื้อบันทึก PO ใบแรก → ตัดงบตามยอด PO และปิดยอดทันที (ส่วนต่างคืนเข้างบ)
   const cutPerm = (r) => (r.useType === 'prpo' ? 'po.record' : 'cut.record');
 
+  /** ส่วนหลักฐานเคลียร์เงินทดรอง (กฎใหม่): สถานะ + ข้อมูลที่ Business แจ้ง + ฟอร์มส่ง / ปุ่มตรวจของผู้คุมงบ */
+  function clearStatusHtml(r) {
+    const cl = r.clearing || null;
+    const st = clearStatus(r);
+    const mine = isRequesterOrProxy(r);
+    const ctl = can('cut.record');
+    const info = cl ? '<dl class="kv"><dt>ยอดที่ใช้จริง</dt><dd>' + money(cl.amount) + ' บาท</dd><dt>วันที่เคลียร์</dt><dd>' + fmtDay(cl.date) + '</dd>' +
+      '<dt>เลขที่ใบเสร็จ</dt><dd>' + esc(cl.ref || '-') + '</dd><dt>ผู้ส่ง</dt><dd>' + esc(userName(cl.by)) + ' · ' + fmtDate(cl.at) + '</dd>' +
+      (cl.note ? '<dt>หมายเหตุ</dt><dd>' + esc(cl.note) + '</dd>' : '') + '</dl>' + attachList(cl.attachments, { empty: 'ไม่มีหลักฐานแนบ' }) : '';
+    let h = '';
+    if (st === 'pending') {
+      h += '<div class="alert info">ส่งหลักฐานเคลียร์เงินทดรองแล้ว — รอผู้คุมงบตรวจ (ตรวจผ่านแล้วงบจะถูกตัดตามยอดที่แจ้ง และปิดยอด)</div>' + info;
+      if (ctl) {
+        h += '<form id="clearReviewForm" class="cut-form" data-id="' + r.id + '"><h3>ตรวจหลักฐานเคลียร์เงินทดรอง</h3>' +
+          '<p class="muted small-note">ผู้คุมงบแก้ยอดไม่ได้ — ตรวจหลักฐานให้ตรงกับยอดที่ Business แจ้ง ถ้าไม่ตรงให้ส่งกลับพร้อมเหตุผล</p>' +
+          '<label class="field"><span>เหตุผล (จำเป็นเมื่อส่งกลับ)</span><input name="reason"></label>' +
+          '<div class="actions"><button class="btn ok" type="submit" data-act="approve">ตรวจผ่าน — ตัดงบ ' + money(cl.amount) + ' บาท และปิดยอด</button>' +
+          '<button class="btn bad" type="submit" data-act="return">ส่งกลับให้ Business แก้</button></div></form>';
+      }
+      return h;
+    }
+    if (st === 'returned') {
+      h += '<div class="alert warn">ผู้คุมงบส่งหลักฐานเคลียร์กลับให้แก้ไข: ' + esc(cl.returnReason || '-') + '</div>' + info;
+    } else if (mine) {
+      h += '<div class="alert warn">รอ ' + esc(userName(r.requesterId)) + ' (หรือธุรการ) เคลียร์เงินทดรอง — กรอกยอดที่ใช้จริง แนบใบเสร็จ / หลักฐาน แล้วส่งให้ผู้คุมงบตรวจ งบจะถูกตัดหลังผู้คุมงบตรวจผ่าน</div>';
+    } else {
+      h += '<div class="alert info">รอ ' + esc(userName(r.requesterId)) + ' (หรือธุรการ) ส่งหลักฐานเคลียร์เงินทดรองให้ผู้คุมงบตรวจ</div>';
+    }
+    if (mine) {
+      const v = cl || {};
+      h += '<form id="clearForm" class="cut-form" data-id="' + r.id + '"><h3>ส่งหลักฐานเคลียร์เงินทดรอง (ให้ผู้คุมงบตรวจก่อนตัดงบ)</h3><div class="row">' +
+        '<label class="field"><span>เลขที่ใบเสร็จ / ใบแจ้งหนี้</span><input name="ref" value="' + esc(v.ref || '') + '"></label>' +
+        '<label class="field"><span>วันที่เคลียร์</span><input name="date" type="date" required value="' + esc(v.date || today()) + '"></label>' +
+        '<label class="field"><span>ยอดใช้จริงตามใบเสร็จ (รวม VAT)</span><input name="amount" type="number" min="0.01" step="0.01" class="right" required value="' + (v.amount || '') + '"></label></div>' +
+        '<label class="field"><span>หมายเหตุ (จำเป็นถ้ายอดเกินที่ขอ)</span><input name="note" value="' + esc(v.note || '') + '"></label>' +
+        '<div class="field"><span>แนบหลักฐาน ใบเสร็จ / ใบกำกับภาษี (จำเป็น)</span><input type="file" name="files" accept="application/pdf,image/png,image/jpeg" multiple></div>' +
+        (cl && (cl.attachments || []).length ? '<p class="muted small-note">ไฟล์เดิมที่แนบไว้ยังอยู่ — แนบเพิ่มได้ ถ้าต้องการเปลี่ยนไฟล์ให้ส่งไฟล์ใหม่ทับ (ไฟล์ใหม่จะใช้แทนไฟล์เดิมทั้งหมด)</p>' : '') +
+        '<div class="actions"><button class="btn primary" type="submit">' + (st === 'returned' ? 'ส่งหลักฐานใหม่ให้ผู้คุมงบตรวจ' : 'ส่งหลักฐานให้ผู้คุมงบตรวจ') + '</button></div></form>';
+    }
+    return h;
+  }
+
   /** การตัดงบของใบเบิกใช้งบ CAPEX ตามประเภท */
   function cutPanel(r) {
     const t = r.useType || 'direct';
@@ -5289,7 +5391,7 @@
     const cut = cutTotal(r);
     // กฎใหม่: เงินทดรองเคลียร์โดย Business / ธุรการ (ผู้ขอ) · กฎเก่า / PR-PO ใช้สิทธิ์เดิม
     const clearByBusiness = r.cutRule === 2 && t === 'advance';
-    const canCut = !closed && (clearByBusiness ? isRequesterOrProxy(r) && !!r.advance : can(cutPerm(r)) && (t !== 'advance' || r.advance));
+    const canCut = !closed && !clearByBusiness && can(cutPerm(r)) && (t !== 'advance' || r.advance);
     let html = '<h2>การตัดงบ · ' + esc(USE_TYPES[t].label) + '</h2><section class="card cut-card">' +
       '<p class="muted small-note" style="margin:0 0 var(--s-3)">' + esc(USE_TYPES[t].cut) + ' · ผู้บันทึก: ' + esc(USE_TYPES[t].who) + '</p>' +
       '<div class="cut-summary"><div><span>ขอไว้</span><strong>' + money(r.amount) + '</strong></div>' +
@@ -5300,7 +5402,7 @@
     if (t === 'advance') {
       if (r.advance) {
         html += '<p class="cut-step done">✓ จ่ายเงินทดรองแล้ว ' + money(r.advance.amount) + ' บาท · ' + fmtDay(r.advance.date) + ' · ' + esc(userName(r.advance.by)) + (r.advance.auto ? ' (ผู้คุมงบอนุมัติ = จ่ายเงินทดรอง)' : '') + '</p>' +
-          (clearByBusiness && !closed ? '<div class="alert ' + (isRequesterOrProxy(r) ? 'warn' : 'info') + '">รอ ' + esc(userName(r.requesterId)) + ' (หรือธุรการ) เคลียร์เงินทดรองตามใบเสร็จ — งบจะถูกตัดตามยอดที่เคลียร์</div>' : '');
+          (clearByBusiness && !closed ? clearStatusHtml(r) : '');
       } else if (!closed && can('cut.record')) {
         html += '<form id="advForm" class="cut-form" data-id="' + r.id + '"><h3>ขั้นที่ 1: จ่ายเงินทดรอง</h3><div class="row">' +
           '<label class="field"><span>วันที่จ่าย</span><input name="date" type="date" required value="' + today() + '"></label>' +
@@ -5381,6 +5483,62 @@
         addEvent(r, 'จ่ายเงินทดรอง', money(amount) + ' บาท');
         save();
         setFlash('success', 'บันทึกการจ่ายเงินทดรอง ' + money(amount) + ' บาทแล้ว — ตัดงบเมื่อเคลียร์ตามใบเสร็จ');
+        go('#/request/' + r.id);
+      });
+    }
+    // เงินทดรอง (กฎใหม่): Business / ธุรการส่งหลักฐานเคลียร์ให้ผู้คุมงบตรวจ
+    const clf = document.getElementById('clearForm');
+    if (clf) {
+      clf.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const r = requestById(clf.dataset.id);
+        const f = clf.elements;
+        const amount = round2(f.amount.value);
+        const note = f.note.value.trim();
+        if (!(amount > 0)) { alert('ยอดที่ใช้จริงต้องมากกว่า 0'); return; }
+        if (amount > r.amount + 0.005 && !note) { alert('ยอดใช้จริงเกินที่ขอ ' + money(round2(amount - r.amount)) + ' บาท — กรุณาระบุหมายเหตุ'); return; }
+        const files = await readFiles(f.files, 'clear');
+        if (f.files.files.length && !files.length) return;
+        const prev = r.clearing || {};
+        const attachments = files.length ? files : (prev.attachments || []);
+        if (!attachments.length) { alert('ต้องแนบหลักฐานการเคลียร์ (ใบเสร็จ / ใบกำกับภาษี) อย่างน้อย 1 ไฟล์ก่อนส่งให้ผู้คุมงบตรวจ'); return; }
+        r.clearing = { date: f.date.value, amount, ref: f.ref.value.trim(), note, attachments, by: me().id, at: new Date().toISOString(), status: 'pending' };
+        addEvent(r, prev.status === 'returned' ? 'ส่งหลักฐานเคลียร์เงินทดรองใหม่ให้ผู้คุมงบตรวจ' : 'ส่งหลักฐานเคลียร์เงินทดรองให้ผู้คุมงบตรวจ',
+          'ยอดใช้จริง ' + money(amount) + ' บาท' + (r.clearing.ref ? ' · ' + r.clearing.ref : ''));
+        if (!save()) return;
+        setFlash('success', 'ส่งหลักฐานเคลียร์เงินทดรอง ' + money(amount) + ' บาทให้ผู้คุมงบตรวจแล้ว — งบจะถูกตัดหลังผู้คุมงบตรวจผ่าน');
+        go('#/request/' + r.id);
+      });
+    }
+    // ผู้คุมงบตรวจหลักฐานเคลียร์: ผ่าน = ตัดงบตามยอดที่ Business แจ้ง + ปิดยอด · ไม่ผ่าน = ส่งกลับ
+    const crf = document.getElementById('clearReviewForm');
+    if (crf) {
+      let act = 'approve';
+      crf.querySelectorAll('button[data-act]').forEach((b) => b.addEventListener('click', () => { act = b.dataset.act; }));
+      crf.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const r = requestById(crf.dataset.id);
+        const cl = r && r.clearing;
+        if (!cl || cl.status !== 'pending') return;
+        const reason = crf.elements.reason.value.trim();
+        if (act === 'return') {
+          if (!reason) { alert('ส่งกลับต้องระบุเหตุผล'); return; }
+          cl.status = 'returned'; cl.returnReason = reason; cl.returnedBy = me().id; cl.returnedAt = new Date().toISOString();
+          addEvent(r, 'ส่งหลักฐานเคลียร์เงินทดรองกลับให้แก้ไข', reason);
+          if (!save()) return;
+          setFlash('success', 'ส่งหลักฐานเคลียร์กลับให้ ' + userName(cl.by) + ' แก้ไขแล้ว');
+          go('#/request/' + r.id);
+          return;
+        }
+        if (!confirm('ตรวจหลักฐานแล้ว ตัดงบ ' + money(cl.amount) + ' บาท และปิดยอด ' + (r.docNo || r.no) + ' ?')) return;
+        const c = { id: nextId('x'), kind: 'clear', date: cl.date, amount: cl.amount, note: cl.note || '', by: me().id, at: new Date().toISOString(),
+          attachments: cl.attachments || [], asset: 0, expense: 0, ref: cl.ref || '', clearedBy: cl.by };
+        cl.status = 'approved'; cl.reviewedBy = me().id; cl.reviewedAt = c.at;
+        r.cuts = (r.cuts || []).concat(c);
+        addEvent(r, 'ตรวจหลักฐานเคลียร์เงินทดรองผ่าน — ตัดงบ', money(cl.amount) + ' บาท' + (cl.ref ? ' · ' + cl.ref : ''));
+        closeRequest(r, cl.note || '');
+        if (!save()) return;
+        setFlash('success', 'ตรวจผ่านแล้ว — ตัดงบ ' + money(cl.amount) + ' บาท และปิดยอด' + (r.closed.returned ? ' (คืน ' + money(r.closed.returned) + ' บาทเข้างบ)' : ''));
         go('#/request/' + r.id);
       });
     }
@@ -5966,7 +6124,7 @@
     const reset = document.getElementById('memoDocReset');
     if (reset) reset.addEventListener('click', () => {
       if (!confirm('ล้างข้อความที่กรอกไว้ แล้วใช้ค่าเริ่มต้นจากคำขอและข้อมูลหลัก?')) return;
-      if (isBudget) delete ob.openMemo.doc; else delete r.memoDoc;
+      if (isBudget) delete ob[memoKeyOf(ob)].doc; else delete r.memoDoc;
       save();
       render();
     });
@@ -5983,12 +6141,13 @@
       const doc = {};
       MEMO_DOC_KEYS.forEach((k) => { doc[k] = k === 'reviewers' || k === 'approvers' ? list(k) : val(k); });
       if (isBudget) {
-        const first = !ob.openMemo;
-        if (first) ob.openMemo = { no: nextMemoNo(ob.type), files: [], createdAt: new Date().toISOString() };
-        ob.openMemo.doc = doc;
-        addHistory(ob, (first ? 'ทำ' : 'แก้ไข') + ' Memo ขอดำเนินการใช้งบ', '', ob.openMemo.no);
+        const key = memoKeyOf(ob);
+        const first = !ob[key];
+        if (first) ob[key] = { no: nextMemoNo(ob.type), files: [], createdAt: new Date().toISOString() };
+        ob[key].doc = doc;
+        addHistory(ob, (first ? 'ทำ' : 'แก้ไข') + (ob.type === 'CBS' ? ' Memo ขออนุมัติงบ OPEX' : ' Memo ขอดำเนินการใช้งบ'), '', ob[key].no);
         save();
-        setFlash('success', 'บันทึก Memo ' + ob.openMemo.no + ' แล้ว' + (goView ? ' — พิมพ์ให้ผู้บริหารเซ็น แล้วแนบไฟล์ที่เซ็นแล้วในหน้างบ' : ''));
+        setFlash('success', 'บันทึก Memo ' + ob[key].no + ' แล้ว' + (goView ? ' — พิมพ์ให้' + (ob.type === 'CBS' ? 'ผู้อนุมัติ' : 'ผู้บริหาร') + 'เซ็น แล้วแนบไฟล์ที่เซ็นแล้วในหน้างบ' : ''));
         if (goView) go('#/budget/' + ob.id + '/memo?view=1'); else render();
         return;
       }
@@ -6296,6 +6455,8 @@
     if (can('request.decide')) tasks.push(task('คำขอเบิกใช้งบรอตรวจสอบ', inbox(u).length, '#/tasks?tab=requests'));
     if (can('po.record')) tasks.push(task('รอออก PO', db.requests.filter((r) => reqScoped(r) && needsPO(r)).length, '#/tasks?tab=po'));
     if (can('cut.record')) {
+      const crv = db.requests.filter((r) => reqScoped(r) && needsClearReview(r));
+      tasks.push(task('รอตรวจหลักฐานเคลียร์เงินทดรอง', crv.length, '#/tasks?tab=clearreview', 'Business ส่งหลักฐานแล้ว — ตรวจผ่านเพื่อตัดงบและปิดยอด'));
       // กฎตัดงบใหม่ไม่มีงานนี้ของผู้คุมงบแล้ว (ตัดงบ + ปิดยอดอัตโนมัติ) — แสดงเฉพาะเมื่อมีใบเก่าตกค้าง
       const cuts = db.requests.filter((r) => reqScoped(r) && needsCut(r));
       if (cuts.length) tasks.push(task('รอตัดงบ / ปิดยอด', cuts.length, '#/tasks?tab=cuts', cuts.length ? 'รวม ' + money(cuts.reduce((s2, r) => s2 + Math.max(r.amount - cutTotal(r), 0), 0)) + ' บาท' : ''));
@@ -6308,7 +6469,7 @@
     }
     if (can('request.create')) {
       tasks.push(task('วาง / ปรับ Plan Cashflow', cashflowTodo().length, '#/tasks?tab=cashflow', 'งบ CAPEX ที่ใช้จริง + แผนที่เหลือยังไม่เท่าวงเงิน (วางได้ตั้งแต่ผู้คุมงบลงงบให้)'),
-        task('รอเคลียร์เงินทดรอง', mineReq.filter(needsClear).length, '#/tasks?tab=clear', 'ผู้คุมงบอนุมัติแล้ว — เคลียร์ตามใบเสร็จเพื่อตัดงบ'),
+        task('รอเคลียร์เงินทดรอง', mineReq.filter(needsClear).length, '#/tasks?tab=clear', 'ผู้คุมงบอนุมัติแล้ว — ส่งหลักฐานเคลียร์ (รวมที่ผู้คุมงบส่งกลับ) ให้ผู้คุมงบตรวจก่อนตัดงบ'),
         task('คำขอของฉันที่รอผู้คุมงบตรวจสอบ', mineReq.filter((r) => r.status === 'pending').length, '#/tasks?tab=waiting'),
         task('ส่งกลับแก้ไข', mineReq.filter((r) => r.status === 'rejected').length + db.budgets.filter((b) => actsFor(b) && b.state === 'returned').length, '#/tasks?tab=fix'),
         task('ออกใบเบิกใช้งบแล้ว รอปิดยอด', mineReq.filter((r) => r.status === 'approved').length, '#/tasks?tab=open'));
@@ -7034,7 +7195,7 @@
 
   function nextCutStep(r) {
     if (r.useType === 'prpo') return 'ยืนยันยอด PO และปิดยอด';
-    if (r.useType === 'advance') return r.advance ? 'เคลียร์เงินทดรอง' : 'จ่ายเงินทดรอง';
+    if (r.useType === 'advance') return !r.advance ? 'จ่ายเงินทดรอง' : needsClearReview(r) ? 'ตรวจหลักฐานเคลียร์ → ตัดงบ + ปิดยอด' : clearStatus(r) === 'returned' ? 'รอ Business แก้หลักฐานเคลียร์' : 'รอ Business ส่งหลักฐานเคลียร์';
     if (r.useType === 'reimburse') return 'จ่ายคืนพนักงาน';
     return cutTotal(r) > 0 ? 'บันทึกจ่ายงวดถัดไป / ปิดยอด' : 'บันทึกการจ่ายเงิน';
   }
@@ -7095,6 +7256,10 @@
       add('po', 'รอออก PO', true, 'ใบเบิกใช้งบประเภท PR/PO ที่ผู้คุมงบอนุมัติแล้ว — บันทึกเลข PR/PO และยอด PO — ระบบตัดงบและปิดยอดให้ทันที (ผู้คุมงบไม่ต้องทำอะไรต่อ)',
         [sec('', db.requests.filter((r) => reqScoped(r) && needsPO(r)), (l) => cutQueueTable(l, false))]);
     }
+    if (has('cut.record')) {
+      add('clearreview', 'รอตรวจหลักฐานเคลียร์เงินทดรอง', true, 'Business / ธุรการส่งหลักฐานเคลียร์เงินทดรองแล้ว — ตรวจให้ตรงกับยอดที่แจ้ง ตรวจผ่านแล้วระบบตัดงบและปิดยอด · ไม่ตรงให้ส่งกลับพร้อมเหตุผล (ผู้คุมงบแก้ยอดเองไม่ได้)',
+        [sec('', db.requests.filter((r) => reqScoped(r) && needsClearReview(r)), (l) => cutQueueTable(l, true))]);
+    }
     // แท็บนี้ไม่ใช่งานปกติของผู้คุมงบอีกแล้ว (กฎตัดงบใหม่ตัดงบ + ปิดยอดอัตโนมัติ) — โผล่เฉพาะเมื่อมีใบเก่าตกค้างที่ยังไม่ถูกย้ายเข้ากฎใหม่
     if (has('cut.record') && db.requests.some((r) => reqScoped(r) && needsCut(r))) {
       add('cuts', 'รอตัดงบ / ปิดยอด (ใบเก่าตกค้าง)', true, 'ใบเบิกใช้งบที่ออกก่อนกฎตัดงบใหม่และยังไม่ปิดยอด (กฎใหม่ไม่ต้องให้ผู้คุมงบตัดงบ / ปิดยอดแล้ว)',
@@ -7116,13 +7281,14 @@
       add('waiting', 'รอผู้คุมงบ', false, 'ส่งแล้ว รอผู้คุมงบตรวจสอบ', [
         sec('งบ', mineB.filter((b) => b.state === 'review' || b.state === 'open_review'), myBudgetTable),
         sec('คำขอเบิกใช้งบ', mineR.filter((r) => r.status === 'pending'), (l) => requestTable(l, true)),
+        sec('หลักฐานเคลียร์เงินทดรอง (รอผู้คุมงบตรวจ)', mineR.filter(needsClearReview), (l) => cutQueueTable(l, false)),
         sec('คำขอเพิ่มงบ', mineC.filter((c) => c.state === 'review'), changeQueueTable)]);
       add('cashflow', 'Plan Cashflow', true, 'งบ CAPEX ที่ผู้คุมงบลงให้แล้ว (ยังไม่เปิดใช้งบก็วางแผนได้) แต่ ใช้จริงของเดือนที่ผ่านมา + แผนเดือนนี้เป็นต้นไป ไม่เท่าวงเงิน (ขาดหรือเกิน) — วางแผนการใช้เงินของงบทั้งก้อนรายเดือนให้เท่าวงเงิน (ผ่านเดือนไปแล้ว ยอดใช้จริงไม่ตรงแผน งานนี้จะกลับมาให้ปรับแผนเดือนที่เหลือ)',
         [sec('', cashflowTodo(), cashflowTable)]);
-      add('clear', 'รอเคลียร์เงินทดรอง', true, 'ผู้คุมงบอนุมัติ = จ่ายเงินทดรองแล้ว — Business / ธุรการเคลียร์ตามใบเสร็จ งบจะถูกตัดตามยอดที่เคลียร์',
+      add('clear', 'รอเคลียร์เงินทดรอง', true, 'ผู้คุมงบอนุมัติ = จ่ายเงินทดรองแล้ว — Business / ธุรการส่งหลักฐานเคลียร์ (ใบเสร็จ) ให้ผู้คุมงบตรวจ · ถ้าผู้คุมงบส่งกลับ แก้แล้วส่งใหม่ — งบจะถูกตัดตามยอดที่เคลียร์',
         [sec('', mineR.filter(needsClear), (l) => cutQueueTable(l, false))]);
       add('open', 'รอปิดยอด', false, 'ออกใบเบิกใช้งบแล้ว รอออก PO / เคลียร์เงินทดรอง และปิดยอด',
-        [sec('', mineR.filter((r) => r.status === 'approved' && !needsClear(r)), (l) => requestTable(l, true))]);
+        [sec('', mineR.filter((r) => r.status === 'approved' && !needsClear(r) && !needsClearReview(r)), (l) => requestTable(l, true))]);
     }
     return tabs;
   }
@@ -7847,6 +8013,10 @@
       if (!f) return;
       markReq(f, ['meetingNo', 'meetingBy']);
       f.querySelectorAll('input[type="file"]').forEach((el) => { const fld = el.closest('.field'); if (fld) fld.classList.add('req'); });
+      if (f.dataset.memo !== undefined) { // OPEX ที่ใช้ Memo: ต้องมี Memo + ไฟล์ที่เซ็นแล้ว
+        guard(f, [{ btn: 'button[type="submit"]', missing: (form) => [!form.dataset.memo && 'Memo ขออนุมัติงบ', !fileCount(form) && 'ไฟล์ Memo ที่เซ็นแล้ว'] }]);
+        return;
+      }
       guard(f, [{ btn: 'button[type="submit"]', missing: (form) => [
         !filled(form.elements.meetingNo) && (form.elements.meetingBy ? 'เลขที่เอกสารอนุมัติ' : 'เลขที่มติ'),
         form.elements.meetingBy && !filled(form.elements.meetingBy) && 'ผู้บริหารที่อนุมัติ',
@@ -8372,7 +8542,7 @@
   // ข้อมูลหลัก (db.master) ไม่อยู่ในชั้นนี้ — เก็บแยกที่ v2_master (loadRemoteMaster / bindMaster)
   // แอปแก้ข้อมูลใน db แล้วเรียก save() ตามเดิม → save() ตั้งเวลาให้ syncPush() ส่งเฉพาะเอกสารที่เปลี่ยน (เทียบกับ snapshot ล่าสุดที่ตรงกับเซิร์ฟเวอร์)
   // เลขเวอร์ชันสคีมาที่เว็บนี้ต้องการ — ต้องเท่ากับ v2_schema_version() ใน supabase/schema_v2b.sql (ตรวจด้วย supabase/tests/check_schema.js)
-  const SCHEMA_VERSION = 24;
+  const SCHEMA_VERSION = 25;
   let schemaStale = false; // ฐานข้อมูลยังไม่ได้รันสคีมาล่าสุด → แสดงแถบเตือน
   async function checkSchemaVersion() {
     try {
