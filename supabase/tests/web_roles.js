@@ -24,7 +24,7 @@ const PROBES = [
   ['verify', 'ตรวจผ่านงบที่รออนุมัติ', '#/budget/orv', '#verifyBudget'],
   ['decision', 'อนุมัติ/ส่งกลับใบเบิก', '#/request/rq1', '#decisionForm'],
   ['po', 'บันทึก PO ใบ PR/PO', '#/request/rq2', '#cutForm'],
-  ['clear', 'เคลียร์เงินทดรอง', '#/request/rq3', '#cutForm'],
+  ['clear', 'ส่งหลักฐานเคลียร์เงินทดรอง', '#/request/rq3', '#clearForm'],
   ['open', 'เปิดใช้งบครั้งแรก', '#/budget/cpo', '#openBudget, a[href="#/budget/cpo/memo"], #submitOpexConfirm'],
   ['admin', 'จัดการผู้ใช้ / บทบาท', '#/admin', '.users-table, #userForm, .role-list, .perm-matrix'],
   ['master', 'ข้อมูลหลัก', '#/master', '.edit-table'],

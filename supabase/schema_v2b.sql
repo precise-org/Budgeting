@@ -262,7 +262,7 @@ declare
   can_po boolean := 'po.record' = any (perms);
   -- บัญชีล้วน: มีสิทธิ์ใส่ GL แต่ไม่มีสิทธิ์เขียนงบด้านอื่นเลย → แก้งบได้เฉพาะ GL Code ของ Item
   gl_only boolean := 'gl.manage' = any (perms) and not (perms && array['budget.create', 'budget.manage', 'budget.verify', 'budget.adjust', 'request.create', 'business.proxy']);
-  typ text; use_type text; rule2 boolean;
+  typ text; use_type text; rule2 boolean; cl_o text; cl_n text;
   old_cuts jsonb; new_cuts jsonb; c jsonb; kind_c text;
   req_ok boolean;
   cf_bad text;
@@ -497,8 +497,16 @@ begin
         end if;
       elsif kind_c = 'clear' then
         if rule2 then
-          if not (use_type = 'advance' and st_o = 'approved' and jsonb_typeof(p_old -> 'advance') = 'object' and (me = coalesce(p_old ->> 'requesterId', '') or is_owner or is_proxy)) then
-            raise exception 'เคลียร์เงินทดรองได้เฉพาะผู้ขอ (Business) หรือธุรการ หลังผู้คุมงบอนุมัติ = จ่ายเงินทดรองแล้ว' using errcode = '42501';
+          -- v25: Business ส่งหลักฐานเคลียร์ (clearing) → ผู้คุมงบตรวจแล้วตัดงบตามยอดที่ Business แจ้ง + ปิดยอด
+          if not (use_type = 'advance' and st_o = 'approved' and st_n = 'closed' and can_cut and jsonb_typeof(p_old -> 'advance') = 'object'
+                  and coalesce(p_old -> 'clearing' ->> 'status', '') = 'pending') then
+            raise exception 'ตัดงบเคลียร์เงินทดรองได้เฉพาะผู้คุมงบ หลัง Business ส่งหลักฐานเคลียร์แล้ว (ตัดงบ = ปิดยอดพร้อมกัน)' using errcode = '42501';
+          end if;
+          if jsonb_typeof(p_old -> 'clearing' -> 'attachments') is distinct from 'array' or jsonb_array_length(p_old -> 'clearing' -> 'attachments') = 0 then
+            raise exception 'ตัดงบเคลียร์เงินทดรองไม่ได้ — Business ยังไม่แนบหลักฐานการเคลียร์' using errcode = '42501';
+          end if;
+          if abs(public._v2_num(c ->> 'amount') - public._v2_num(p_old -> 'clearing' ->> 'amount')) > 0.005 then
+            raise exception 'ยอดตัดงบต้องเท่ากับยอดที่ Business แจ้งเคลียร์ (ไม่ตรง = ส่งกลับให้ Business แก้)' using errcode = '42501';
           end if;
         elsif not (can_cut and st_o = 'approved') then
           raise exception 'บันทึกการเคลียร์เงินทดรอง (ใบก่อนใช้กฎใหม่) ได้เฉพาะผู้คุมงบ' using errcode = '42501';
@@ -523,6 +531,42 @@ begin
       raise exception 'จ่ายเงินทดรองได้เฉพาะตอนผู้คุมงบอนุมัติ' using errcode = '42501';
     end if;
 
+    -- v25: หลักฐานการเคลียร์เงินทดรอง (clearing) — Business / ธุรการส่ง · ผู้คุมงบตรวจ (อนุมัติ = ตัดงบ + ปิดยอด / ส่งกลับ)
+    if coalesce(p_new -> 'clearing', 'null'::jsonb) is distinct from coalesce(p_old -> 'clearing', 'null'::jsonb) then
+      cl_o := coalesce(p_old -> 'clearing' ->> 'status', '');
+      cl_n := coalesce(p_new -> 'clearing' ->> 'status', '');
+      if not (use_type = 'advance' and rule2 and st_o = 'approved' and jsonb_typeof(p_old -> 'advance') = 'object') then
+        raise exception 'หลักฐานเคลียร์เงินทดรองบันทึกได้เฉพาะใบเงินทดรองที่ผู้คุมงบอนุมัติแล้ว (ยังไม่ปิดยอด)' using errcode = '42501';
+      end if;
+      if cl_n = 'pending' and cl_o in ('', 'returned') then
+        -- Business / ธุรการ ส่ง (ครั้งแรก หรือส่งใหม่หลังถูกส่งกลับ) — ต้องมียอด + แนบหลักฐาน
+        if not (st_n = 'approved' and (me = coalesce(p_old ->> 'requesterId', '') or is_owner or is_proxy)) then
+          raise exception 'ส่งหลักฐานเคลียร์เงินทดรองได้เฉพาะผู้ขอ (Business) หรือธุรการ' using errcode = '42501';
+        end if;
+        if public._v2_num(p_new -> 'clearing' ->> 'amount') <= 0 then
+          raise exception 'ระบุยอดที่ใช้จริงในการเคลียร์เงินทดรอง (ต้องมากกว่า 0)' using errcode = '42501';
+        end if;
+        if jsonb_typeof(p_new -> 'clearing' -> 'attachments') is distinct from 'array' or jsonb_array_length(p_new -> 'clearing' -> 'attachments') = 0 then
+          raise exception 'ต้องแนบหลักฐานการเคลียร์เงินทดรองอย่างน้อย 1 ไฟล์ก่อนส่งให้ผู้คุมงบตรวจ' using errcode = '42501';
+        end if;
+      elsif cl_n = 'returned' and cl_o = 'pending' then
+        -- ผู้คุมงบส่งกลับ — ต้องมีเหตุผล
+        if not (st_n = 'approved' and can_cut) then
+          raise exception 'ส่งกลับหลักฐานเคลียร์เงินทดรองได้เฉพาะผู้คุมงบ' using errcode = '42501';
+        end if;
+        if btrim(coalesce(p_new -> 'clearing' ->> 'returnReason', '')) = '' then
+          raise exception 'ส่งกลับหลักฐานเคลียร์ต้องระบุเหตุผล' using errcode = '42501';
+        end if;
+      elsif cl_n = 'approved' and cl_o = 'pending' then
+        -- ผู้คุมงบตรวจผ่าน — ต้องปิดยอดพร้อมตัดงบในครั้งเดียวกัน
+        if not (st_n = 'closed' and can_cut) then
+          raise exception 'ตรวจหลักฐานเคลียร์ผ่านได้เฉพาะผู้คุมงบ (ตัดงบ + ปิดยอดพร้อมกัน)' using errcode = '42501';
+        end if;
+      else
+        raise exception 'เปลี่ยนสถานะหลักฐานเคลียร์เงินทดรองจาก "%" เป็น "%" ไม่ได้ — ไม่ถูกขั้นตอน', cl_o, cl_n using errcode = '42501';
+      end if;
+    end if;
+
     -- สถานะ
     if st_o is distinct from st_n and st_o in ('memo', 'pending', 'rejected', 'approved', 'closed', 'cancelled') then
       if st_o = 'pending' and st_n = 'approved' and rule2 and use_type = 'advance' and jsonb_typeof(p_new -> 'advance') is distinct from 'object' then
@@ -541,10 +585,10 @@ begin
         or (st_o in ('rejected', 'memo') and st_n = 'pending' and (me = coalesce(p_old ->> 'requesterId', '') or is_owner or is_proxy))
         or (st_o = 'pending' and st_n = 'memo' and (me = coalesce(p_old ->> 'requesterId', '') or is_owner or is_proxy))
         or (st_o in ('memo', 'pending', 'rejected') and st_n = 'cancelled' and (me = coalesce(p_old ->> 'requesterId', '') or is_owner or is_proxy or can_decide))   -- ใบที่ออกเอกสารแล้ว (approved) ยกเลิกไม่ได้
-        -- ปิดยอด: PR/PO = ผู้คุมงบ (หรือจัดซื้อ) · เงินทดรอง (กฎใหม่) = ปิดพร้อมการเคลียร์ของ Business / ธุรการ · ใบเก่า = ผู้คุมงบ
+        -- ปิดยอด: PR/PO = ผู้คุมงบ (หรือจัดซื้อ) · เงินทดรอง (กฎใหม่) = ผู้คุมงบตรวจหลักฐานเคลียร์ที่ Business ส่งแล้วตัดงบ + ปิดพร้อมกัน · ใบเก่า = ผู้คุมงบ
         or (st_o = 'approved' and st_n = 'closed' and use_type = 'prpo' and (can_cut or can_po))
-        or (st_o = 'approved' and st_n = 'closed' and use_type = 'advance' and rule2
-            and (me = coalesce(p_old ->> 'requesterId', '') or is_owner or is_proxy)
+        or (st_o = 'approved' and st_n = 'closed' and use_type = 'advance' and rule2 and can_cut
+            and coalesce(p_old -> 'clearing' ->> 'status', '') = 'pending' and coalesce(p_new -> 'clearing' ->> 'status', '') = 'approved'
             and exists (select 1 from jsonb_array_elements(new_cuts) n where n ->> 'kind' = 'clear'))
         or (st_o = 'approved' and st_n = 'closed' and not rule2 and (can_cut or can_po))
       ) then
@@ -849,6 +893,6 @@ grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(time
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 24 $$;
+language sql immutable set search_path = public as $$ select 25 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;
