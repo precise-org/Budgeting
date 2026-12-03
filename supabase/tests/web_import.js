@@ -19,7 +19,7 @@ const csv = (rows) => Buffer.from(rows.map((r) => r.map((c) => '"' + String(c).r
   const sql = (q, p) => fake.admin('sql', { sql: q, params: p });
   await sql('truncate public.v2_master, public.v2_master_history, public.v2_docs, public.v2_log, public.v2_counters');
   await sql('delete from public.v2_profiles'); await sql('delete from auth.users');
-  await sql(`insert into public.v2_master (key, items) values ('companies', '[{"code":"PBI","name":"บริษัท ก"}]'), ('departments', '[{"name":"ฝ่ายเอ","company":"PBI"}]')`);
+  await sql(`insert into public.v2_master (key, items) values ('companies', '[{"code":"PBI","name":"บริษัท ก"}]'), ('departments', '[{"name":"ฝ่ายเอ","company":"PBI"},{"code":"ฝ่ายบี","name":"ฝ่ายบีชื่อเต็ม"}]')`);
   const ids = {};
   const mk = async (k, email, name, role, dept) => {
     const u = await fake.admin('user', { email, password: 'Passw0rd1' });
@@ -103,6 +103,18 @@ const csv = (rows) => Buffer.from(rows.map((r) => r.map((c) => '"' + String(c).r
   ok(gx1.length === 2 && gx1.every((x) => x.bad && /ซ้ำในไฟล์ 2 แถว/.test(x.text)), 'Governance: ID ซ้ำในไฟล์ → ผิดทั้ง 2 แถว — ' + JSON.stringify(gx1.map((x) => x.text.slice(0, 80))));
   ok(g1.some((x) => x.code === 'GX-2' && !x.bad) && g1.some((x) => x.code === 'CP-A' && x.bad && /มีอยู่แล้วในระบบ/.test(x.text)), 'Governance: GX-2 พร้อมนำเข้า · CP-A ซ้ำกับในระบบ');
   ok(await count() === 1, 'Governance: เลือกได้ 1 งบ (GX-2)');
+  // ---- หน่วยงานในไฟล์: ใส่รหัสหรือชื่อเต็มก็ได้ (เก็บเป็นรหัส) · ไม่มีในข้อมูลหลัก = ผิด
+  await go('#/budget/import');
+  const byName = csv([H,
+    ['CAPEX', y, 'CP-N', 'งบหน่วยงานชื่อเต็ม', 'ฝ่ายบีชื่อเต็ม', 'บิสหนึ่ง', 'CP-N-01', 'รายการ', 500],
+    ['CAPEX', y, 'CP-Z', 'งบหน่วยงานที่ไม่มี', 'ฝ่ายที่ไม่มี', 'บิสหนึ่ง', 'CP-Z-01', 'รายการ', 500]]);
+  await p.setInputFiles('#importFile', { name: 'dept.csv', mimeType: 'text/csv', buffer: byName }); await p.waitForTimeout(1200);
+  const rn = await rowOf('CP-N'), rz = await rowOf('CP-Z');
+  ok(rn && !rn.disabled && rn.checked, 'หน่วยงานใส่ชื่อเต็ม (ฝ่ายบีชื่อเต็ม) → พร้อมนำเข้า');
+  ok(rz && rz.disabled && /ไม่พบหน่วยงาน/.test(rz.text), 'หน่วยงานที่ไม่มีในข้อมูลหลัก → ผิด: ' + (rz && rz.text.slice(0, 120)));
+  await p.click('#importGo'); await p.waitForTimeout(2000);
+  const dn = (await sql("select data ->> 'department' as d, department from public.v2_docs where kind = 'budget' and data ->> 'code' = 'CP-N'"))[0];
+  ok(dn && dn.d === 'ฝ่ายบี' && dn.department === 'ฝ่ายบี', 'ชื่อเต็มในไฟล์ถูกเก็บเป็นรหัสหน่วยงาน — ได้ ' + JSON.stringify(dn));
   ok(errs.length === 0, 'ไม่มี JS error ' + errs.join('|'));
   await b.close(); await fake.close();
   console.log('pass', pass, 'fail', fail);
