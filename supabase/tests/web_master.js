@@ -68,12 +68,12 @@ const ok = (c, m) => { if (c) pass += 1; else { fail += 1; console.log('FAIL', m
   ok(/บันทึกหน่วยงานแล้ว|บันทึก/.test(await a1.textContent('#app')), 'success flash');
 
   // ---- ผู้ใช้อื่นเห็นค่าที่ Admin บันทึก (เครื่อง/เบราว์เซอร์คนละ context)
-  // หน่วยงานในฟอร์มงบ = หน่วยงานของเจ้าของงบ (Admin ตั้งให้ผู้ขอจากหน่วยงานที่เพิ่งบันทึกในข้อมูลหลัก)
+  // หน่วยงานในฟอร์มงบ = ทุกหน่วยงานในข้อมูลหลัก (Admin เพิ่ม — Admin ตั้งให้ผู้ขอจากหน่วยงานที่เพิ่งบันทึกในข้อมูลหลัก)
   await sql("update public.v2_profiles set departments = array['ฝ่ายใหม่ (เฟส 2)'], company = 'PBI' where lower(email) = 'biz@example.com'");
   const biz = await open('biz@example.com');
   await go(biz, '#/budget/new');
   const opts = await biz.$$eval('[name=department] option', (o) => o.map((x) => x.value));
-  ok(opts.length === 1 && opts[0] === 'ฝ่ายใหม่ (เฟส 2)', 'business budget form offers only the owner own department: ' + opts.join('|'));
+  ok(opts.includes('ฝ่ายใหม่ (เฟส 2)') && opts.length > 2, 'business budget form offers every department (incl. the new one): ' + opts.join('|'));
   await go(biz, '#/master/companies');
   ok(/ไม่มีสิทธิ์จัดการข้อมูลหลัก/.test(await biz.textContent('#app')), 'business cannot open master page');
 

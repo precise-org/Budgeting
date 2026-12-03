@@ -1841,14 +1841,14 @@
     const mainItems = (x) => (x.type === 'CBS' ? sortedItems(x).filter((it) => depth(it) === 0) : x.items);
     const v = b || (copySrc ? {
       type: copySrc.type, structure: copySrc.structure || 'items', company: copySrc.company, fiscalYear: copySrc.fiscalYear, code: '', name: copySrc.name,
-      department: deptsOf(user(setup || isProxy() ? copySrc.ownerId : u.id)).includes(copySrc.department) ? copySrc.department : '', ownerId: setup || isProxy() ? copySrc.ownerId : u.id, ownerName: setup ? copySrc.ownerName || '' : '', note: copySrc.note || '',
+      department: copySrc.department || '', ownerId: setup || isProxy() ? copySrc.ownerId : u.id, ownerName: setup ? copySrc.ownerName || '' : '', note: copySrc.note || '',
       listGroup: copySrc.listGroup || '', priorityGroup: copySrc.priorityGroup || '', investGroup: copySrc.investGroup || '', priorityReason: copySrc.priorityReason || '', financeOwner: copySrc.financeOwner || '',
       // คัดลอกรายการหลักพร้อมวงเงิน — Item ย่อย / ข้อมูลการอนุมัติ / ไฟล์แนบไม่ติดไป
       items: copySrc.structure === 'project' ? [{ code: '', name: 'งบรวมทั้งโครงการ', amount: budgetTotal(copySrc), vat: 0 }]
         : mainItems(copySrc).map((it) => ({ code: it.code, name: it.name, amount: it.amount, vat: it.vat || 0, glCode: it.glCode || '', glName: it.glName || '' }))
     } : {
       type: 'CAPEX', structure: 'items', company: (db.master.companies.find((c) => scopeOk(c.code)) || {}).code || '', fiscalYear: year + 1, code: '', name: '',
-      department: '', ownerId: setup || isProxy() ? '' : u.id, note: '', items: []
+      department: setup || isProxy() ? '' : deptsOf(u)[0] || '', ownerId: setup || isProxy() ? '' : u.id, note: '', items: []
     });
     const structure = setup ? (v.structure || 'items') : 'items'; // Business / ธุรการ: แยก Item เสมอ — งบรวมเป็นของผู้คุมงบ (ต้องแตกเป็น Item ก่อนเปิดใช้)
     const projItem = structure === 'project' && v.items[0] ? v.items[0] : {};
@@ -1885,7 +1885,7 @@
       field(dual('ชื่อโครงการ', 'ชื่อรายการ/โครงการ'), '<input name="name" required placeholder="ระบุชื่อโครงการ" value="' + esc(v.name) + '">') +
       '</div><div class="row">' +
       field('บริษัท', select('company', optList(db.master.companies.filter((c) => scopeOk(c.code) || c.code === v.company), 'code', (c) => c.code + (c.name ? ' — ' + c.name : ''), v.company))) +
-      field('หน่วยงานที่ขอ (หน่วยงานของเจ้าของงบ)', select('department', budgetDeptOptions(v.ownerId, v.department), ' required')) +
+      field('หน่วยงานที่ขอ (เลือกได้ทุกหน่วยงานในทุกบริษัท)', select('department', budgetDeptOptions(v.ownerId, v.department), ' required')) +
       '</div><div class="form-divider"></div><div class="row">' +
       field('กลุ่ม Priority', select('priorityGroup', '<option value="">— เลือก —</option>' + optList(db.master.priorityGroups, 'name', (x) => x.name, v.priorityGroup || ''))) +
       field('กลุ่ม Priority การลงทุน (กลุ่มการลงทุน New)', select('investGroup', '<option value="">— เลือก —</option>' + optList(db.master.investGroups, 'name', (x) => x.name, v.investGroup || '')), ' data-for="CAPEX"') +
@@ -1971,13 +1971,18 @@
     return m;
   }
 
-  /** ตัวเลือกหน่วยงานของงบ: เฉพาะหน่วยงานของเจ้าของงบ (Business มี 1 หน่วยงาน → ใส่ให้เลย) · บริษัทของงบเลือกได้อิสระ ไม่ผูกกับหน่วยงาน */
+  /** ตัวเลือกหน่วยงานของงบ: ทุกหน่วยงานในข้อมูลหลัก (จัดกลุ่มตามบริษัทของหน่วยงาน) — Business เลือกได้ทุกหน่วยงานในทุกบริษัท · สังกัดของผู้ใช้เป็นแค่ข้อมูล
+   *  บริษัทของงบเลือกอิสระ ไม่ผูกกับหน่วยงาน · ส่ง current = หน่วยงานเดิมของงบที่อาจไม่อยู่ในข้อมูลหลักแล้ว (ไม่ให้หายไป) */
   function budgetDeptOptions(ownerId, current) {
-    const ds = deptsOf(user(ownerId));
-    const extra = current && !ds.includes(current) ? [current] : [];
-    if (!ds.length && !extra.length) return '<option value="">' + (ownerId ? '— เจ้าของงบยังไม่มีหน่วยงาน —' : '— เลือกเจ้าของงบก่อน —') + '</option>';
-    const sel = current || (ds.length === 1 ? ds[0] : '');
-    return (ds.length === 1 && !extra.length ? '' : '<option value="">— เลือกหน่วยงาน —</option>') + ds.concat(extra).map((d) => opt(d, d + (ds.includes(d) ? '' : ' (ไม่ตรงกับหน่วยงานของเจ้าของงบ)'), sel)).join('');
+    const all = db.master.departments;
+    const known = new Set(all.map((d) => d.name));
+    const co = (code) => { const c = db.master.companies.find((x) => x.code === code); return c ? c.code + (c.name ? ' — ' + c.name : '') : 'ยังไม่ระบุบริษัท'; };
+    const groups = [];
+    all.forEach((d) => { const k = d.company || ''; let g = groups.find((x) => x.k === k); if (!g) { g = { k, list: [] }; groups.push(g); } g.list.push(d.name); });
+    groups.sort((a, b) => (a.k ? 0 : 1) - (b.k ? 0 : 1));
+    const extra = current && !known.has(current) ? opt(current, current + ' (ไม่อยู่ในข้อมูลหลัก)', current) : '';
+    if (!all.length && !extra) return '<option value="">— ยังไม่มีหน่วยงาน (เพิ่มที่ข้อมูลหลัก → บริษัทและหน่วยงาน) —</option>';
+    return '<option value="">— เลือกหน่วยงาน —</option>' + groups.map((g) => '<optgroup label="' + esc(co(g.k)) + '">' + g.list.map((n) => opt(n, n, current || '')).join('') + '</optgroup>').join('') + extra;
   }
   /** คัดลอกงบ OPEX เป็นงบร่างทันที (Business เจ้าของงบ): ทุกอย่างของงบ (Item หลัก + Item ย่อย + วงเงิน + GL + ข้อมูลโครงการ / Priority / ปีงบ) ·
    *  ไม่ติดไป: หลักฐานการอนุมัติ / ไฟล์แนบ / ประวัติ / Plan Cashflow / การใช้งบ · รหัสโครงการเติม -COPY (ต้องไม่ซ้ำ) · ตั้งเป็น "ยังกรอกไม่ครบ" ให้ตรวจผ่านฟอร์มก่อนส่ง */
@@ -1996,7 +2001,7 @@
     const target = {
       id: nextId('b'), createdAt: at, createdBy: me().id, attachments: [], history: [], revisions: [], state: 'draft',
       type: 'CBS', structure: 'items', code, name: src.name, company: src.company, fiscalYear: src.fiscalYear,
-      department: deptsOf(user(ownerId)).includes(src.department) ? src.department : '', ownerId, ownerName: '', note: src.note || '',
+      department: src.department || '', ownerId, ownerName: '', note: src.note || '',
       listGroup: src.listGroup || '', priorityGroup: src.priorityGroup || '', investGroup: '', priorityReason: src.priorityReason || '', financeOwner: src.financeOwner || '',
       items, incomplete: true, copiedFrom: src.code
     };
@@ -2023,12 +2028,6 @@
         if (copiesAsDraft(src)) { copyOpexAsDraft(src); return; }
         if (form.elements.code.value.trim() && !confirm('ข้อมูลที่กรอกไว้ในฟอร์มนี้จะถูกแทนที่ด้วยข้อมูลที่คัดลอก ต้องการดำเนินการต่อ?')) return;
         go('#/budget/new?copy=' + copySel.value);
-      });
-    }
-    // ผู้คุมงบเลือกเจ้าของงบ → หน่วยงานของงบตามหน่วยงานของเจ้าของงบนั้น
-    if (form.elements.ownerId && form.elements.ownerId.tagName === 'SELECT') {
-      form.elements.ownerId.addEventListener('change', () => {
-        form.elements.department.innerHTML = budgetDeptOptions(form.elements.ownerId.value, '');
       });
     }
     const curType = () => (form.querySelector('[name="type"]:checked') || {}).value || 'CAPEX';
@@ -4366,16 +4365,14 @@
   const canEditBudgetInfo = (b) => !!b && can('budget.manage') && budgetScoped(b) && !['draft', 'cancelled'].includes(b.state || 'active') && !(b.setup && waitingOpen(b));
   /** ผู้คุมงบแก้ไขงบที่ส่งตรวจแล้ว / เปิดใช้แล้ว — หน้าตาเดียวกับฟอร์มสร้างงบ แก้ข้อมูลโครงการ บริษัท หน่วยงาน เจ้าของงบ (โอนงบ) ได้ ·
    *  ประเภท / โครงสร้าง / Item / วงเงิน แสดงอย่างเดียว (ปรับผ่าน "ปรับปรุงงบ" / "ขอเพิ่มงบ" เพื่อให้ยอดใช้ไป / จองไว้ไม่เพี้ยน)
-   *  เลือกหน่วยงานก่อน แล้วเลือกเจ้าของงบจาก Business ในหน่วยงานนั้น (ฐานข้อมูลบังคับ: หน่วยงานของงบต้องเป็นหน่วยงานของเจ้าของงบ) ·
+   *  เลือกหน่วยงานและเจ้าของงบได้อิสระ (หน่วยงานของงบไม่ผูกกับสังกัดของเจ้าของงบ) ·
    *  บริษัทเลือกได้เฉพาะบริษัทที่ผู้คุมงบดูแล */
-  const infoOwners = (dept, keepId) => USERS.filter((x) => (canRequestUser(x) && x.active !== false && deptsOf(x).includes(dept)) || (x.id === keepId && deptsOf(x).includes(dept)));
-  function infoOwnerOptions(dept, current, ownerName) {
-    if (!dept) return '<option value="">— เลือกหน่วยงานก่อน —</option>';
-    const list = infoOwners(dept, current);
-    if (!list.length) return '<option value="">— ไม่มี Business ในหน่วยงานนี้ —</option>';
-    const sel = list.some((x) => x.id === current) ? current : list.length === 1 ? list[0].id : '';
-    return (list.length === 1 && sel ? '' : '<option value="">— เลือกเจ้าของงบ —' + (!current && ownerName ? ' (เดิม: ' + esc(ownerName) + ')' : '') + '</option>') +
-      list.map((x) => opt(x.id, x.name + (x.title ? ' — ' + x.title : '') + (x.id === current ? ' (ปัจจุบัน)' : ''), sel)).join('');
+  const infoOwners = (keepId) => USERS.filter((x) => (canRequestUser(x) && x.active !== false) || x.id === keepId);
+  function infoOwnerOptions(current, ownerName) {
+    const list = infoOwners(current);
+    if (!list.length) return '<option value="">— ไม่มี Business —</option>';
+    return '<option value="">— เลือกเจ้าของงบ —' + (!current && ownerName ? ' (เดิม: ' + esc(ownerName) + ')' : '') + '</option>' +
+      list.map((x) => opt(x.id, x.name + (x.title ? ' — ' + x.title : '') + (x.id === current ? ' (ปัจจุบัน)' : ''), current || '')).join('');
   }
   function viewBudgetInfo(id) {
     const b = budgetById(id);
@@ -4386,8 +4383,6 @@
     const capex = b.type === 'CAPEX';
     const dual = (c, o) => (capex ? c : o);
     const finNames = uniq(USERS.filter((x) => permsOf(x).includes('budget.manage')).map((x) => x.name).concat(db.budgets.map((x) => x.financeOwner).filter(Boolean)).concat(b.financeOwner ? [b.financeOwner] : []));
-    // หน่วยงาน: ทุกหน่วยงานในข้อมูลหลัก + หน่วยงานของ Business ทุกคน (+ หน่วยงานเดิมของงบ)
-    const depts = uniq(db.master.departments.map((d) => d.name).concat(...USERS.filter(canRequestUser).map(deptsOf)).concat(b.department ? [b.department] : [])).filter(Boolean);
     const items = sortedItems(b);
     const card1 = '<section class="card form-section">' +
       '<div class="section-head"><div><h2 class="section-title"><span class="step">1</span>ข้อมูลโครงการ</h2><div class="section-sub">ข้อมูลตาม ' + dual('Capex Request', 'Opex Request') + ' (Capex / Opex Governance Framework)</div></div>' +
@@ -4397,8 +4392,8 @@
       field(dual('ชื่อโครงการ', 'ชื่อรายการ/โครงการ'), '<input name="name" required value="' + esc(b.name || '') + '">') +
       '</div><div class="row row-3">' +
       field('บริษัท', select('company', optList(db.master.companies.filter((c) => scopeOk(c.code) || c.code === b.company), 'code', (c) => c.code + (c.name ? ' — ' + c.name : ''), b.company), ' required')) +
-      field('หน่วยงานของงบ', select('department', (b.department ? '' : '<option value="">— เลือกหน่วยงาน —</option>') + depts.map((d) => opt(d, d, b.department)).join(''), ' required')) +
-      field('เจ้าของงบ', select('ownerId', infoOwnerOptions(b.department, b.ownerId, b.ownerName), ' required')) +
+      field('หน่วยงานของงบ', select('department', budgetDeptOptions('', b.department), ' required')) +
+      field('เจ้าของงบ', select('ownerId', infoOwnerOptions(b.ownerId, b.ownerName), ' required')) +
       '</div><div class="form-divider"></div><div class="row">' +
       field('กลุ่ม Priority', select('priorityGroup', '<option value="">— เลือก —</option>' + optList(db.master.priorityGroups, 'name', (x) => x.name, b.priorityGroup || ''))) +
       (capex ? field('กลุ่ม Priority การลงทุน (กลุ่มการลงทุน New)', select('investGroup', '<option value="">— เลือก —</option>' + optList(db.master.investGroups, 'name', (x) => x.name, b.investGroup || ''))) : '') +
@@ -4435,7 +4430,6 @@
     if (!form) return;
     const b = budgetById(form.dataset.id);
     const f = form.elements;
-    f.department.addEventListener('change', () => { f.ownerId.innerHTML = infoOwnerOptions(f.department.value, b.ownerId, b.ownerName); });
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const errs = [];
@@ -4448,7 +4442,6 @@
       if (!(fy > 0)) errs.push('กรุณาระบุ' + (b.type === 'CAPEX' ? 'ปีที่ลงทุน' : 'ปีงบประมาณ'));
       if (!f.department.value) errs.push('เลือกหน่วยงานของงบ');
       if (!f.ownerId.value) errs.push('เลือกเจ้าของงบ');
-      if (f.ownerId.value && f.department.value && !deptsOf(user(f.ownerId.value)).includes(f.department.value)) errs.push('หน่วยงานของงบต้องเป็นหน่วยงานของเจ้าของงบ');
       if (errs.length) { document.getElementById('formError').innerHTML = '<div class="alert error" role="alert">' + errs.map(esc).join('<br>') + '</div>'; window.scrollTo(0, 0); return; }
       const next = { code, name: f.name.value.trim(), company: f.company.value, fiscalYear: fy, listGroup: f.listGroup.value, priorityGroup: f.priorityGroup.value,
         investGroup: f.investGroup ? f.investGroup.value : b.investGroup || '', financeOwner: f.financeOwner.value, priorityReason: f.priorityReason.value.trim(), note: f.note.value.trim() };
@@ -7306,14 +7299,14 @@
     const proxy = perms.includes('business.proxy');
     const business = !proxy && (perms.includes('request.create') || perms.includes('budget.create'));
     const work = !admin && roleSeesWork(roles);
-    return { affil: business, deptMulti: proxy || business, companies: work, proxy }; // Business เลือกได้หลายหน่วยงาน (งบที่ขอเลือกหน่วยงานจากที่มี)
+    return { affil: business, deptMulti: proxy, companies: work, proxy };
   }
   /** สังกัดที่บทบาทของผู้ใช้ใช้จริง (ตรงกับช่องที่ฟอร์มผู้ใช้แสดง) — ค่าที่บทบาทไม่ใช้ถูกตัดออก */
   function userScopeClean(u) {
     const roles = rolesOf(u), need = userNeeds(roles);
     return {
       company: u.company || '', // ทุกบทบาทมีบริษัทสังกัดได้
-      departments: need.deptMulti ? deptsOf(u) : [],
+      departments: need.affil ? deptsOf(u).slice(0, 1) : need.deptMulti ? deptsOf(u) : [],
       companies: need.companies ? (Array.isArray(u.companies) ? u.companies : []) : [],
     };
   }
@@ -7330,7 +7323,7 @@
   function userScopeCell(u) {
     const roles = rolesOf(u), need = userNeeds(roles), c = userScopeClean(u), parts = [];
     if (roles.includes('admin')) parts.push('<span class="muted">ทุกบริษัท</span>');
-    if (need.deptMulti && !need.affil) {
+    if (need.deptMulti) {
       parts.push(c.departments.length ? '<div>ช่วยงาน ' + esc(c.departments.join(', ')) + '</div>' : '<div><span class="badge cancelled">ยังไม่กำหนดหน่วยงานที่ช่วย</span></div>');
     }
     if (need.affil) {
@@ -7360,9 +7353,9 @@
       // ฝั่ง Business: สังกัดของตัวเอง — บริษัท 1 บริษัท + หน่วยงาน 1 หน่วยงาน (หน่วยงานต้องอยู่ใต้บริษัทที่เลือก)
       '<div class="field full" id="affilField"><span id="affilLabel">สังกัดของผู้ใช้</span><div class="form-grid">' +
       fld('บริษัทสังกัด', '<div class="select-wrap"><select name="company"><option value="">— เลือกบริษัท —</option>' + db.master.companies.map((c) => opt(c.code, c.code + (c.name ? ' — ' + c.name : ''), '')).join('') + '</select></div>') +
-      '</div></div>' +
+      '<label class="field" id="affilDept" style="display:none"><span>หน่วยงาน (Business)</span><div class="select-wrap"><select name="department"><option value="">— เลือกหน่วยงาน —</option></select></div></label></div></div>' +
       // ธุรการ: ช่วยงานตามหน่วยงาน (เลือกหลายหน่วยงานได้ แยกตามบริษัทของหน่วยงาน) — เห็นและทำแทนเฉพาะงบของหน่วยงานที่เลือก ที่เปิดใช้งานแล้ว (บริษัทของงบเป็นบริษัทไหนก็ได้)
-      '<div class="field full" id="deptMultiField" style="display:none"><span id="deptMultiLabel">หน่วยงานที่ช่วยงาน (ธุรการ — เลือกได้หลายหน่วยงาน · เห็นและทำแทนเฉพาะงบของหน่วยงานที่เลือกซึ่งเปิดใช้งานแล้ว)</span><div id="deptChecks">' +
+      '<div class="field full" id="deptMultiField" style="display:none"><span>หน่วยงานที่ช่วยงาน (ธุรการ — เลือกได้หลายหน่วยงาน · เห็นและทำแทนเฉพาะงบของหน่วยงานที่เลือกซึ่งเปิดใช้งานแล้ว)</span><div id="deptChecks">' +
       db.master.companies.map((c) => ({ label: c.code + (c.name ? ' — ' + c.name : ''), list: db.master.departments.filter((d) => d.company === c.code) }))
         .concat([{ label: 'ยังไม่ระบุบริษัท (ไปตั้งที่ข้อมูลหลัก → หน่วยงาน)', list: db.master.departments.filter((d) => !d.company || !db.master.companies.some((c) => c.code === d.company)) }])
         .filter((g) => g.list.length).map((g) => '<div class="muted">' + esc(g.label) + '</div><div class="actions">' +
@@ -7587,14 +7580,24 @@
     const syncProxyField = () => {
       const need = userNeeds(checkedRoles());
       // บริษัทสังกัด: ทุกบทบาทใส่ได้ · หน่วยงาน: เฉพาะ Business (งบที่ขอจะขึ้นเป็นหน่วยงานนี้)
-      document.getElementById('affilLabel').textContent = need.affil ? 'สังกัดของผู้ใช้ (Business — ต้องระบุบริษัทและหน่วยงาน · งบที่ขอจะขึ้นเป็นหน่วยงานนี้ · เลือกบริษัทอื่นตอนขอใช้งบได้)' : 'บริษัทสังกัด (ไม่บังคับ — หน่วยงานระบุเฉพาะ Business)';
+      showIf('affilDept', need.affil);
+      document.getElementById('affilLabel').textContent = need.affil ? 'สังกัดของผู้ใช้ (Business — ข้อมูลผู้ใช้เหมือนตำแหน่ง ไม่กำหนดสิทธิ์ · ตอนทำงานเลือกบริษัทและหน่วยงานของงบได้ทุกที่)' : 'บริษัทสังกัด (ไม่บังคับ — ข้อมูลผู้ใช้เหมือนตำแหน่ง ไม่กำหนดสิทธิ์ · ขอบเขตงานตั้งที่ "บริษัทที่รับผิดชอบ")';
       showIf('deptMultiField', need.deptMulti);
-      document.getElementById('deptMultiLabel').textContent = need.affil ? 'หน่วยงานของ Business (เลือกได้หลายหน่วยงาน — งบที่ขอเลือกหน่วยงานจากที่เลือกไว้ที่นี่)' : 'หน่วยงานที่ช่วยงาน (ธุรการ — เลือกได้หลายหน่วยงาน · เห็นและทำแทนเฉพาะงบของหน่วยงานที่เลือกซึ่งเปิดใช้งานแล้ว)';
       showIf('coField', need.companies);
+    };
+    // หน่วยงานของ Business: เลือกได้เฉพาะที่อยู่ใต้บริษัทสังกัดที่เลือก (ข้อมูลเก่าที่ยังไม่ระบุบริษัทเลือกได้ด้วย)
+    const fillDeptSelect = (selected) => {
+      const sel = form.elements.department, company = form.elements.company.value;
+      const list = db.master.departments.filter((d) => !d.company || d.company === company);
+      sel.innerHTML = '<option value="">' + (company ? (list.length ? '— เลือกหน่วยงาน —' : '— ยังไม่มีหน่วยงานของบริษัทนี้ (เพิ่มที่ข้อมูลหลัก → หน่วยงาน) —') : '— เลือกบริษัทก่อน —') + '</option>' +
+        list.map((d) => opt(d.name, d.name + (d.company ? '' : ' (ยังไม่ระบุบริษัท)'), selected || '')).join('') +
+        (selected && !list.some((d) => d.name === selected) ? opt(selected, selected + ' (ไม่อยู่ใต้บริษัทนี้)', selected) : '');
+      sel.value = selected || '';
     };
     form.addEventListener('change', (e) => {
       if (!e.target) return;
       if (e.target.name === 'roles') syncProxyField();
+      else if (e.target.name === 'company') fillDeptSelect('');
     });
     const openForm = (u) => {
       editId = u ? u.id : '';
@@ -7607,6 +7610,7 @@
       const csel = form.elements.company;
       if (cv && !Array.from(csel.options).some((o) => o.value === cv)) csel.appendChild(new Option(cv, cv)); // ค่าเดิมที่ไม่อยู่ในข้อมูลหลักแล้ว ไม่ให้หาย
       csel.value = cv;
+      fillDeptSelect(u ? deptsOf(u)[0] || '' : '');
       const ds = u ? deptsOf(u) : [];
       form.querySelectorAll('[name=departments]').forEach((c) => { c.checked = ds.includes(c.value); });
       const rs = u ? rolesOf(u) : ['business'];
@@ -7628,10 +7632,14 @@
       if (!roles.length) { errModal('เลือกบทบาทอย่างน้อย 1 บทบาท'); return; }
       const need = userNeeds(roles);
       const data = { email: f.email.value, name: f.name.value, title: f.title.value, roles, company: f.company.value, departments: [], companies: [] };
-      if (need.affil && !data.company) { errModal('เลือกบริษัทสังกัดของผู้ใช้'); return; }
+      if (need.affil) {
+        data.departments = f.department.value ? [f.department.value] : [];
+        if (!data.company) { errModal('เลือกบริษัทสังกัดของผู้ใช้'); return; }
+        if (!data.departments.length) { errModal('เลือกหน่วยงานสังกัดของผู้ใช้ (1 หน่วยงาน — เป็นข้อมูลผู้ใช้ ไม่กำหนดสิทธิ์)'); return; }
+      }
       if (need.deptMulti) {
         data.departments = Array.from(form.querySelectorAll('[name=departments]:checked')).map((c) => c.value);
-        if (!data.departments.length) { errModal(need.affil ? 'เลือกหน่วยงานของผู้ใช้อย่างน้อย 1 หน่วยงาน — งบที่ผู้ใช้ขอจะขึ้นเป็นหน่วยงานที่เลือก' : 'เลือกหน่วยงานที่ธุรการช่วยงานอย่างน้อย 1 หน่วยงาน'); return; }
+        if (!data.departments.length) { errModal('เลือกหน่วยงานที่ธุรการช่วยงานอย่างน้อย 1 หน่วยงาน'); return; }
       }
       if (need.companies) {
         data.companies = Array.from(form.querySelectorAll('[name=companies]:checked')).map((c) => c.value);
@@ -8340,7 +8348,7 @@
   // ข้อมูลหลัก (db.master) ไม่อยู่ในชั้นนี้ — เก็บแยกที่ v2_master (loadRemoteMaster / bindMaster)
   // แอปแก้ข้อมูลใน db แล้วเรียก save() ตามเดิม → save() ตั้งเวลาให้ syncPush() ส่งเฉพาะเอกสารที่เปลี่ยน (เทียบกับ snapshot ล่าสุดที่ตรงกับเซิร์ฟเวอร์)
   // เลขเวอร์ชันสคีมาที่เว็บนี้ต้องการ — ต้องเท่ากับ v2_schema_version() ใน supabase/schema_v2b.sql (ตรวจด้วย supabase/tests/check_schema.js)
-  const SCHEMA_VERSION = 19;
+  const SCHEMA_VERSION = 20;
   let schemaStale = false; // ฐานข้อมูลยังไม่ได้รันสคีมาล่าสุด → แสดงแถบเตือน
   async function checkSchemaVersion() {
     try {
@@ -8722,7 +8730,7 @@
     const row = (k, v) => '<tr><th scope="row">' + k + '</th><td>' + (v ? esc(v) : '<span class="muted">-</span>') + '</td></tr>';
     return '<div class="page-head"><div><h1>บัญชีของฉัน</h1><div class="page-sub">ข้อมูลบัญชีให้ผู้ดูแลระบบแก้ไข — เปลี่ยนรหัสผ่านได้เอง</div></div></div>' + takeFlash() +
       '<section class="card form-section"><div class="section-head"><h2 class="section-title">ข้อมูลบัญชี</h2></div><div class="table-wrap"><table><tbody>' +
-      row('ชื่อ', u.name) + row('อีเมล', u.email) + row('ตำแหน่ง', u.title) + (userNeeds(rolesOf(u)).deptMulti ? row(userNeeds(rolesOf(u)).affil ? 'หน่วยงาน' : 'หน่วยงานที่ช่วยงาน', userScopeClean(u).departments.join(', ')) : '') + row('บริษัทสังกัด', u.company) + (userNeeds(rolesOf(u)).companies ? row('บริษัทที่ดูงบ / งานได้', userScopeClean(u).companies.join(', ') || 'ยังไม่ได้กำหนด — ติดต่อผู้ดูแลระบบ') : '') + row('บทบาท', roleLabel(u)) +
+      row('ชื่อ', u.name) + row('อีเมล', u.email) + row('ตำแหน่ง', u.title) + (userNeeds(rolesOf(u)).affil || userNeeds(rolesOf(u)).deptMulti ? row(userNeeds(rolesOf(u)).deptMulti ? 'หน่วยงานที่ช่วยงาน' : 'หน่วยงาน', userScopeClean(u).departments.join(', ')) : '') + row('บริษัทสังกัด', u.company) + (userNeeds(rolesOf(u)).companies ? row('บริษัทที่ดูงบ / งานได้', userScopeClean(u).companies.join(', ') || 'ยังไม่ได้กำหนด — ติดต่อผู้ดูแลระบบ') : '') + row('บทบาท', roleLabel(u)) +
       '</tbody></table></div></section>' +
       (REMOTE ? '' : '<section class="card form-section"><div class="section-head"><h2 class="section-title">เปลี่ยนรหัสผ่าน</h2></div>' +
         (u.pwHash ? '<form id="pwForm" class="form-narrow"><div id="pwMsg"></div>' +
