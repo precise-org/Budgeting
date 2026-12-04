@@ -192,6 +192,45 @@ language sql immutable set search_path = public as $$
           where left(coalesce(j ->> 'code', ''), length(coalesce(i ->> 'code', '')) + 1) = coalesce(i ->> 'code', '') || '.') end
 $$;
 
+/**
+ * v26: ยอดที่ใบเบิกผูกกับงบ ("จอง + ตัดงบ") — ใช้ตรวจว่าทุกใบรวมกันไม่เกินวงเงินงบ
+ *   รอตรวจ / memo = ยอดที่ขอทั้งใบ · ออกเอกสารแล้ว = ยอดที่ขอ หรือยอดตัดงบจริงถ้ามากกว่า · ปิดยอดแล้ว = ยอดตัดงบจริง · ส่งกลับ / ยกเลิก = 0
+ */
+create or replace function public._v2_req_committed(p jsonb) returns numeric
+language sql immutable set search_path = public as $$
+  select case coalesce(p ->> 'status', '')
+    when 'pending' then public._v2_num(p ->> 'amount')
+    when 'memo' then public._v2_num(p ->> 'amount')
+    when 'approved' then greatest(public._v2_num(p ->> 'amount'), c.cut)
+    when 'closed' then c.cut
+    else 0 end
+  from (select coalesce(sum(public._v2_num(x ->> 'amount')), 0) as cut
+        from jsonb_array_elements(case when jsonb_typeof(p -> 'cuts') = 'array' then p -> 'cuts' else '[]'::jsonb end) x) c
+$$;
+
+/**
+ * v26: ใบเบิกที่ทำให้ยอดผูกกับงบ "เพิ่มขึ้น" (ขอใหม่ · ส่งใหม่หลังส่งกลับ · ตัดงบ / เคลียร์เกินที่ขอ) รวมทุกใบของงบนั้นต้องไม่เกินวงเงินงบ
+ * (ใบเก่าที่เกินอยู่แล้วไม่ถูกย้อนตรวจ — ตรวจเฉพาะเมื่อยอดของใบนี้เพิ่ม) — ฐานข้อมูลตรวจซ้ำกับหน้าเว็บ กันกรณีหน้าเว็บเก่า / หลายคนขอพร้อมกัน / เรียก API ตรง
+ */
+create or replace function public._v2_budget_cap_check(p_budget jsonb, p_old jsonb, p_new jsonb) returns void
+language plpgsql stable security definer set search_path = public as $$
+declare new_c numeric; old_c numeric; others numeric; cap numeric;
+begin
+  new_c := public._v2_req_committed(p_new);
+  old_c := case when p_old is null then 0 else public._v2_req_committed(p_old) end;
+  if new_c <= old_c + 0.005 or p_budget is null then return; end if;
+  cap := public._v2_ledger_total(p_budget);
+  -- ยอดที่ใบอื่นของงบเดียวกันผูกอยู่ = ผลรวมทุกใบที่บันทึกไว้ − ค่าเดิมของใบนี้ (ใบใหม่ยังไม่ถูกบันทึก = 0)
+  select coalesce(sum(public._v2_req_committed(x.data)), 0) - old_c into others
+    from public.v2_docs x
+   where x.kind = 'request' and not x.deleted and x.budget_id = coalesce(p_new ->> 'budgetId', '');
+  if others + new_c > cap + 0.005 then
+    raise exception 'เกินงบคงเหลือของงบนี้ — วงเงินงบ % บาท · ใบอื่นจอง / ตัดงบแล้ว % บาท · ใบนี้ % บาท (เกิน % บาท) · ต้องเคลียร์ / ปิดยอดใบที่จองไว้ หรือขอเพิ่มงบ / โยกงบก่อน',
+      to_char(cap, 'FM999,999,999,990.00'), to_char(others, 'FM999,999,999,990.00'), to_char(new_c, 'FM999,999,999,990.00'),
+      to_char(others + new_c - cap, 'FM999,999,999,990.00') using errcode = '42501';
+  end if;
+end $$;
+
 /** รายการ Item โดยไม่รวม GL (GL ตรวจแยกต่างหาก — ใส่ได้หลังงบเปิดใช้เท่านั้น) */
 create or replace function public._v2_items_nogl(p_items jsonb) returns jsonb
 language sql immutable set search_path = public as $$
@@ -453,6 +492,11 @@ begin
          or coalesce(p_new ->> 'docNo', '') <> '' or p_new ? 'cutRule' then
         raise exception 'คำขอใหม่ต้องไม่มีเลขเอกสาร การตัดงบ หรือเงินทดรอง' using errcode = '42501';
       end if;
+      -- v26: ขอเบิกต้องแนบเอกสารประกอบอย่างน้อย 1 ไฟล์
+      if jsonb_typeof(p_new -> 'attachments') is distinct from 'array' or jsonb_array_length(p_new -> 'attachments') = 0 then
+        raise exception 'ขอเบิกใช้งบต้องแนบเอกสารประกอบอย่างน้อย 1 ไฟล์' using errcode = '42501';
+      end if;
+      perform public._v2_budget_cap_check(p_budget, null, p_new);
       return;
     end if;
 
@@ -595,6 +639,12 @@ begin
         raise exception 'เปลี่ยนสถานะใบเบิกจาก "%" เป็น "%" ไม่ได้ — ไม่ถูกขั้นตอน หรือไม่มีสิทธิ์', st_o, st_n using errcode = '42501';
       end if;
     end if;
+    -- v26: ส่งใหม่หลังถูกส่งกลับ ต้องมีเอกสารประกอบ
+    if st_o = 'rejected' and st_n = 'pending'
+       and (jsonb_typeof(p_new -> 'attachments') is distinct from 'array' or jsonb_array_length(p_new -> 'attachments') = 0) then
+      raise exception 'ขอเบิกใช้งบต้องแนบเอกสารประกอบอย่างน้อย 1 ไฟล์' using errcode = '42501';
+    end if;
+    perform public._v2_budget_cap_check(p_budget, p_old, p_new);
     return;
   end if;
 
@@ -760,6 +810,10 @@ begin
       comp := ex.company; own := ex.owner_id; req := ex.requester_id; bud := ex.budget_id; dept := ex.department;
     end if;
 
+    -- v26: ใบเบิกของงบเดียวกันบันทึกทีละใบ (กันหลายคนขอพร้อมกันจนยอดรวมเกินวงเงินงบ)
+    if v_kind = 'request' and not is_del and coalesce(bud, '') <> '' then
+      perform pg_advisory_xact_lock(hashtext('v2budget:' || bud));
+    end if;
     -- กฎธุรกิจ (สถานะ / GL / เงินทดรอง-การตัดงบ / เอกสารที่อนุมัติแล้ว) — ปิดฉุกเฉินได้ที่ v2_settings.enforce_rules
     if public._v2_enforce() then
       perform public._v2_check_doc(u, v_kind,
@@ -886,13 +940,13 @@ select public._v2_migrate_cut_rule();
 revoke all on function public._v2_sees_all(text[]), public._v2_company_ok(public.v2_profiles, text),
   public._v2_doc_visible(public.v2_profiles, text, text, text, text, text), public._v2_doc_readable(public.v2_profiles, text, text, text, text, text, jsonb), public._v2_summary_viewer(public.v2_profiles), public._v2_redact_request(jsonb), public._v2_can_write(text[], text),
   public._v2_log_visible(public.v2_profiles, uuid, text), public._v2_enforce(), public._v2_num(text), public._v2_ledger_total(jsonb), public._v2_items_nogl(jsonb), public._v2_cashflow_past_changed(jsonb, jsonb), public._v2_cashflow_sum(jsonb),
-  public._v2_check_doc(public.v2_profiles, text, jsonb, jsonb, jsonb), public._v2_migrate_cut_rule() from public, anon, authenticated;
+  public._v2_check_doc(public.v2_profiles, text, jsonb, jsonb, jsonb), public._v2_req_committed(jsonb), public._v2_budget_cap_check(jsonb, jsonb, jsonb), public._v2_migrate_cut_rule() from public, anon, authenticated;
 revoke all on function public.v2_save_docs(jsonb, jsonb), public.v2_load(timestamptz) from public, anon, authenticated;
 grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(timestamptz) to authenticated;
 
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 25 $$;
+language sql immutable set search_path = public as $$ select 26 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;
