@@ -46,7 +46,7 @@ $$;
 grant execute on function pg_temp.bud(text, text, int, jsonb) to public;
 create or replace function pg_temp.req(p_budget text, p_owner int, p_use text, p_status text, p_extra jsonb default '{}') returns jsonb language sql as $$
   select jsonb_build_object('budgetId', p_budget, 'requesterId', '00000000-0000-0000-0000-0000000000' || lpad(p_owner::text, 2, '0'),
-    'useType', p_use, 'status', p_status, 'amount', 10000, 'lines', jsonb_build_array(jsonb_build_object('itemId', 'i1', 'amount', 10000)), 'cuts', '[]'::jsonb) || p_extra
+    'useType', p_use, 'status', p_status, 'amount', 10000, 'lines', jsonb_build_array(jsonb_build_object('itemId', 'i1', 'amount', 10000)), 'cuts', '[]'::jsonb, 'attachments', jsonb_build_array(jsonb_build_object('id', 'f0', 'name', 'doc.pdf'))) || p_extra
 $$;
 grant execute on function pg_temp.req(text, int, text, text, jsonb) to public;
 

@@ -1357,6 +1357,21 @@
   }
   // ---- การตัดงบตามประเภทการใช้งบ (CAPEX และ OPEX)
   const cutTotal = (r) => round2((r.cuts || []).reduce((s, c) => s + Number(c.amount || 0), 0));
+  /** ยอดที่ใบเบิกผูกกับงบ ("จอง + ตัดงบ") — ตรงกับ _v2_req_committed ในฐานข้อมูล:
+   *  รอตรวจ = ยอดที่ขอ · ออกเอกสารแล้ว = ยอดที่ขอ หรือยอดตัดงบจริงถ้ามากกว่า · ปิดยอดแล้ว = ยอดตัดงบจริง · ส่งกลับ / ยกเลิก = 0 */
+  const reqCommitted = (r) => (r.status === 'pending' || r.status === 'memo' ? Number(r.amount || 0)
+    : r.status === 'approved' ? Math.max(Number(r.amount || 0), cutTotal(r)) : r.status === 'closed' ? cutTotal(r) : 0);
+  /** ถ้าใบนี้ผูกงบเป็น newCommitted บาท แล้วรวมกับใบอื่นของงบเดียวกันเกินวงเงินงบ → ข้อความที่ใช้บล็อก (ไม่เกิน = '')
+   *  ตรวจเฉพาะกรณียอดของใบนี้ "เพิ่มขึ้น" (ใบที่เกินอยู่ก่อนแล้วไม่ถูกย้อนตรวจ) */
+  function budgetCapIssue(r, newCommitted) {
+    const b = budgetById(r.budgetId);
+    if (!b || round2(newCommitted) <= round2(reqCommitted(r)) + 0.005) return '';
+    const cap = budgetTotal(b);
+    const others = round2(usageReqs().filter((x) => x.budgetId === b.id && x.id !== r.id).reduce((s, x) => s + reqCommitted(x), 0));
+    const over = round2(others + newCommitted - cap);
+    return over > 0.005 ? 'เกินงบคงเหลือของงบนี้ ' + money(over) + ' บาท (วงเงินงบ ' + money(cap) + ' · ใบอื่นจอง/ตัดงบแล้ว ' + money(others) + ' · ใบนี้ ' + money(newCommitted) +
+      ') — ต้องเคลียร์ / ปิดยอดใบที่จองไว้ หรือขอเพิ่มงบ / โยกงบก่อน' : '';
+  }
   const hasPO = (r) => (r.cuts || []).some((c) => c.kind === 'po');
   /** จัดซื้อต้องบันทึก PO */
   const needsPO = (r) => r.status === 'approved' && r.useType === 'prpo' && !hasPO(r);
@@ -4843,7 +4858,7 @@
       '<div class="table-wrap group-sum"><table class="edit-table group-table">' + GROUP_COLS +
       '<tbody><tr><td colspan="3" class="right"><strong>รวม</strong></td><td class="num"><strong id="sumBefore">0.00</strong></td><td class="num"><strong id="sumVat">0.00</strong></td><td class="num"><strong id="sumTotal">0.00</strong></td><td></td></tr></tbody></table></div></div>' +
       '<template id="groupTpl">' + itemGroup(b, existing, {}, [{}]) + '</template><template id="supRowTpl">' + supRow({}, b.type === 'CAPEX') + '</template>' +
-      '<div class="req-meta"><div class="field"><span>เอกสารประกอบ</span><div class="attach-box"><label class="btn small file-btn">+ แนบไฟล์<input type="file" id="reqFileInput" accept="application/pdf,image/png,image/jpeg" multiple hidden></label>' +
+      '<div class="req-meta"><div class="field req"><span>เอกสารประกอบ</span><div class="attach-box"><label class="btn small file-btn">+ แนบไฟล์<input type="file" id="reqFileInput" accept="application/pdf,image/png,image/jpeg" multiple hidden></label>' +
       '<div id="reqFiles">' + attachList(v.attachments, { del: true, empty: 'ยังไม่มีไฟล์แนบ' }) + '</div></div></div></div>' +
       '<div id="overBudget" hidden>' +
       '<div class="alert warn" id="overText"></div>' +
@@ -4994,7 +5009,10 @@
     const existing = form.dataset.request ? requestById(form.dataset.request) : null;
     let files = existing ? (existing.attachments || []).slice() : [];
     const fileInput = document.getElementById('reqFileInput');
-    const showFiles = () => { document.getElementById('reqFiles').innerHTML = attachList(files, { del: true, empty: 'ยังไม่มีไฟล์' }); };
+    const showFiles = () => {
+      document.getElementById('reqFiles').innerHTML = attachList(files, { del: true, empty: 'ยังไม่มีไฟล์' });
+      form.dispatchEvent(new Event('change')); // ให้ตัวตรวจช่องที่ขาดคำนวณใหม่ (ต้องแนบไฟล์อย่างน้อย 1 ไฟล์)
+    };
     if (fileInput) {
       fileInput.addEventListener('change', async (e) => {
         files = files.concat(await readFiles(e.target, 'request'));
@@ -5152,6 +5170,7 @@
       if (f.payee && f.payee.required && !f.payee.value.trim()) errors.push('กรุณาระบุผู้รับเงิน');
       if (!lines.length) errors.push('กรุณาใส่รายการที่ขอเบิกอย่างน้อย 1 บรรทัด');
       requestLimitIssues(form).block.forEach((m) => errors.push(m + ' — ขอเกินวงเงินไม่ได้ ต้องขอเพิ่มงบ / ให้ผู้คุมงบโยกงบก่อน'));
+      if (!files.length) errors.push('กรุณาแนบเอกสารประกอบอย่างน้อย 1 ไฟล์');
       if (f.deliveryDate && !f.deliveryDate.value) errors.push('กรุณาระบุวันที่ส่งมอบ/วางบิล');
       if (f.payDueDate && !f.payDueDate.value) errors.push('กรุณาระบุวันที่กำหนดจ่ายเงิน');
       lines.forEach((l, i) => {
@@ -5512,6 +5531,8 @@
         if (f.files.files.length && !files.length) return;
         const prev = r.clearing || {};
         const attachments = files.length ? files : (prev.attachments || []);
+        const capMsg = budgetCapIssue(r, amount);
+        if (capMsg) { alert('ยอดเคลียร์ ' + money(amount) + ' บาท — ' + capMsg); return; }
         if (!attachments.length) { alert('ต้องแนบหลักฐานการเคลียร์ (ใบเสร็จ / ใบกำกับภาษี) อย่างน้อย 1 ไฟล์ก่อนส่งให้ผู้คุมงบตรวจ'); return; }
         r.clearing = { date: f.date.value, amount, ref: f.ref.value.trim(), note, attachments, by: me().id, at: new Date().toISOString(), status: 'pending' };
         addEvent(r, prev.status === 'returned' ? 'ส่งหลักฐานเคลียร์เงินทดรองใหม่ให้ผู้คุมงบตรวจ' : 'ส่งหลักฐานเคลียร์เงินทดรองให้ผู้คุมงบตรวจ',
@@ -5541,6 +5562,8 @@
           go('#/request/' + r.id);
           return;
         }
+        const capMsg = budgetCapIssue(r, round2(cutTotal(r) + cl.amount));
+        if (capMsg) { alert('ตัดงบ ' + money(cl.amount) + ' บาทไม่ได้ — ' + capMsg); return; }
         if (!confirm('ตรวจหลักฐานแล้ว ตัดงบ ' + money(cl.amount) + ' บาท และปิดยอด ' + (r.docNo || r.no) + ' ?')) return;
         const c = { id: nextId('x'), kind: 'clear', date: cl.date, amount: cl.amount, note: cl.note || '', by: me().id, at: new Date().toISOString(),
           attachments: cl.attachments || [], asset: 0, expense: 0, ref: cl.ref || '', clearedBy: cl.by };
@@ -5593,6 +5616,8 @@
         const editing = cf.dataset.edit ? (r.cuts || []).find((x) => x.id === cf.dataset.edit) : null;
         if (editing) {
           const others = round2(cutTotal(r) - editing.amount);
+          const capMsg = budgetCapIssue(r, r.status === 'closed' ? round2(others + amount) : Math.max(Number(r.amount || 0), round2(others + amount)));
+          if (capMsg) { alert('แก้ยอดเป็น ' + money(amount) + ' บาทไม่ได้ — ' + capMsg); return; }
           if (round2(others + amount) > r.amount + 0.005 && !note) { alert('ยอดรวมเกินที่ขอ ' + money(round2(others + amount - r.amount)) + ' บาท — กรุณาระบุหมายเหตุ'); return; }
           const files = await readFiles(f.files, kind);
           if (f.files.files.length && !files.length) return;
@@ -5606,6 +5631,11 @@
           setFlash('success', 'แก้ไขรายการ ' + cutRef(next) + ' แล้ว');
           go('#/request/' + r.id);
           return;
+        }
+        {
+          const newTotal = round2(cutTotal(r) + amount);
+          const capMsg = budgetCapIssue(r, CUT_CLOSES[kind] ? newTotal : Math.max(Number(r.amount || 0), newTotal));
+          if (capMsg) { alert('บันทึกยอด ' + money(amount) + ' บาทไม่ได้ — ' + capMsg); return; }
         }
         if (round2(cutTotal(r) + amount) > r.amount + 0.005 && !note) { alert('ยอดรวมเกินที่ขอ ' + money(round2(cutTotal(r) + amount - r.amount)) + ' บาท — กรุณาระบุหมายเหตุ'); return; }
         const asset = f.asset && f.asset.value !== '' ? round2(f.asset.value) : 0;
@@ -8059,6 +8089,7 @@
         if (requestLimitIssues(f).block.length) m.push('ยอดไม่เกินวงเงิน');
         if (e.deliveryDate && !filled(e.deliveryDate)) m.push('วันที่ส่งมอบ/วางบิล');
         if (e.payDueDate && !filled(e.payDueDate)) m.push('วันที่กำหนดจ่ายเงิน');
+        if (!fileCount(f)) m.push('เอกสารประกอบ (แนบไฟล์)');
         const rows = lineTrs(f).map((tr) => ({
           desc: filled(tr.querySelector('[name="lnDesc"]')), amt: Number(tr.querySelector('[name="lnAmount"]').value || 0),
           item: rowItemSel(tr), cat: rowField(tr, 'lnCat'), sup: tr.querySelector('[name="lnSupplier"]'), purp: rowField(tr, 'grpPurpose')
@@ -8553,7 +8584,7 @@
   // ข้อมูลหลัก (db.master) ไม่อยู่ในชั้นนี้ — เก็บแยกที่ v2_master (loadRemoteMaster / bindMaster)
   // แอปแก้ข้อมูลใน db แล้วเรียก save() ตามเดิม → save() ตั้งเวลาให้ syncPush() ส่งเฉพาะเอกสารที่เปลี่ยน (เทียบกับ snapshot ล่าสุดที่ตรงกับเซิร์ฟเวอร์)
   // เลขเวอร์ชันสคีมาที่เว็บนี้ต้องการ — ต้องเท่ากับ v2_schema_version() ใน supabase/schema_v2b.sql (ตรวจด้วย supabase/tests/check_schema.js)
-  const SCHEMA_VERSION = 25;
+  const SCHEMA_VERSION = 26;
   let schemaStale = false; // ฐานข้อมูลยังไม่ได้รันสคีมาล่าสุด → แสดงแถบเตือน
   async function checkSchemaVersion() {
     try {

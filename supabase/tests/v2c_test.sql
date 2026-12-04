@@ -46,7 +46,7 @@ $$;
 grant execute on function pg_temp.bud(text, text, int, jsonb) to public;
 create or replace function pg_temp.req(p_budget text, p_owner int, p_use text, p_status text, p_extra jsonb default '{}') returns jsonb language sql as $$
   select jsonb_build_object('budgetId', p_budget, 'requesterId', '00000000-0000-0000-0000-0000000000' || lpad(p_owner::text, 2, '0'),
-    'useType', p_use, 'status', p_status, 'amount', 10000, 'lines', jsonb_build_array(jsonb_build_object('itemId', 'i1', 'amount', 10000)), 'cuts', '[]'::jsonb) || p_extra
+    'useType', p_use, 'status', p_status, 'amount', 10000, 'lines', jsonb_build_array(jsonb_build_object('itemId', 'i1', 'amount', 10000)), 'cuts', '[]'::jsonb, 'attachments', jsonb_build_array(jsonb_build_object('id', 'f0', 'name', 'doc.pdf'))) || p_extra
 $$;
 grant execute on function pg_temp.req(text, int, text, text, jsonb) to public;
 
@@ -516,6 +516,44 @@ select pg_temp.ok(pg_temp.try_save('budget', 'cf2', 1, pg_temp.cfbud('pending_op
 select pg_temp.ok(coalesce(pg_temp.try_save('budget', 'cf2', 2, pg_temp.cfbud('pending_open', jsonb_build_object(pg_temp.mo(-1), 5000, pg_temp.mo(0), 10000, pg_temp.mo(1), 20000, pg_temp.mo(2), 30000))) like '%เดือนที่ผ่านมา%', false), 'งบรอเปิดใช้ก็ใส่แผนย้อนหลังเดือนที่ผ่านแล้วไม่ได้');
 -- cashflow รุ่นเก่า (แยกตาม Item) ข้ามการตรวจ · แปลงเป็นรูปแบบใหม่ได้
 select pg_temp.ok(pg_temp.try_save('budget', 'cf3', 1, pg_temp.cfbud('active', jsonb_build_object(pg_temp.mo(-3), 500, pg_temp.mo(0), 1000))) = 'OK', 'cashflow รุ่นเก่า (แยก Item) แปลงเป็นรูปแบบใหม่ได้ (ข้อมูลเดิมไม่ถูกกฎใหม่ล็อก)');
+-- ================================================================ v26: ต้องแนบเอกสาร + ยอดจอง/ตัดงบรวมต้องไม่เกินวงเงินงบ
+reset role;
+insert into public.v2_docs (kind, id, company, owner_id, budget_id, department, data, version, deleted, updated_by)
+  select 'budget', 'cap', 'PBI', '00000000-0000-0000-0000-000000000005', '', 'ฝ่ายวิศวกรรม',
+         pg_temp.bud('CBS', 'active', 5, '{"setup":true,"items":[{"id":"i1","code":"1","amount":30000,"vat":0,"glCode":"","glName":""}]}'), 1, false, '00000000-0000-0000-0000-000000000002';
+set role authenticated;
+select pg_temp.as_user(5);
+-- ขอเบิกต้องแนบเอกสาร
+select pg_temp.ok(pg_temp.try_save('request', 'k0', 0, pg_temp.req('cap', 5, 'direct', 'pending', '{"amount":1000,"attachments":[]}')) like '%แนบเอกสารประกอบ%', 'ขอเบิกโดยไม่แนบไฟล์ (แถวว่าง) ไม่ได้');
+select pg_temp.ok(pg_temp.try_save('request', 'k0', 0, pg_temp.req('cap', 5, 'direct', 'pending', '{"amount":1000,"attachments":null}')) like '%แนบเอกสารประกอบ%', 'ขอเบิกโดยไม่มีข้อมูลไฟล์เลยไม่ได้');
+-- จองเต็มวงเงิน 30,000 ด้วยสองใบ (เงินทดรอง 20,000 + PR/PO 10,000)
+select pg_temp.ok(pg_temp.try_save('request', 'k1', 0, pg_temp.req('cap', 5, 'advance', 'pending', '{"amount":20000}')) = 'OK', 'ขอเบิกเงินทดรอง 20,000 (จองไว้) ได้');
+select pg_temp.ok(pg_temp.try_save('request', 'k2', 0, pg_temp.req('cap', 5, 'prpo', 'pending', '{"amount":10000}')) = 'OK', 'ขอเบิก PR/PO 10,000 (จองไว้ครบวงเงิน) ได้');
+select pg_temp.ok(pg_temp.try_save('request', 'k3', 0, pg_temp.req('cap', 5, 'direct', 'pending', '{"amount":1}')) like '%เกินงบคงเหลือ%', 'ยอดจองครบวงเงินแล้ว ขอใหม่แม้ 1 บาทไม่ได้ (ต้องเคลียร์ใบที่จองก่อน)');
+-- ผู้คุมงบอนุมัติ + จ่ายเงินทดรอง ยังเป็นยอดจองเท่าเดิม ไม่ทำให้เกินเอง
+select pg_temp.as_user(2);
+select pg_temp.ok(pg_temp.try_save('request', 'k1', 1, pg_temp.req('cap', 5, 'advance', 'approved', '{"amount":20000,"cutRule":2,"docNo":"CAPEX-K1","advance":{"amount":20000,"auto":true}}')) = 'OK', 'อนุมัติเงินทดรอง 20,000 ได้ (ยอดจองไม่เปลี่ยน)');
+select pg_temp.as_user(5);
+select pg_temp.ok(pg_temp.try_save('request', 'k3', 0, pg_temp.req('cap', 5, 'direct', 'pending', '{"amount":1}')) like '%เกินงบคงเหลือ%', 'อนุมัติแล้วแต่ยังไม่เคลียร์ ก็ยังจองวงเงินอยู่ ขอใหม่ไม่ได้');
+-- ส่งหลักฐานเคลียร์ 15,000 + ผู้คุมงบตัดงบและปิดยอด → คืนวงเงิน 5,000
+select pg_temp.ok(pg_temp.try_save('request', 'k1', 2, pg_temp.req('cap', 5, 'advance', 'approved', '{"amount":20000,"cutRule":2,"docNo":"CAPEX-K1","advance":{"amount":20000,"auto":true},"clearing":{"status":"pending","amount":15000,"attachments":[{"id":"f1","name":"receipt.pdf"}]}}')) = 'OK', 'Business ส่งหลักฐานเคลียร์ 15,000');
+select pg_temp.as_user(2);
+select pg_temp.ok(pg_temp.try_save('request', 'k1', 3, pg_temp.req('cap', 5, 'advance', 'closed', '{"amount":20000,"cutRule":2,"docNo":"CAPEX-K1","advance":{"amount":20000,"auto":true},"clearing":{"status":"approved","amount":15000,"attachments":[{"id":"f1","name":"receipt.pdf"}]},"cuts":[{"id":"c1","kind":"clear","amount":15000}],"closed":{"actual":15000}}')) = 'OK', 'ผู้คุมงบตรวจผ่าน ตัดงบ 15,000 + ปิดยอด');
+select pg_temp.as_user(5);
+select pg_temp.ok(pg_temp.try_save('request', 'k3', 0, pg_temp.req('cap', 5, 'direct', 'pending', '{"amount":5001}')) like '%เกินงบคงเหลือ%', 'หลังปิดยอด คืนวงเงิน 5,000 → ขอ 5,001 ยังไม่ได้');
+select pg_temp.ok(pg_temp.try_save('request', 'k3', 0, pg_temp.req('cap', 5, 'direct', 'pending', '{"amount":5000}')) = 'OK', 'หลังปิดยอด ขอได้เท่าวงเงินที่คืน (5,000)');
+-- ส่งกลับ → ส่งใหม่ ต้องแนบไฟล์ และต้องไม่ทำให้เกินวงเงินในช่วงที่ส่งกลับ
+select pg_temp.as_user(2);
+select pg_temp.ok(pg_temp.try_save('request', 'k3', 1, pg_temp.req('cap', 5, 'direct', 'rejected', '{"amount":5000,"rejectReason":"เอกสารไม่ครบ"}')) = 'OK', 'ผู้คุมงบส่งกลับใบ 5,000');
+select pg_temp.as_user(5);
+select pg_temp.ok(pg_temp.try_save('request', 'k3', 2, pg_temp.req('cap', 5, 'direct', 'pending', '{"amount":5000,"attachments":[]}')) like '%แนบเอกสารประกอบ%', 'ส่งใหม่หลังถูกส่งกลับโดยไม่แนบไฟล์ไม่ได้');
+select pg_temp.ok(pg_temp.try_save('request', 'k3', 2, pg_temp.req('cap', 5, 'direct', 'pending', '{"amount":5000}')) = 'OK', 'ส่งใหม่หลังถูกส่งกลับพร้อมไฟล์ได้');
+-- ตัดงบเกินวงเงิน: PR/PO k2 (10,000) ผู้คุมงบอนุมัติ → จัดซื้อบันทึก PO 12,000 เกินกว่าที่เหลือ
+select pg_temp.as_user(2);
+select pg_temp.ok(pg_temp.try_save('request', 'k2', 1, pg_temp.req('cap', 5, 'prpo', 'approved', '{"amount":10000,"cutRule":2,"docNo":"CAPEX-K2"}')) = 'OK', 'อนุมัติใบ PR/PO 10,000');
+select pg_temp.as_user(4);
+select pg_temp.ok(pg_temp.try_save('request', 'k2', 2, pg_temp.req('cap', 5, 'prpo', 'approved', '{"amount":10000,"cutRule":2,"docNo":"CAPEX-K2","cuts":[{"id":"p1","kind":"po","amount":20000}]}')) like '%เกินงบคงเหลือ%', 'บันทึก PO จนยอดตัดงบรวมเกินวงเงินงบไม่ได้');
+select pg_temp.ok(pg_temp.try_save('request', 'k2', 2, pg_temp.req('cap', 5, 'prpo', 'approved', '{"amount":10000,"cutRule":2,"docNo":"CAPEX-K2","cuts":[{"id":"p1","kind":"po","amount":10000}]}')) = 'OK', 'บันทึก PO ในวงเงินที่จองไว้ได้');
 reset role;
 
 \echo ALL V2C TESTS PASSED
