@@ -51,11 +51,11 @@ const ROLES = [
     can: only('po'), brief: true, reqs: ['rq2'],
     sees: ['OPX-ACTIVE', 'OPX-REVIEW', 'CPX-ACTIVE', 'CPX-WAIT'] },
   { key: 'บัญชี', email: 'acc@example.com',
-    nav: ['งบประมาณ', 'งานทั้งหมด', 'ประวัติการทำรายการ', 'จัดการ GL', 'ส่งออกข้อมูล (Excel)', 'รายงาน'], brief: true, sheets: 3,
+    nav: ['งบประมาณ', 'งานทั้งหมด', 'ประวัติการทำรายการ', 'จัดการ GL', 'ส่งออกข้อมูล (Excel)', 'รายงาน'], brief: true, sheets: 8,
     can: only('gl', 'export'),
     sees: ['OPX-ACTIVE', 'OPX-REVIEW', 'CPX-ACTIVE', 'CPX-WAIT'] },
   { key: 'Admin', email: 'admin@example.com',
-    nav: ['งบประมาณ', 'ส่งออกข้อมูล (Excel)', 'รายงาน', 'ผู้ใช้', 'บทบาทและสิทธิ์', 'ข้อมูลหลัก', 'Log การทำงาน'], brief: true, sheets: 3,
+    nav: ['งบประมาณ', 'ส่งออกข้อมูล (Excel)', 'รายงาน', 'ผู้ใช้', 'บทบาทและสิทธิ์', 'ข้อมูลหลัก', 'Log การทำงาน'], brief: true, sheets: 8,
     can: only('admin', 'master', 'export'),
     sees: ['OPX-ACTIVE', 'OPX-REVIEW', 'CPX-ACTIVE', 'CPX-WAIT'] },
   // บทบาทกำหนดเอง "ดูอย่างเดียว" (มีแค่ budget.view_all) — เห็นงบทุกใบในบริษัทที่ได้รับ + รายงาน แต่ทำอะไรไม่ได้เลย
@@ -152,11 +152,15 @@ const ALL_CODES = ['OPX-ACTIVE', 'OPX-REVIEW', 'OPX-DRAFT', 'CPX-ACTIVE', 'CPX-W
       const seenReq = ['rq1', 'rq2', 'rq3'].filter((x) => t.includes('REQ-' + x) || t.includes('CAPEX-2026-' + x));
       ok(JSON.stringify(seenReq) === JSON.stringify(role.reqs), role.key + ': รายการเบิกใช้งบ ควรเห็น [' + role.reqs.join(', ') + '] จริงๆ [' + seenReq.join(', ') + ']');
     }
-    // ส่งออก Excel: ผู้ดูแบบสรุปเลือกได้เฉพาะชีตงบ / Item
+    // ส่งออก Excel: ทุกบทบาทที่มีสิทธิ์ได้ครบทุกชีตเหมือนกัน
     if (role.sheets) {
       await go('#/export');
       const n = (await p.$$('#app input[name=sheet]')).length;
       ok(n === role.sheets, role.key + ': ส่งออก Excel มีชีตให้เลือก ' + role.sheets + ' จริงๆ ' + n);
+      // ทุกบทบาทที่มีสิทธิ์ส่งออกได้ข้อมูลเต็มเหมือนผู้คุมงบ (แม้เปิดดูในเว็บแบบสรุป): ใบเบิกในไฟล์ไม่ว่าง
+      await p.waitForFunction(() => { const b = document.querySelector('#exportForm button[type=submit]'); return b && !b.disabled; }, null, { timeout: 8000 }).catch(() => {});
+      const nReq = (await p.textContent('[data-count="requests"]')).trim();
+      ok(/^[1-9]/.test(nReq), role.key + ': ส่งออก Excel เห็นใบเบิกครบ (ไม่ใช่แบบสรุป) ' + nReq);
     }
     ok(errs.length === 0, role.key + ': ไม่มี JS error ' + errs.join('|'));
     await ctx.close();

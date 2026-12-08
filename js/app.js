@@ -60,7 +60,7 @@
 
   /** สิทธิ์ทั้งหมดของระบบ (ต้นแบบรอบใหม่ — ฐานข้อมูลจะปรับตามเมื่อยืนยันขั้นตอนแล้ว) */
   const PERMISSIONS = [
-    { key: 'budget.view_all', group: 'การมองเห็น', label: 'ดูงบและเอกสารของทุกคน', hint: 'ถ้าไม่มี จะเห็นเฉพาะงบที่ตนสร้าง/เป็นเจ้าของ' },
+    { key: 'budget.view_all', group: 'การมองเห็น', label: 'ดูงบและเอกสารของทุกคน', hint: 'ถ้าไม่มีสิทธิ์ผู้คุมงบ / จัดซื้อ / บัญชีอื่นที่ดูงานทั้งบริษัทได้ จะเห็นเฉพาะงบที่ตนสร้าง/เป็นเจ้าของ — สิทธิ์ที่ให้ดูทั้งหมดอยู่แล้ว: ลงงบ · ตรวจงบ · อนุมัติใบเบิก · ตรวจหลักฐาน · บันทึก PR/PO · ใส่ GL' },
     { key: 'budget.create', group: 'Business', label: 'ขออนุมัติงบใหม่', hint: 'สร้างร่าง แนบมติ (CAPEX) / Memo ขออนุมัติที่เซ็นแล้ว (OPEX) ส่งให้ผู้คุมงบตรวจ' },
     { key: 'request.create', group: 'Business', label: 'ขอเบิกใช้งบ / ขอเพิ่มงบ', hint: 'เฉพาะงบที่ตนเป็นเจ้าของ' },
     { key: 'business.proxy', group: 'Business', label: 'ทำเอกสารแทน Business (ธุรการ) — ยกเว้นเปิดใช้งบ', hint: 'ทำคำขอเบิก ขอเพิ่มงบ Plan Cashflow Item ย่อย แทนเจ้าของงบ เฉพาะงบที่เปิดใช้แล้วของหน่วยงานที่ดูแล · สร้างงบ / เปิดใช้งบไม่ได้' },
@@ -1530,7 +1530,8 @@
     if (has('budget.view_all')) return '#/budgets';
     if (has('request.create') || has('budget.create')) return '#/my-budgets';
     if (has('user.manage')) return '#/admin';
-    if (has('master.manage') || has('log.view')) return '#/master';
+    if (has('master.manage')) return '#/master';
+    if (has('log.view')) return '#/log';
     return '#/dashboard';
   }
 
@@ -4429,10 +4430,32 @@
     ['cashflow', 'Plan Cashflow', 'แผนการใช้เงินรายเดือนของงบ CAPEX (ทั้งก้อน ไม่แยก Item) เทียบยอดใช้จริง (Actual)']
   ];
   const canExport = () => can('data.export');
-  /** ชีตที่ส่งออกได้: ผู้ดูแบบสรุป (บัญชี / Admin) เฉพาะชีตงบ / Item — ไม่มีชีตใบเบิก / ตัดงบ / ปรับงบ / Plan Cashflow */
-  const exportSheets = () => (summaryViewer() ? EXPORT_SHEETS.filter(([k]) => ['gov', 'budgets', 'items'].includes(k)) : EXPORT_SHEETS);
+  /** ชีตที่ส่งออกได้: ทุกบทบาทที่มีสิทธิ์ส่งออก (data.export) ได้ครบทุกชีตเหมือนกัน — ไม่แยกตามบทบาท */
+  const exportSheets = () => EXPORT_SHEETS;
+  /**
+   * ชุดข้อมูลเต็มสำหรับส่งออก (โหมด Supabase): โหลดจาก v2_export_load ตอนเปิดหน้านี้ — ใบเบิกเต็ม + คำขอเพิ่มงบ แม้บทบาทนั้นเปิดดูในเว็บแบบสรุป
+   * ใช้เฉพาะระหว่างสร้างไฟล์ (สลับ db ชั่วคราวแล้วคืนค่า) — หน้าอื่นยังเห็นข้อมูลตามสิทธิ์เดิม
+   */
+  let exportDb = null;
+  const withExportDb = (fn) => {
+    if (!exportDb) return fn();
+    const keep = { budgets: db.budgets, requests: db.requests, changes: db.changes, reqUsage: db.reqUsage };
+    db.budgets = exportDb.budgets; db.requests = exportDb.requests; db.changes = exportDb.changes; db.reqUsage = [];
+    try { return fn(); } finally { Object.assign(db, keep); }
+  };
+  async function loadExportDb() {
+    const res = await window.RemoteApi.v2ExportLoad();
+    const shell = emptyDb();
+    shell.budgets = []; shell.requests = []; shell.changes = []; shell.log = [];
+    shell.master = JSON.parse(JSON.stringify(db.master)); // migrate อาจเติมข้อมูลหลักจากงบ — ทำกับสำเนา ไม่แตะของจริง
+    SYNC_KINDS.forEach(([kind, col]) => { shell[col] = res.docs.filter((d) => d.kind === kind).map((d) => d.data); });
+    migrate(shell);
+    exportDb = { budgets: shell.budgets, requests: shell.requests, changes: shell.changes };
+  }
+  const exportYears = () => uniq(withExportDb(() => db.budgets.filter(budgetScoped)).map((b) => String(b.fiscalYear))).sort().reverse();
 
-  function exportData(f) {
+  const exportData = (f) => withExportDb(() => exportDataRaw(f));
+  function exportDataRaw(f) {
     f = Object.assign({}, f, { sheets: (f.sheets || []).filter((k) => exportSheets().some((x) => x[0] === k)) });
     const inB = (b) => b && (!f.year || String(b.fiscalYear) === f.year) && (!f.company || b.company === f.company) && (!f.type || b.type === f.type);
     const budgets = db.budgets.filter((b) => inB(b) && budgetScoped(b));
@@ -4506,7 +4529,7 @@
 
   function viewExport() {
     if (!canExport()) return '<div class="alert error">ไม่มีสิทธิ์ส่งออกข้อมูล</div>';
-    const years = uniq(db.budgets.filter(budgetScoped).map((b) => String(b.fiscalYear))).sort().reverse();
+    const years = exportYears();
     const sel = (name, label, opts) => '<label class="field"><span>' + label + '</span><div class="select-wrap"><select name="' + name + '">' + opts + '</select></div></label>';
     return '<div class="page-head"><div><h1>ส่งออกข้อมูล (Excel)</h1><div class="page-sub">ข้อมูลการเงินและบัญชีสำหรับทำรายงาน / บันทึกบัญชี — ไฟล์ .xlsx เปิดด้วย Excel ได้ทันที แต่ละหัวข้อเป็นแผ่นงาน (Sheet) แยกกัน</div></div></div>' +
       '<form id="exportForm" class="form-main"><section class="card form-section"><div class="form-grid">' +
@@ -4521,6 +4544,8 @@
   function bindExport() {
     const form = document.getElementById('exportForm');
     if (!form) return;
+    exportDb = null;
+    let loading = AUTH_REMOTE; // โหมด Supabase: รอโหลดชุดข้อมูลเต็มก่อนจึงนับ / ดาวน์โหลดได้
     const filters = () => ({ year: form.elements.year.value, company: form.elements.company.value, type: form.elements.type.value,
       sheets: Array.from(form.querySelectorAll('[name="sheet"]:checked')).map((x) => x.value) });
     const counts = () => {
@@ -4532,7 +4557,18 @@
     };
     form.addEventListener('change', counts);
     counts();
-    guard(form, [{ btn: 'button[type="submit"]', missing: (f) => [!f.querySelector('[name="sheet"]:checked') && 'เลือกข้อมูลอย่างน้อย 1 หัวข้อ'] }]);
+    guard(form, [{ btn: 'button[type="submit"]', missing: (f) => [loading && 'กำลังโหลดข้อมูลทั้งหมดสำหรับส่งออก', !f.querySelector('[name="sheet"]:checked') && 'เลือกข้อมูลอย่างน้อย 1 หัวข้อ'] }]);
+    if (AUTH_REMOTE) {
+      loadExportDb().then(() => {
+        const ys = form.elements.year, cur = ys.value;
+        ys.innerHTML = '<option value="">ทุกปี</option>' + exportYears().map((y) => opt(y, y, cur)).join('');
+        if (Array.from(ys.options).some((o) => o.value === cur)) ys.value = cur;
+      }).catch((ex) => {
+        const box = document.createElement('div'); box.className = 'alert error'; box.setAttribute('role', 'alert');
+        box.textContent = 'โหลดข้อมูลสำหรับส่งออกไม่สำเร็จ: ' + ((ex && ex.message) || 'ไม่ทราบสาเหตุ') + ' — ถ้าเพิ่งอัปเดตเว็บ ให้ผู้ดูแลระบบรันไฟล์ schema_v2_all.sql ใหม่';
+        form.prepend(box);
+      }).finally(() => { loading = false; counts(); form.dispatchEvent(new Event('change')); });
+    }
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       const fl = filters();
@@ -8761,7 +8797,7 @@
   // ข้อมูลหลัก (db.master) ไม่อยู่ในชั้นนี้ — เก็บแยกที่ v2_master (loadRemoteMaster / bindMaster)
   // แอปแก้ข้อมูลใน db แล้วเรียก save() ตามเดิม → save() ตั้งเวลาให้ syncPush() ส่งเฉพาะเอกสารที่เปลี่ยน (เทียบกับ snapshot ล่าสุดที่ตรงกับเซิร์ฟเวอร์)
   // เลขเวอร์ชันสคีมาที่เว็บนี้ต้องการ — ต้องเท่ากับ v2_schema_version() ใน supabase/schema_v2b.sql (ตรวจด้วย supabase/tests/check_schema.js)
-  const SCHEMA_VERSION = 32;
+  const SCHEMA_VERSION = 33;
   let schemaStale = false; // ฐานข้อมูลยังไม่ได้รันสคีมาล่าสุด → แสดงแถบเตือน
   async function checkSchemaVersion() {
     try {

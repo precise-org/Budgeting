@@ -34,6 +34,10 @@ create or replace function pg_temp.uc(p_kind text, p_id text, p_data jsonb) retu
 $$;
 grant execute on function pg_temp.uc(text, text, jsonb) to public;
 
+create or replace function pg_temp.try_err(q text) returns text language plpgsql as $$
+begin execute q; return 'OK'; exception when others then return sqlerrm; end $$;
+grant execute on function pg_temp.try_err(text) to public;
+
 /** บันทึกเอกสารหนึ่งฉบับ — คืน 'OK' หรือข้อความ error */
 create or replace function pg_temp.try_save(p_kind text, p_id text, p_ver int, p_data jsonb, p_deleted boolean default false) returns text language plpgsql as $$
 begin
@@ -711,4 +715,15 @@ select pg_temp.ok(pg_temp.save2(jsonb_build_array(
   jsonb_build_object('kind','budget','id','dc6','version',0,'data',pg_temp.dcb('PBI', 'DUP-005')))) like '%มีอยู่แล้วในระบบ%', 'สร้างสองงบรหัสเดียวกันในชุดเดียวไม่ได้');
 reset role;
 
+
+-- ================================================================ ส่งออก Excel: สิทธิ์ data.export = ข้อมูลเต็มเหมือนผู้คุมงบ
+select pg_temp.as_user(10);   -- บัญชี: ดูในเว็บแบบสรุป (v2_load ย่อใบเบิก ไม่มีคำขอเพิ่มงบ) แต่ส่งออกได้เต็ม
+select pg_temp.ok((select count(*) from jsonb_array_elements(public.v2_load() -> 'docs') d where d ->> 'id' = 'vz_req_pd' and (d -> 'data') ? '_redacted') = 1, 'บัญชีเปิดดูในเว็บ: ใบเบิกเป็นแบบสรุปตัวเลข');
+select pg_temp.ok((select count(*) from jsonb_array_elements(public.v2_export_load() -> 'docs') d where d ->> 'id' = 'vz_req_pd' and not ((d -> 'data') ? '_redacted')) = 1, 'บัญชีส่งออก: ใบเบิกเต็ม ไม่ถูกย่อ');
+select pg_temp.ok((select count(*) from jsonb_array_elements(public.v2_export_load() -> 'docs') d where d ->> 'kind' = 'change' and d ->> 'id' = 'vz_chg_rv') = 1, 'บัญชีส่งออก: มีคำขอเพิ่มงบ');
+select pg_temp.ok((select count(*) from jsonb_array_elements(public.v2_export_load() -> 'docs') d where d ->> 'id' in ('vz_draft', 'vz_cxl_d')) = 0, 'ส่งออกไม่รวมงบร่างที่ยังไม่ส่ง (เหมือนผู้คุมงบ)');
+select pg_temp.as_user(1);    -- Admin: ทุกบริษัท
+select pg_temp.ok((select count(*) from jsonb_array_elements(public.v2_export_load() -> 'docs') d where d ->> 'kind' = 'request') >= 3, 'Admin ส่งออกได้ใบเบิกทั้งหมด');
+select pg_temp.as_user(5);    -- Business ไม่มีสิทธิ์ส่งออก
+select pg_temp.ok(pg_temp.try_err('select public.v2_export_load()') like '%ไม่มีสิทธิ์ส่งออก%', 'ผู้ที่ไม่มีสิทธิ์ data.export เรียกชุดข้อมูลส่งออกไม่ได้');
 \echo ALL V2C TESTS PASSED

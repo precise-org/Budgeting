@@ -1603,12 +1603,39 @@ revoke all on function public._v2_sees_all(text[]), public._v2_company_ok(public
   public._v2_doc_visible(public.v2_profiles, text, text, text, text, text), public._v2_doc_readable(public.v2_profiles, text, text, text, text, text, jsonb), public._v2_summary_viewer(public.v2_profiles), public._v2_redact_request(jsonb), public._v2_can_write(text[], text),
   public._v2_log_visible(public.v2_profiles, uuid, text), public._v2_enforce(), public._v2_num(text), public._v2_ledger_total(jsonb), public._v2_items_nogl(jsonb), public._v2_cashflow_past_changed(jsonb, jsonb), public._v2_cashflow_sum(jsonb),
   public._v2_check_doc(public.v2_profiles, text, jsonb, jsonb, jsonb), public._v2_req_committed(jsonb), public._v2_budget_cap_check(jsonb, jsonb, jsonb), public._v2_budget_shrink_check(text, jsonb, jsonb), public._v2_budget_flow_check(jsonb), public._v2_budget_code_check(text, jsonb, jsonb), public._v2_migrate_cut_rule() from public, anon, authenticated;
+/**
+ * ข้อมูลสำหรับส่งออก Excel (สิทธิ์ data.export): ทุกบทบาทที่มีสิทธิ์นี้ได้ข้อมูลเต็มเหมือนผู้คุมงบ — ใบเบิกไม่ถูกย่อเป็นแบบสรุปตัวเลข + มีคำขอเพิ่มงบ
+ * ขอบเขต = เอกสารที่อ่านได้ตามปกติ + เอกสารทุกใบของบริษัทที่มีสิทธิ์ (Admin ทุกบริษัท) · งบร่างที่ยังไม่ส่ง / งบที่ยกเลิกทั้งที่ไม่เคยส่ง เห็นเฉพาะเจ้าของ (เหมือนผู้คุมงบ)
+ * ใช้เฉพาะตอนส่งออก — การเปิดดูในเว็บยังตามสิทธิ์เดิม (v2_load)
+ */
+create or replace function public.v2_export_load() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare u public.v2_profiles; docs jsonb;
+begin
+  u := public._v2_user();
+  if u.id is null then raise exception 'ไม่มีสิทธิ์ใช้งาน (บัญชีถูกปิดหรือไม่พบ)' using errcode = '42501'; end if;
+  if not ('data.export' = any (public._v2_perms(u.roles))) then raise exception 'ไม่มีสิทธิ์ส่งออกข้อมูล' using errcode = '42501'; end if;
+  select coalesce(jsonb_agg(jsonb_build_object('kind', x.kind, 'id', x.id, 'version', x.version, 'data', x.data) order by x.updated_at), '[]'::jsonb)
+    into docs
+    from public.v2_docs x
+    where not x.deleted
+      and (public._v2_doc_readable(u, x.kind, x.company, x.owner_id, x.requester_id, x.department, x.data)
+           or (public._v2_company_ok(u, x.company)
+               and (x.kind <> 'budget'
+                    or not (coalesce(x.data ->> 'state', 'active') = 'draft'
+                            or (coalesce(x.data ->> 'state', 'active') = 'cancelled' and coalesce(x.data ->> 'submittedAt', '') = '' and coalesce(x.data ->> 'setup', '') <> 'true')))));
+  return jsonb_build_object('docs', docs);
+end $$;
+
+revoke all on function public.v2_export_load() from public, anon, authenticated;
+grant execute on function public.v2_export_load() to authenticated;
+
 revoke all on function public.v2_save_docs(jsonb, jsonb), public.v2_load(timestamptz) from public, anon, authenticated;
 grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(timestamptz) to authenticated;
 
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 32 $$;
+language sql immutable set search_path = public as $$ select 33 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;
