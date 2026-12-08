@@ -4884,7 +4884,8 @@
     // คำขอ CAPEX เดิมที่มีวัตถุประสงค์ระดับใบ (ยังไม่แยกรายกลุ่ม): ใช้เป็นวัตถุประสงค์ตั้งต้นของทุกกลุ่ม
     const oldSrc = existing || dup;
     const oldPurpose = (ls) => (b.type === 'CAPEX' && oldSrc && oldSrc.purpose ? ls.map((l) => (l.purpose ? l : Object.assign({}, l, { purpose: oldSrc.purpose }))) : ls);
-    const projRemain = round2(usage(b).remaining + projOwn);
+    const projUsage = usage(b);
+    const projRemain = round2(projUsage.remaining + projOwn);
     const itemsCard = '<section class="card form-section">' +
       step(2, 'ข้อมูลการดำเนินการ', '<button type="button" class="btn" id="addGroup">+ เพิ่มรายการใหม่</button>') +
       '<div class="form-grid req-dates">' +
@@ -4905,8 +4906,12 @@
 
     const side = '<div class="card total-card"><h3 class="side-title">สรุปคำขอเบิก</h3><span class="muted">ยอดขอใช้ครั้งนี้ (รวม VAT)</span>' +
       '<div class="total-amount"><span id="sideTotal">0.00</span> <small>บาท</small></div>' +
-      '<dl class="kv compact"><dt>งบคงเหลือทั้งโครงการ</dt><dd>' + moneyCell(projRemain) + '</dd>' +
-      '<dt>คงเหลือหลังขอใช้</dt><dd id="sideAfter">' + moneyCell(projRemain) + '</dd></dl>' +
+      '<dl class="kv compact"><dt>วงเงินงบทั้งหมด</dt><dd>' + moneyCell(projUsage.approved) + '</dd>' +
+      '<dt>ตัดงบแล้ว</dt><dd>' + moneyCell(projUsage.used) + '</dd>' +
+      '<dt>จองไว้ (คำขออื่นที่ยังไม่ตัดงบ)</dt><dd>' + moneyCell(round2(projUsage.reserved - projOwn)) + '</dd>' +
+      '<dt>งบคงเหลือก่อนขอ</dt><dd>' + moneyCell(projRemain) + '</dd>' +
+      '<dt>ยอดที่ขอเบิกครั้งนี้</dt><dd id="sideReq">' + moneyCell(0) + '</dd>' +
+      '<dt>ประมาณการคงเหลือหลังตัดงบสำเร็จ</dt><dd id="sideAfter">' + moneyCell(projRemain) + '</dd></dl>' +
       '<div class="actions side-actions">' +
       '<button class="btn primary tall" type="submit" data-action="send"' + '>' + (existing && existing.status === 'rejected' ? 'ส่งให้ผู้คุมงบตรวจสอบอีกครั้ง' : 'ส่งให้ผู้คุมงบตรวจสอบ') + '</button>' +
       '<a class="btn" data-back href="' + (existing ? '#/request/' + existing.id : '#/budget/' + b.id) + '">ยกเลิก</a></div>' +
@@ -5097,6 +5102,7 @@
       document.getElementById('sumVat').textContent = money(sv);
       document.getElementById('sumTotal').textContent = money(sb + sv);
       document.getElementById('sideTotal').textContent = money(sb + sv);
+      document.getElementById('sideReq').innerHTML = moneyCell(round2(sb + sv));
       const after = round2(Number(form.dataset.remaining) - (sb + sv));
       const afterEl = document.getElementById('sideAfter');
       afterEl.innerHTML = moneyCell(after);
