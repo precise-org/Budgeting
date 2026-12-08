@@ -138,6 +138,19 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
 
   // --- ผู้คุมงบตรวจผ่าน → ตัดงบ 4,000 + ปิดยอด → คืนวงเงิน 1,000 ให้ขอใหม่ได้
   const ctrl = await login('ctrl@example.com');
+  // --- สรุปงบในหน้าที่เกี่ยวกับการใช้งบ (ผู้คุมงบเห็นด้วย): รายละเอียดคำขอเบิก · ฟอร์มขอเพิ่มงบ · หน้าโยก/ลดงบ
+  const kvOf = (page, sel) => page.$$eval(sel + ' dt', (dts) => Object.fromEntries(dts.map((d) => [d.textContent.trim(), d.nextElementSibling.textContent.replace(/\s+/g, ' ').trim()])));
+  await ctrl.go('#/request/rq1');
+  const dk = await kvOf(ctrl.p, '.detail-side .card:nth-of-type(2) .kv');
+  ok(dk['วงเงินงบทั้งหมด'] === '30,000.00' && dk['ตัดงบแล้ว'] === '0.00' && dk['จองไว้ (รายการอื่นที่ยังไม่ตัดงบ)'] === '10,000.00' && dk['งบคงเหลือก่อนรายการนี้'] === '20,000.00' && dk['ยอดที่ขอเบิก'] === '20,000.00' && dk['ประมาณการคงเหลือหลังตัดงบสำเร็จ'] === '0.00', 'หน้ารายละเอียดคำขอเบิก (ผู้คุมงบ): สรุปงบแยกใบนี้ออกจากยอดจอง ' + JSON.stringify(dk));
+  await ctrl.go('#/change/new/ca');
+  await ctrl.p.fill('#changeForm [name=chAmount]', '3000'); await ctrl.p.waitForTimeout(400);
+  const ck = await kvOf(ctrl.p, '#chSummary .kv');
+  ok(ck['วงเงินงบทั้งหมด'] === '30,000.00' && ck['วงเงินงบหลังเพิ่ม'] === '33,000.00' && ck['ขอเพิ่มงบครั้งนี้'] === '3,000.00' && ck['ประมาณการคงเหลือหลังเพิ่มงบ'] === '3,000.00', 'ฟอร์มขอเพิ่มงบ: สรุปงบสด (วงเงินหลังเพิ่ม / ประมาณการคงเหลือ) ' + JSON.stringify(ck));
+  await ctrl.go('#/adjust');
+  await ctrl.p.selectOption('#cutBudgetForm [name=target]', 'ca|cai'); await ctrl.p.fill('#cutBudgetForm [name=amount]', '1000'); await ctrl.p.waitForTimeout(400);
+  const ak = await kvOf(ctrl.p, '#cutSummary .kv');
+  ok(ak['วงเงินก่อนปรับ'] === '30,000.00' && ak['จองไว้ (ยังไม่ตัดงบ)'] === '30,000.00' && ak['คงเหลือก่อนปรับ'] === '0.00' && ak['วงเงินหลังปรับ'] === '29,000.00' && ak['คงเหลือหลังปรับ'] === '-1,000.00', 'หน้าลดงบ: สรุปงบของรายการที่เลือก (ลดเกินคงเหลือแสดงติดลบ) ' + JSON.stringify(ak));
   await ctrl.go('#/request/rq2');
   await ctrl.p.click('#clearReviewForm button[data-act=approve]'); await ctrl.p.waitForTimeout(1800);
   ok((await doc('rq2')).data.status === 'closed', 'ผู้คุมงบตรวจผ่าน → ปิดยอด');

@@ -1317,6 +1317,30 @@
     return { approved, used, reserved, remaining: round2(approved - used - reserved) };
   }
 
+  /** ส่วนของใบเบิกนี้ที่ทำให้งบ (ทั้งงบ) ถูกตัด / จองอยู่ — ใช้แยกใบนี้ออกเพื่อหา "คงเหลือก่อนรายการนี้" */
+  function reqContrib(r) {
+    if (!r || !['memo', 'pending', 'approved', 'closed'].includes(r.status) || !(r.amount > 0)) return { used: 0, reserved: 0 };
+    if (isReserving(r)) return { used: 0, reserved: round2(r.amount) };
+    const cut = cutTotal(r);
+    return { used: round2(cut), reserved: r.status === 'approved' ? round2(Math.max(r.amount - cut, 0)) : 0 };
+  }
+  const kvList = (rows) => '<dl class="kv compact">' + rows.map((x) => '<dt>' + x[0] + '</dt><dd' + (x[2] ? ' class="' + x[2] + '"' : '') + '>' + x[1] + '</dd>').join('') + '</dl>';
+  /**
+   * สรุปงบของทั้งโครงการ สำหรับทุกหน้าที่เกี่ยวกับการใช้งบ / เพิ่มงบ (ทุกบทบาทเห็น): วงเงินทั้งหมด · ตัดแล้ว · จองไว้ · คงเหลือก่อนรายการนี้ · ยอดของรายการนี้ · ประมาณการคงเหลือหลังรายการ
+   * o = { own: {used, reserved} (ส่วนของเอกสารนี้ที่นับอยู่แล้ว — แยกออก), total (วงเงินก่อนรายการนี้), totalAfter, label, amount, delta (บวก = คงเหลือเพิ่ม · ลบ = คงเหลือลด), afterLabel }
+   */
+  function budgetSummary(b, o) {
+    const u = usage(b), own = o.own || { used: 0, reserved: 0 };
+    const total = round2(o.total != null ? o.total : u.approved);
+    const used = round2(u.used - own.used), other = round2(u.reserved - own.reserved);
+    const before = round2(total - used - other);
+    const rows = [['วงเงินงบทั้งหมด', moneyCell(total)]];
+    if (o.totalAfter != null) rows.push(['วงเงินงบหลังเพิ่ม', moneyCell(o.totalAfter)]);
+    rows.push(['ตัดงบแล้ว', moneyCell(used)], ['จองไว้ (รายการอื่นที่ยังไม่ตัดงบ)', moneyCell(other)], ['งบคงเหลือก่อนรายการนี้', moneyCell(before)],
+      [o.label, moneyCell(o.amount)], [o.afterLabel, moneyCell(round2(before + o.delta)), 'big']);
+    return kvList(rows);
+  }
+
   /** ทั้ง CAPEX และ OPEX ต้องผ่านผู้คุมงบตรวจสอบก่อนออกใบเบิกใช้งบ */
   function stepsFor(budget) {
     return [{ key: 'ctl', label: 'ผู้คุมงบตรวจสอบ', role: 'controller', status: 'waiting' }];
@@ -5787,6 +5811,12 @@
         '<div class="muted small-note" style="margin:.4rem 0 0">ตัดงบแล้ว ' + money(cut) + (r.status === 'closed' ? ' · ปิดยอดแล้ว' : ' · ยังจองไว้ ' + money(Math.max(0, round2(r.amount - cut)))) + '</div></div>';
     }
     side += '</div>';
+    if (b) {
+      const closedReq = r.status === 'closed', dead = r.status === 'rejected' || r.status === 'cancelled' || r.status === 'draft';
+      side += '<div class="card"><h3 class="side-title">สรุปงบ <a href="#/budget/' + b.id + '">' + esc(b.code) + '</a></h3>' +
+        budgetSummary(b, { own: reqContrib(r), label: closedReq ? 'ตัดงบจริง (ปิดยอดแล้ว)' : 'ยอดที่ขอเบิก' + (dead ? ' (ยังไม่ถูกจอง)' : ''), amount: closedReq ? cutTotal(r) : r.amount,
+          delta: -(closedReq ? cutTotal(r) : r.amount), afterLabel: closedReq ? 'คงเหลือหลังปิดยอด' : dead ? 'ประมาณการคงเหลือ (ถ้าอนุมัติ)' : 'ประมาณการคงเหลือหลังตัดงบสำเร็จ' }) + '</div>';
+    }
 
     const tl = (cls, title, sub, note) => '<li class="' + cls + '"><span class="tl-dot"></span><div><strong>' + title + '</strong>' +
       (sub ? '<div class="muted">' + sub + '</div>' : '') + (note ? '<div class="tl-note">“' + esc(note) + '”</div>' : '') + '</div></li>';
@@ -6353,244 +6383,202 @@
   const TH_MONTH = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
   const monthLabel = (key) => TH_MONTH[Number(key.slice(5, 7)) - 1] + ' ' + String((Number(key.slice(0, 4)) + 543) % 100);
 
-  /** งบที่ผู้ใช้เห็นได้ (ผู้ขอเห็นเฉพาะงบของตนเอง) */
-  const visibleBudgets = () => db.budgets.filter((b) => isActive(b) && (canViewAll() ? budgetScoped(b) : actsFor(b)));
-
-  /** วันที่และยอดที่ฝ่ายบัญชีจ่ายแล้วของคำขอ — ใช้ทำกราฟรายเดือน */
-  function paidEntries(r) {
-    return (r.status === 'approved' || r.status === 'closed') ? (r.cuts || []).map((c) => ({ date: c.date, amount: Number(c.amount || 0) })) : [];
-  }
-
-  /**
-   * บรรทัดใบเบิกแยกตาม Supplier (ใบที่นับ: รอ Memo / รอผู้คุมงบตรวจ / ออกเอกสารแล้ว / ปิดยอดแล้ว — ไม่นับที่ส่งกลับ / ยกเลิก)
-   * ตัดงบแล้ว / จองไว้ คิดเหมือน usage() (แบ่งยอดที่ตัดตามสัดส่วนของบรรทัด) · บรรทัดที่ไม่ระบุ Supplier (เช่น PR/PO ก่อนออก PO) รวมเป็น SUP_NONE
+  // ---------------------------------------------------------------- รายงานการใช้งบประมาณ (#/dashboard) — ตามแบบที่เจ้าของระบบกำหนด
+  /*
+   * งบที่ "อนุมัติแล้ว" = ผู้คุมงบลงงบให้แล้ว (รอเปิดใช้ / ส่ง Memo / ส่งกลับ Memo) + เปิดใช้แล้ว — ไม่นับร่าง / รอตรวจ / ส่งกลับ / ยกเลิก
+   * ตัดงบแล้ว / จองไว้ / คงเหลือใช้ได้ คิดจากงบที่เปิดใช้แล้วเท่านั้น (usage()) · คงเหลือใช้ได้ = งบเปิดใช้ − ตัดงบแล้ว − จองไว้
    */
-  const SUP_NONE = '__none__';
-  const supName = (n) => (n === SUP_NONE ? '(ไม่ระบุ Supplier)' : n);
-  function supplierLines(budgets) {
-    const ids = new Set(budgets.map((b) => b.id));
-    const out = [];
-    usageReqs().forEach((r) => {
-      if (!ids.has(r.budgetId) || !['memo', 'pending', 'approved', 'closed'].includes(r.status) || !(r.amount > 0)) return;
-      const b = budgetById(r.budgetId);
-      const cut = cutTotal(r);
-      (r.lines || []).forEach((l) => {
-        const amount = Number(l.amount || 0);
-        const share = amount / r.amount;
-        let used = 0, reserved = 0;
-        if (isReserving(r)) reserved = amount;
-        else { used = round2(cut * share); if (r.status === 'approved') reserved = round2(Math.max(amount - cut * share, 0)); }
-        out.push({ r, b, l, name: String(l.supplier || '').trim() || SUP_NONE, amount, used, reserved });
-      });
-    });
-    return out;
-  }
-
-  /** ส่วน Supplier ของหน้ารายงาน: ไม่เลือก = สรุปรายเจ้า (กดชื่อเพื่อดูรายเจ้า) · เลือกรายเจ้า = ยอดรวม + ธุรกรรมทุกใบของ Supplier นั้น */
-  function supplierSection(list, supplier, q, sel, kpi) {
-    const lines = supplierLines(list);
-    const map = {};
-    lines.forEach((x) => {
-      const g = map[x.name] || (map[x.name] = { name: x.name, reqs: new Set(), amount: 0, used: 0, reserved: 0 });
-      g.reqs.add(x.r.id);
-      g.amount = round2(g.amount + x.amount); g.used = round2(g.used + x.used); g.reserved = round2(g.reserved + x.reserved);
-    });
-    const th = (a, b) => String(a).localeCompare(String(b), 'th');
-    const names = uniq((db.master.suppliers || []).map((x) => x.name).concat(Object.keys(map).filter((n) => n !== SUP_NONE)).concat(supplier !== 'all' && supplier !== SUP_NONE ? [supplier] : [])).filter(Boolean).sort(th);
-    const options = [['all', 'ทุก Supplier (สรุปรายเจ้า)']].concat(names.map((n) => [n, n])).concat(map[SUP_NONE] || supplier === SUP_NONE ? [[SUP_NONE, supName(SUP_NONE)]] : []);
-    const head = '<div class="section-head"><h2 class="section-title">Supplier — จ่ายอะไรให้ใครไปเท่าไร</h2></div>' +
-      '<div class="dash-filters">' + sel('supplier', 'Supplier', options, supplier) + '</div>';
-    const note = '<p class="muted small-note dash-note">ตามตัวกรองด้านบน (ปีงบประมาณ / บริษัท / ประเภทงบ) · นับใบเบิกที่รอผู้คุมงบตรวจ ออกเอกสารแล้ว และปิดยอดแล้ว (ไม่นับที่ส่งกลับ / ยกเลิก) · ' +
-      'ยอดที่ขอ = รวม VAT ตามบรรทัดในใบเบิก · ตัดงบแล้ว = ยอดที่ตัดงบ / จ่ายจริง · จองไว้ = ยังไม่ตัดงบ</p>';
-    if (!lines.length) return '<section class="card">' + head + '<p class="muted">ยังไม่มีใบเบิกใช้งบตามเงื่อนไขที่เลือก</p></section>';
-
-    if (supplier === 'all') {
-      const gl = Object.values(map).sort((a, b) => (a.name === SUP_NONE) - (b.name === SUP_NONE) || b.amount - a.amount);
-      const tot = gl.reduce((t, g) => ({ amount: round2(t.amount + g.amount), used: round2(t.used + g.used), reserved: round2(t.reserved + g.reserved) }), { amount: 0, used: 0, reserved: 0 });
-      const reqCount = new Set(lines.map((x) => x.r.id)).size;
-      return '<section class="card">' + head + '<div class="table-wrap"><table><thead><tr><th>Supplier</th><th class="num">ใบเบิก</th><th class="num">ยอดที่ขอ</th><th class="num">ตัดงบแล้ว</th><th class="num">จองไว้</th></tr></thead><tbody>' +
-        gl.map((g) => '<tr><td><a href="' + q({ supplier: g.name }) + '">' + esc(supName(g.name)) + '</a></td><td class="num">' + g.reqs.size + '</td><td class="num">' + money(g.amount) +
-          '</td><td class="num">' + money(g.used) + '</td><td class="num">' + money(g.reserved) + '</td></tr>').join('') +
-        '</tbody><tfoot><tr><td>รวม ' + gl.length + ' รายการ</td><td class="num">' + reqCount + '</td><td class="num">' + money(tot.amount) + '</td><td class="num">' + money(tot.used) + '</td><td class="num">' + money(tot.reserved) + '</td></tr></tfoot></table></div>' + note + '</section>';
-    }
-
-    const mine = lines.filter((x) => x.name === supplier).sort((a, b) => String(b.r.createdAt || '').localeCompare(String(a.r.createdAt || '')));
-    const g = map[supplier] || { reqs: new Set(), amount: 0, used: 0, reserved: 0 };
-    const kpis = '<div class="kpis">' + kpi('ใบเบิก', String(g.reqs.size), mine.length + ' รายการ') + kpi('ยอดที่ขอ', money(g.amount), 'รวม VAT') +
-      kpi('ตัดงบแล้ว', money(g.used), 'จ่าย / ตัดงบจริง') + kpi('จองไว้ (ยังไม่ตัดงบ)', money(g.reserved), '') + '</div>';
-    if (!mine.length) return '<section class="card">' + head + '<p class="muted">ไม่มีธุรกรรมของ ' + esc(supName(supplier)) + ' ตามเงื่อนไขที่เลือก</p></section>';
-    const lastCut = (r) => (r.cuts || []).map((c) => c.date || '').filter(Boolean).sort().pop() || '';
-    const rows = mine.map((x) => {
-      const doc = x.r.docNo || x.r.no || '-';
-      const it = itemById(x.b, x.l.itemId);
-      return '<tr><td class="nowrap">' + (x.r.createdAt ? fmtDay(x.r.createdAt) : '-') + (lastCut(x.r) ? '<div class="muted">ตัดงบ ' + fmtDay(lastCut(x.r)) + '</div>' : '') + '</td>' +
-        '<td class="nowrap"><a href="#/request/' + x.r.id + '">' + esc(doc) + '</a>' +
-          ((USE_TYPES[x.r.useType] || {}).short ? '<div class="muted">' + esc(USE_TYPES[x.r.useType].short) + '</div>' : '') + '</td>' +
-        '<td class="nowrap"><a href="#/budget/' + x.b.id + '" title="' + esc(x.b.name || '') + '">' + esc(x.b.code) + '</a></td>' +
-        '<td>' + esc(x.l.description || '-') + '<div class="muted">' + (it ? esc((it.code ? 'Item ' + it.code + ' · ' : '') + (it.name || '')) : '') + '</div></td>' +
-        '<td class="num">' + money(x.amount) + '</td><td class="num">' + money(x.used) + '</td><td class="num">' + money(x.reserved) + '</td>' +
-        '<td>' + badge(x.r.status, statusText(x.r)) + '</td></tr>';
-    }).join('');
-    return '<section class="card">' + head + kpis + '<div class="table-wrap"><table><thead><tr><th>วันที่ขอ / ตัดงบ</th><th>เลขที่ใบเบิก / ประเภทการใช้</th><th>งบ</th><th>รายละเอียด / Item</th>' +
-      '<th class="num">ยอดที่ขอ</th><th class="num">ตัดงบแล้ว</th><th class="num">จองไว้</th><th>สถานะ</th></tr></thead><tbody>' + rows +
-      '</tbody><tfoot><tr><td colspan="4">รวม</td><td class="num">' + money(g.amount) + '</td><td class="num">' + money(g.used) + '</td><td class="num">' + money(g.reserved) + '</td><td></td></tr></tfoot></table></div>' +
-      '<div class="actions"><a class="btn" href="' + q({ supplier: 'all' }) + '">กลับไปสรุปรายเจ้า</a></div>' + note + '</section>';
-  }
-
-  function dashDimension(by, b) {
-    if (by === 'dept') return { key: b.department || '-', label: b.department || '-' };
-    if (by === 'type') return { key: b.type, label: TYPE_LABEL[b.type] };
-    return { key: b.company, label: b.company + (companyMap()[b.company] ? ' — ' + companyMap()[b.company] : '') };
-  }
-
-  function viewDashboard(params) {
-    const u = me();
-    const all = visibleBudgets();
+  const RP_TYPES = [['CAPEX', 'CAPEX'], ['CBS', 'OPEX']];
+  /** ตัวกรองของหน้ารายงาน (ปี / บริษัท / ประเภท) จาก URL */
+  function reportFilter(params) {
+    // งบที่อนุมัติแล้ว (ลงงบให้ Business แล้ว + เปิดใช้แล้ว) ที่ผู้ใช้มองเห็น — งบที่ยังไม่เปิดใช้ Business เห็นเฉพาะของตน (ธุรการเห็นเฉพาะที่เปิดใช้แล้ว)
+    const all = db.budgets.filter((b) => CF_STATES.includes(b.state || 'active') && (canViewAll() ? budgetScoped(b) : isActive(b) ? actsFor(b) : !!b.ownerId && b.ownerId === me().id));
     const years = uniq(all.map((b) => String(b.fiscalYear))).sort().reverse();
     const thisYear = String(new Date().getFullYear());
     const year = params.has('year') ? params.get('year') : (years.includes(thisYear) ? thisYear : 'all');
     const company = params.get('company') || 'all';
     const type = TYPE_LABEL[params.get('type')] ? params.get('type') : 'all';
-    const by = ['company', 'dept', 'type'].includes(params.get('by')) ? params.get('by') : 'company';
     const list = all.filter((b) => (year === 'all' || String(b.fiscalYear) === year) && (company === 'all' || b.company === company) && (type === 'all' || b.type === type));
-    const supplier = params.get('supplier') || 'all';
-    const q = (o) => '#/dashboard?' + Object.entries(Object.assign({ year, company, type, by }, supplier !== 'all' ? { supplier } : {}, o)).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
-
-    // ---- รวมยอด
-    const rows = list.map((b) => ({ b, u: usage(b) }));
-    const sum = (k) => round2(rows.reduce((s2, x) => s2 + x.u[k], 0));
-    const tot = { approved: sum('approved'), used: sum('used'), reserved: sum('reserved'), remaining: sum('remaining') };
-    const pct = (v, of) => (of > 0 ? Math.max(0, Math.min(100, (v / of) * 100)) : 0);
-    const pctText = (v, of) => (of > 0 ? (Math.round((v / of) * 1000) / 10).toLocaleString('th-TH') + '%' : '-');
-    const kpi = (label, value, sub, cls) => '<div class="card kpi' + (cls ? ' ' + cls : '') + '"><span class="kpi-label">' + label + '</span>' +
-      '<strong class="kpi-value">' + value + '</strong><span class="kpi-sub">' + sub + '</span></div>';
-
-    // ---- ตัวกรอง
-    const sel = (name, label, options, cur) => '<label class="field"><span>' + label + '</span><div class="select-wrap"><select data-dash="' + name + '">' +
+    return { all, years, year, company, type, list, qs: 'year=' + encodeURIComponent(year) + '&company=' + encodeURIComponent(company) + '&type=' + encodeURIComponent(type) };
+  }
+  /** ช่องตัวกรอง (ใช้ซ้ำทั้งหัวหน้าและแผงตาราง — data-dash ชื่อเดียวกัน) */
+  function reportFilters(f, opts) {
+    const sel = (name, label, options, cur) => '<label class="field"><span>' + label + '</span><div class="select-wrap"><select data-dash="' + name + '" aria-label="' + label + '">' +
       options.map(([v, t]) => opt(v, t, cur)).join('') + '</select></div></label>';
-    const filters = '<div class="dash-filters">' +
-      sel('year', 'ปีงบประมาณ', [['all', 'ทุกปี']].concat(years.map((y) => [y, y])), year) +
-      sel('company', 'บริษัท', [['all', 'ทุกบริษัท']].concat(uniq(all.map((b) => b.company)).sort().map((c) => [c, c])), company) +
-      sel('type', 'ประเภทงบ', [['all', 'ทั้งหมด'], ['CAPEX', 'CAPEX'], ['CBS', 'OPEX']], type) + '</div>';
+    return sel('year', 'ปีงบประมาณ', [['all', 'ทุกปี']].concat(f.years.map((y) => [y, y])), f.year) +
+      sel('company', 'บริษัท', [['all', 'ทุกบริษัท']].concat(uniq(f.all.map((b) => b.company)).sort().map((c) => [c, c])), f.company) +
+      (opts && opts.noType ? '' : sel('type', 'ประเภทงบ', [['all', 'ทั้งหมด']].concat(RP_TYPES), f.type));
+  }
+  const rpPct = (v, of) => (of > 0 ? ((v / of) * 100).toFixed(2) : '0.00') + '%';
+  const rpBarW = (v, of) => (of > 0 ? Math.max(0, Math.min(100, (v / of) * 100)) : 0);
+  /** ยอดรวมของชุดงบ: อนุมัติแล้ว (ทั้งหมด) / เปิดใช้แล้ว + ตัดงบ / จอง / คงเหลือ ของงบที่เปิดใช้แล้ว */
+  function reportSums(list) {
+    const t = { n: 0, approved: 0, openN: 0, open: 0, used: 0, reserved: 0, remaining: 0 };
+    list.forEach((b) => {
+      if (!CF_STATES.includes(b.state || 'active')) return;
+      t.n += 1;
+      t.approved = round2(t.approved + budgetTotal(b));
+      if ((b.state || 'active') !== 'active') return;
+      const u = usage(b);
+      t.openN += 1;
+      t.open = round2(t.open + u.approved); t.used = round2(t.used + u.used); t.reserved = round2(t.reserved + u.reserved); t.remaining = round2(t.remaining + u.remaining);
+    });
+    return t;
+  }
+  const rpTile = (label, value, sub, foot, cls, valCls) => '<div class="stat-tile' + (cls ? ' ' + cls : '') + '"><div class="stat-head"><span class="stat-label">' + label + '</span><span class="stat-unit">บาท</span></div>' +
+    '<span class="stat-value' + (valCls ? ' ' + valCls : '') + '">' + value + '</span><span class="stat-sub">' + sub + '</span>' + (foot ? '<span class="stat-foot">' + foot + '</span>' : '') + '</div>';
 
-    // ---- ตารางสรุปตามมิติที่เลือก
-    const groups = {};
-    {
-      rows.forEach((x) => {
-        const d = dashDimension(by, x.b);
-        const g = groups[d.key] || (groups[d.key] = { label: d.label, n: 0, approved: 0, used: 0, reserved: 0, remaining: 0 });
-        g.n += 1;
-        ['approved', 'used', 'reserved', 'remaining'].forEach((k) => { g[k] = round2(g[k] + x.u[k]); });
-      });
-    }
-    const gl = Object.values(groups).sort((a, b) => b.approved - a.approved);
-    const seg = [['company', 'บริษัท'], ['dept', 'หน่วยงาน'], ['type', 'ประเภทงบ']]
-      .map(([k, t]) => '<a href="' + q({ by: k }) + '"' + (by === k ? ' class="active" aria-current="true"' : '') + '>' + t + '</a>').join('');
-    const miniBar = (g) => '<div class="bar mini" role="img" aria-label="ตัดงบแล้ว ' + pctText(g.used, g.approved) + ' จองไว้ ' + pctText(g.reserved, g.approved) + '">' +
-      '<div class="used" style="width:' + pct(g.used, g.approved) + '%"></div><div class="reserved" style="width:' + pct(g.reserved, g.approved) + '%"></div></div>';
-    const breakdown = '<section class="card"><div class="section-head"><h2 class="section-title">สรุปงบตาม</h2><div class="seg">' + seg + '</div></div>' +
-      (gl.length
-        ? '<div class="table-wrap"><table><thead><tr><th>' + { company: 'บริษัทเจ้าของงบ', dept: 'หน่วยงาน', type: 'ประเภทงบ' }[by] + '</th><th class="num">งบ</th>' +
-          '<th class="num">งบที่ได้รับ</th><th class="num">ตัดงบแล้ว</th><th class="num">จองไว้</th><th class="num">คงเหลือ</th><th style="width:9rem">สัดส่วน</th></tr></thead><tbody>' +
-          gl.map((g) => '<tr><td>' + esc(g.label) + '</td><td class="num">' + g.n + '</td><td class="num">' + money(g.approved) + '</td><td class="num">' + money(g.used) +
-            '</td><td class="num">' + money(g.reserved) + '</td><td class="num"><strong>' + moneyCell(g.remaining) + '</strong></td><td>' + miniBar(g) + '</td></tr>').join('') +
-          '</tbody><tfoot><tr><td>รวม</td><td class="num">' + rows.length + '</td><td class="num">' + money(tot.approved) + '</td><td class="num">' + money(tot.used) + '</td>' +
-          '<td class="num">' + money(tot.reserved) + '</td><td class="num"><strong>' + moneyCell(tot.remaining) + '</strong></td><td></td></tr></tfoot></table></div>'
-        : '<p class="muted">ไม่มีงบตามเงื่อนไขที่เลือก</p>') + '</section>';
+  function viewDashboard(params) {
+    const f = reportFilter(params);
+    const t = reportSums(f.list);
+    const approvedList = f.list.filter((b) => CF_STATES.includes(b.state || 'active'));
+    const activeList = approvedList.filter((b) => (b.state || 'active') === 'active');
+    const coCount = uniq(activeList.map((b) => b.company)).length;
 
-    // ---- กราฟตัดงบรายเดือน (เฉพาะที่ฝ่ายบัญชีบันทึกจ่ายแล้ว)
-    const listIds = new Set(list.map((b) => b.id));
-    const months = {};
-    usageReqs().filter((r) => listIds.has(r.budgetId)).forEach((r) => paidEntries(r).forEach((e) => {
-      if (!e.date) return;
-      const k = e.date.slice(0, 7);
-      months[k] = round2((months[k] || 0) + e.amount);
-    }));
-    const keys = Object.keys(months).sort();
-    let chart;
-    if (!keys.length) {
-      chart = '<p class="muted">ยังไม่มีรายการที่ตัดงบแล้ว</p>';
-    } else {
-      const last = keys[keys.length - 1];
-      const span = [];
-      let [yy, mm] = last.split('-').map(Number);
-      for (let i = 0; i < 6; i += 1) {
-        span.unshift(yy + '-' + String(mm).padStart(2, '0'));
-        mm -= 1;
-        if (mm === 0) { mm = 12; yy -= 1; }
-      }
-      const max = Math.max.apply(null, span.map((k) => months[k] || 0)) || 1;
-      chart = '<div class="chart" role="img" aria-label="ยอดตัดงบรายเดือน">' + span.map((k) => '<div class="chart-col"><span class="chart-val">' +
-        (months[k] ? money(months[k]) : '') + '</span><div class="chart-bar" style="height:' + Math.round(((months[k] || 0) / max) * 100) + '%"></div>' +
-        '<span class="chart-label">' + monthLabel(k) + '</span></div>').join('') + '</div>';
-    }
-    const monthly = '<section class="card"><div class="section-head"><h2 class="section-title">ตัดงบรายเดือน (6 เดือนล่าสุด)</h2></div>' + chart + '</section>';
-    // ส่วน Supplier: เฉพาะผู้คุมงบกับ Business (ธุรการ / บัญชี / จัดซื้อ / Admin ไม่เห็น — ใบเบิกของผู้ดูแบบสรุปไม่มีชื่อ Supplier อยู่แล้ว)
-    const supplierCard = can('budget.manage') || can('budget.create') ? supplierSection(list, supplier, q, sel, kpi) : '';
+    // ---- สรุปงบประมาณ (อนุมัติแล้วทั้งหมด / เปิดใช้แล้ว / ยังไม่เปิดใช้)
+    const notOpen = round2(t.approved - t.open);
+    const summary = '<div class="rp-sec"><h2>สรุปงบประมาณ</h2><span class="muted">' + (canViewAll() ? 'ทุกงบที่คุณเห็น' : 'เฉพาะงบของคุณ') + ' · ตามตัวกรองด้านบน</span></div>' +
+      '<div class="stat-tiles cols-3">' +
+      rpTile('งบประมาณทั้งหมด', money(t.approved), 'รวมวงเงินงบที่เปิดใช้แล้วและยังไม่เปิดใช้', 'งบทั้งหมด ' + t.n + ' งบ', '', 'is-accent') +
+      rpTile('งบประมาณที่เปิดใช้แล้ว', money(t.open), rpPct(t.open, t.approved) + ' ของงบประมาณทั้งหมด', 'งบที่เปิดใช้แล้ว ' + t.openN + ' งบ') +
+      rpTile('งบประมาณคงเหลือที่ยังไม่เปิดใช้', money(notOpen), rpPct(notOpen, t.approved) + ' ของงบประมาณทั้งหมด', 'งบที่ยังไม่เปิดใช้ ' + (t.n - t.openN) + ' งบ', 'is-warn', 'is-warn') + '</div>';
 
-    // ---- งานที่ต้องทำ
-    const mineReq = db.requests.filter((r) => r.requesterId === u.id || proxyOf(budgetById(r.budgetId)));
-    const task = (label, n, href, note) => '<li><a href="' + href + '"><span>' + label + (note ? '<small>' + note + '</small>' : '') + '</span><b class="' + (n ? 'has' : '') + '">' + n + '</b></a></li>';
-    const tasks = [];
-    if (can('budget.verify')) {
-      tasks.push(task('งบที่รออนุมัติ / ตรวจ Memo', db.budgets.filter((b) => budgetScoped(b) && (b.state === 'review' || b.state === 'open_review')).length, '#/tasks?tab=budgets'),
-        task('คำขอเพิ่มงบรอตรวจสอบ', (db.changes || []).filter((c) => chgScoped(c) && c.state === 'review').length, '#/tasks?tab=changes'));
-    }
-    if (can('gl.manage')) tasks.push(task('OPEX รอใส่ GL', glBudgets().filter((b) => missingGl(b).length).length, '#/tasks?tab=gl'));
-    if (can('request.decide')) tasks.push(task('คำขอเบิกใช้งบรอตรวจสอบ', inbox(u).length, '#/tasks?tab=requests'));
-    if (can('po.record')) tasks.push(task('รอออก PO', db.requests.filter((r) => reqScoped(r) && needsPO(r)).length, '#/tasks?tab=po'));
-    if (can('cut.record')) {
-      const crv = db.requests.filter((r) => reqScoped(r) && needsClearReview(r));
-      tasks.push(task('รอตรวจหลักฐานเคลียร์เงินทดรอง', crv.length, '#/tasks?tab=clearreview', 'Business ส่งหลักฐานแล้ว — ตรวจผ่านเพื่อตัดงบและปิดยอด'));
-      // กฎตัดงบใหม่ไม่มีงานนี้ของผู้คุมงบแล้ว (ตัดงบ + ปิดยอดอัตโนมัติ) — แสดงเฉพาะเมื่อมีใบเก่าตกค้าง
-      const cuts = db.requests.filter((r) => reqScoped(r) && needsCut(r));
-      if (cuts.length) tasks.push(task('รอตัดงบ / ปิดยอด', cuts.length, '#/tasks?tab=cuts', cuts.length ? 'รวม ' + money(cuts.reduce((s2, r) => s2 + Math.max(r.amount - cutTotal(r), 0), 0)) + ' บาท' : ''));
-    }
-    if (can('budget.create') && !proxyOnly()) {
-      const mineB = db.budgets.filter(actsFor);
-      tasks.push(task('งบรอขอดำเนินการใช้งบ', mineB.filter((b) => waitingOpen(b) && b.ownerId === u.id).length, '#/tasks?tab=toopen', 'ทำ Memo (CAPEX) / ส่งให้ผู้คุมงบยืนยัน (OPEX) · รวมงบที่ถูกส่งกลับ'),
-        task('งบร่าง', mineB.filter((b) => b.state === 'draft').length, '#/tasks?tab=drafts'),
-        task('งบรอผู้คุมงบยืนยัน', mineB.filter((b) => b.state === 'review' || b.state === 'open_review').length, '#/tasks?tab=waiting'));
-    }
-    if (can('request.create')) {
-      tasks.push(task('วาง / ปรับ Plan Cashflow', cashflowTodo().length, '#/tasks?tab=cashflow', 'งบ CAPEX ที่ใช้จริง + แผนที่เหลือยังไม่เท่าวงเงิน (วางได้ตั้งแต่ผู้คุมงบลงงบให้)'),
-        task('รอเคลียร์เงินทดรอง', mineReq.filter(needsClear).length, '#/tasks?tab=clear', 'ผู้คุมงบอนุมัติแล้ว — ส่งหลักฐานเคลียร์ (รวมที่ผู้คุมงบส่งกลับ) ให้ผู้คุมงบตรวจก่อนตัดงบ'),
-        task('คำขอของฉันที่รอผู้คุมงบตรวจสอบ', mineReq.filter((r) => r.status === 'pending').length, '#/tasks?tab=waiting'),
-        task('ส่งกลับแก้ไข', mineReq.filter((r) => r.status === 'rejected').length + db.budgets.filter((b) => actsFor(b) && b.state === 'returned').length, '#/tasks?tab=fix'),
-        task('ออกใบเบิกใช้งบแล้ว รอปิดยอด', mineReq.filter((r) => r.status === 'approved').length, '#/tasks?tab=open'));
-    }
-    if (REMOTE && can('user.manage')) tasks.push(task('ผู้ใช้ที่รอกำหนดบทบาท', Number(adminCounts.pending || 0), '#/admin'));
-    if (!tasks.length) tasks.push('<li><span class="muted">ไม่มีงานที่ต้องทำสำหรับบทบาทนี้</span></li>');
-    const tasksCard = '<section class="card"><h2 class="section-title side-title">งานที่ต้องทำ</h2><ul class="task-list">' + tasks.join('') + '</ul></section>';
+    // ---- สรุปการใช้งบที่เปิดใช้แล้ว
+    const usageTiles = '<div class="rp-sec"><h2>สรุปการใช้งบที่เปิดใช้แล้ว</h2><span class="muted">' + t.openN + ' งบ · ' + coCount + ' บริษัท</span></div>' +
+      '<div class="stat-tiles">' +
+      rpTile('วงเงินงบที่เปิดใช้แล้ว', money(t.open), 'เปิดใช้แล้ว ' + t.openN + ' งบ · ' + coCount + ' บริษัท') +
+      rpTile('ตัดงบแล้ว', money(t.used), rpPct(t.used, t.open) + ' ของงบประมาณที่เปิดใช้แล้ว', '', '', 'is-accent') +
+      rpTile('จองไว้ (ยังไม่ตัดงบ)', money(t.reserved), rpPct(t.reserved, t.open) + ' ของงบประมาณที่เปิดใช้แล้ว', '', '', 'is-warn') +
+      rpTile('คงเหลือใช้ได้', moneyCell(t.remaining), rpPct(t.remaining, t.open) + ' ของงบประมาณที่เปิดใช้แล้ว', '', t.remaining < 0 ? '' : 'is-ok', t.remaining < 0 ? 'is-bad' : 'is-ok') + '</div>';
 
-    // ---- งบที่ต้องจับตา (เกินงบ / เหลือไม่ถึง 10%)
-    const watch = rows.map((x) => {
-      const over = x.b.type === 'CBS' ? ledgerItems(x.b).filter((i) => usage(x.b, i.id).remaining < 0).length : 0;
-      const ratio = x.u.approved > 0 ? x.u.remaining / x.u.approved : 1;
-      return { x, over, ratio };
-    }).filter((w) => w.over || w.x.u.remaining < 0 || w.ratio <= 0.1).sort((a, b) => a.ratio - b.ratio).slice(0, 6);
-    const watchCard = '<section class="card"><h2 class="section-title side-title">งบที่ต้องจับตา</h2>' + (watch.length
-      ? '<ul class="task-list">' + watch.map((w) => '<li><a href="#/budget/' + w.x.b.id + '"><span>' + esc(w.x.b.code) + ' ' + esc(w.x.b.name) +
-        '<small>คงเหลือ ' + money(w.x.u.remaining) + ' (' + pctText(w.x.u.remaining, w.x.u.approved) + ')</small></span>' +
-        (w.x.u.remaining < 0 ? '<span class="badge rejected">เกินงบ</span>' : w.over ? '<span class="badge rejected">เกินงบ ' + w.over + ' รายการ</span>' : '<span class="badge pending">ใกล้หมด</span>') + '</a></li>').join('') + '</ul>'
-      : '<p class="muted">ไม่มีงบที่เกินหรือใกล้หมด (เหลือน้อยกว่า 10%)</p>') + '</section>';
+    // ---- ภาพรวมการใช้งบประมาณ แยก CAPEX / OPEX
+    const types = RP_TYPES.filter(([k]) => f.type === 'all' || f.type === k);
+    const typeCard = ([k, name]) => {
+      const s = reportSums(f.list.filter((b) => b.type === k));
+      const spent = round2(s.used + s.reserved);
+      return '<section class="card type-card is-' + k + '"><div class="type-card-head"><span class="type-pct">' + name + ' ' + rpPct(spent, s.open) + '</span>' +
+        '<div><strong>ตัดงบแล้วและจองไว้รวม ' + money(spent) + ' บาท</strong><div class="muted section-hint">จากวงเงินที่เปิดใช้แล้ว ' + money(s.open) + ' บาท</div></div></div>' +
+        '<div class="bar" role="img" aria-label="' + name + ' ตัดงบแล้ว ' + rpPct(s.used, s.open) + ' จองไว้ ' + rpPct(s.reserved, s.open) + '">' +
+        '<div class="used" style="width:' + rpBarW(s.used, s.open) + '%"></div><div class="reserved" style="width:' + rpBarW(s.reserved, s.open) + '%"></div></div>' +
+        '<div class="type-vals"><div><span class="lbl is-used">ตัดงบแล้ว · ' + rpPct(s.used, s.open) + '</span><strong>' + money(s.used) + '</strong></div>' +
+        '<div><span class="lbl is-warn">จองไว้ · ' + rpPct(s.reserved, s.open) + '</span><strong>' + money(s.reserved) + '</strong></div>' +
+        '<div><span class="lbl is-ok">คงเหลือใช้ได้ · ' + rpPct(s.remaining, s.open) + '</span><strong>' + moneyCell(s.remaining) + '</strong></div></div>' +
+        '<p class="muted small-note">ยอดคงเหลือหักทั้งยอดตัดงบและยอดจองแล้ว เพื่อให้เห็นวงเงินที่พร้อมใช้งานจริง' + (s.openN ? '' : ' · ยังไม่มีงบ ' + name + ' ที่เปิดใช้') + '</p></section>';
+    };
+    const nType = (k) => activeList.filter((b) => b.type === k).length;
+    const overview = '<div class="rp-sec"><h2>ภาพรวมการใช้งบประมาณ</h2><span class="muted">' + types.map(([k, name]) => name + ' ' + nType(k) + ' งบ').join(' · ') + '</span></div>' +
+      '<div class="type-cards' + (types.length === 1 ? ' is-single' : '') + '">' + types.map(typeCard).join('') + '</div>';
 
-    return '<div class="page-head"><div><h1>รายงาน · ภาพรวมงบประมาณ</h1><div class="page-sub">' + (canViewAll() ? 'ทุกงบในระบบ' : 'เฉพาะงบของคุณ') + ' · ' + list.length + ' งบ</div></div>' + filters + '</div>' +
-      '<div class="kpis">' +
-      kpi('งบที่เปิดใช้แล้ว', money(tot.approved), list.length + ' งบ') +
-      kpi('ตัดงบแล้ว', money(tot.used), pctText(tot.used, tot.approved) + ' ของงบ') +
-      kpi('จองไว้ (ยังไม่ตัดงบ)', money(tot.reserved), pctText(tot.reserved, tot.approved) + ' ของงบ') +
-      kpi('คงเหลือ', moneyCell(tot.remaining), pctText(tot.remaining, tot.approved) + ' ของงบ', tot.remaining < 0 ? 'bad' : '') + '</div>' +
-      '<div class="card dash-bar">' + usageBar(Object.assign({}, tot)) + '</div>' +
-      '<div class="dash-grid"><div class="dash-main">' + breakdown + monthly + '</div><aside class="dash-side">' + tasksCard + watchCard + '</aside></div>' +
-      supplierCard; // เต็มความกว้าง (ตารางธุรกรรมกว้าง)
+    // ---- สรุปงบตามบริษัท → หน่วยงาน (ยอดรายหน่วยงานรวมอยู่ในยอดบริษัทแล้ว)
+    const cos = uniq(approvedList.map((b) => b.company)).sort();
+    const cells = (s) => '<td class="num">' + s.openN + '</td><td class="num">' + money(s.approved) + '</td><td class="num">' + money(s.open) + '</td><td class="num">' + money(s.used) +
+      '</td><td class="num">' + money(s.reserved) + '</td>';
+    let deptN = 0;
+    const body = cos.map((co) => {
+      const inCo = approvedList.filter((b) => b.company === co);
+      const s = reportSums(inCo);
+      const depts = uniq(inCo.map((b) => b.department || '')).sort();
+      deptN += depts.length;
+      return '<tbody class="rp-co" data-co="' + esc(co) + '"><tr class="co-row"><td><div class="rp-name"><button type="button" class="btn small rp-toggle" data-rp-toggle aria-expanded="true" aria-label="ซ่อน / แสดงหน่วยงานของ ' + esc(co) + '">⌄</button>' +
+        '<div><strong>' + esc(co) + '</strong><div class="muted">' + esc(companyMap()[co] || '') + '</div></div></div></td>' + cells(s) +
+        '<td class="num is-ok"><strong>' + moneyCell(s.remaining) + '</strong></td></tr>' +
+        depts.map((d) => {
+          const sd = reportSums(inCo.filter((b) => (b.department || '') === d));
+          return '<tr class="dept-row"><td><div class="rp-dept"><strong>' + esc(d ? (deptName(d) && deptName(d) !== d ? d + ' · ' + deptName(d) : d) : 'ไม่ระบุหน่วยงาน') + '</strong><div class="muted">ภายใต้บริษัท ' + esc(co) + '</div></div></td>' +
+            cells(sd) + '<td class="num">' + moneyCell(sd.remaining) + '</td></tr>';
+        }).join('') + '</tbody>';
+    }).join('');
+    const table = '<section class="rr-panel rp-panel"><div class="rr-panel-head"><div><h2 class="rr-panel-title">สรุปงบตามบริษัท</h2><div class="muted section-hint">เปรียบเทียบวงเงิน ยอดคงเหลือ และสัดส่วนที่ตัดงบหรือจองไว้</div></div></div>' +
+      '<div class="rp-filters is-panel">' + reportFilters(f) + '</div>' +
+      (cos.length
+        ? '<div class="rr-table-scroll"><table class="rr-data-table rp-table"><thead><tr><th>บริษัท / หน่วยงานที่ใช้งบ</th><th class="num">งบเปิดใช้</th><th class="num">งบที่อนุมัติทั้งหมด</th>' +
+          '<th class="num">งบที่เปิดใช้แล้ว</th><th class="num">ตัดงบแล้ว</th><th class="num">จองไว้</th><th class="num">คงเหลือใช้ได้</th></tr></thead>' + body +
+          '<tfoot><tr><td>รวมทั้งหมด</td>' + cells(t) + '<td class="num is-ok">' + moneyCell(t.remaining) + '</td></tr>' +
+          '<tr class="rp-note"><td colspan="7" class="muted">ยอดรายหน่วยงานรวมอยู่ในยอดบริษัทแล้ว ไม่ต้องบวกซ้ำ</td></tr></tfoot></table></div>' +
+          '<div class="rr-panel-foot rp-foot muted"><span>แสดง ' + cos.length + ' บริษัท · ' + deptN + ' หน่วยงาน · รวม ' + t.openN + ' งบที่เปิดใช้</span><span>คงเหลือใช้ได้ = งบเปิดใช้ − ตัดงบแล้ว − จองไว้</span></div>'
+        : '<div class="empty">ไม่มีงบที่อนุมัติแล้วตามเงื่อนไขที่เลือก</div>') + '</section>';
+
+    // ---- ไปหน้าแผนเทียบใช้จริงรายเดือน
+    const banner = '<section class="rp-banner"><div><h2>เปรียบเทียบแผนกับการใช้จริงรายเดือน</h2><p class="muted">ดูแผน Cashflow รวมของงบ CAPEX เทียบยอดตัดงบจริงรายเดือน ตามปีงบประมาณ / บริษัทที่เลือก</p></div>' +
+      '<a class="btn" href="#/dashboard/cashflow?' + f.qs + '">Cashflow →</a></section>';
+
+    return '<div class="crumb">รายงาน / ภาพรวมงบประมาณ</div>' +
+      '<div class="page-head"><div><h1>รายงานการใช้งบประมาณ</h1><div class="page-sub">ติดตามวงเงิน การตัดงบ และยอดคงเหลือ</div></div>' +
+      (can('data.export') ? '<div class="head-actions"><a class="btn primary" href="#/export">ส่งออกรายงาน</a></div>' : '') + '</div>' +
+      '<section class="card rp-filters">' + reportFilters(f) + '</section>' +
+      summary + usageTiles + overview + table + banner;
+  }
+
+  /** แผน Cashflow (งบ CAPEX ทั้งหมดตามตัวกรอง) เทียบยอดตัดงบจริงรายเดือน */
+  function viewReportCashflow(params) {
+    const f0 = reportFilter(params);
+    const f = Object.assign({}, f0, { list: f0.list.filter((b) => b.type === 'CAPEX' && cfAssigned(b)) });
+    const plan = {}, actual = {};
+    f.list.forEach((b) => {
+      const p = cfPlanMap(b), a = actualByMonth(b);
+      Object.keys(p).forEach((ym) => { plan[ym] = round2((plan[ym] || 0) + p[ym]); });
+      Object.keys(a).forEach((ym) => { actual[ym] = round2((actual[ym] || 0) + a[ym]); });
+    });
+    const keys = Object.keys(plan).concat(Object.keys(actual));
+    let months = [];
+    if (f.year !== 'all') months = fyMonths({ fiscalYear: Number(f.year) });
+    if (keys.length) {
+      const all = keys.concat(months).sort();
+      for (let ym = all[0]; ym <= all[all.length - 1]; ym = addMonths(ym, 1)) months.push(ym);
+    }
+    months = uniq(months).sort();
+    const cur = curYm();
+    const total = round2(f.list.reduce((s2, b) => s2 + budgetTotal(b), 0));
+    const sumP = round2(months.reduce((s2, ym) => s2 + (plan[ym] || 0), 0));
+    const sumA = round2(months.reduce((s2, ym) => s2 + (actual[ym] || 0), 0));
+    const gapAll = round2(f.list.reduce((s2, b) => s2 + Math.max(0, cfNumbers(b).gap), 0));
+    const tiles = '<div class="stat-tiles">' +
+      rpTile('วงเงินงบ CAPEX', money(total), f.list.length + ' งบ (ลงงบให้ Business แล้ว)') +
+      rpTile('แผนรวม (Plan)', money(sumP), rpPct(sumP, total) + ' ของวงเงิน', '', '', 'is-accent') +
+      rpTile('ใช้จริง (Actual)', money(sumA), rpPct(sumA, sumP) + ' ของแผน', '', '', 'is-ok') +
+      rpTile('ยังไม่ได้วางแผน', money(gapAll), 'รวมส่วนที่แผน + ใช้จริงยังไม่ครบวงเงิน', '', gapAll > 0.005 ? 'is-warn' : '', gapAll > 0.005 ? 'is-warn' : '') + '</div>';
+    let cp = 0, ca = 0;
+    const rows = months.map((ym) => {
+      const pv = plan[ym] || 0, av = actual[ym] || 0;
+      cp = round2(cp + pv); ca = round2(ca + av);
+      const past = ym < cur;
+      return '<tr><td class="nowrap">' + esc(monthLabel(ym)) + (ym === cur ? ' <span class="badge pending">เดือนนี้</span>' : '') + '</td><td class="num">' + money(pv) + '</td>' +
+        '<td class="num">' + (past || ym === cur || av ? money(av) : '<span class="muted">–</span>') + '</td>' +
+        '<td class="num">' + (past ? moneyCell(round2(av - pv)) : '<span class="muted">–</span>') + '</td>' +
+        '<td class="num">' + money(cp) + '</td><td class="num">' + money(ca) + '</td></tr>';
+    }).join('');
+    const monthly = '<section class="rr-panel"><div class="rr-panel-head"><div><h2 class="rr-panel-title">แผนเทียบใช้จริงรายเดือน</h2><div class="muted section-hint">ผลต่างแสดงเฉพาะเดือนที่ผ่านไปแล้ว (ใช้จริง − แผน) · ใช้จริง = ยอดตัดงบตามวันที่ตัดงบ</div></div></div>' +
+      (months.length
+        ? '<div class="rr-table-scroll"><table class="rr-data-table"><thead><tr><th>เดือน</th><th class="num">แผน (Plan)</th><th class="num">ใช้จริง (Actual)</th><th class="num">ผลต่าง</th><th class="num">แผนสะสม</th><th class="num">ใช้จริงสะสม</th></tr></thead><tbody>' + rows +
+          '</tbody><tfoot><tr><td>รวม</td><td class="num">' + money(sumP) + '</td><td class="num">' + money(sumA) + '</td><td></td><td></td><td></td></tr></tfoot></table></div>'
+        : '<div class="empty">ยังไม่มีแผน Cashflow หรือยอดใช้จริงตามเงื่อนไขที่เลือก</div>') + '</section>';
+    const per = f.list.slice().sort((a, b) => String(a.code).localeCompare(String(b.code)));
+    const budgets = '<section class="rr-panel"><div class="rr-panel-head"><div class="rr-panel-title-row"><h2 class="rr-panel-title">รายงบ</h2><span class="rr-count">' + per.length + ' งบ</span></div></div>' +
+      (per.length
+        ? '<div class="rr-table-scroll"><table class="rr-data-table"><thead><tr><th>งบ</th><th>บริษัท</th><th class="num">วงเงิน</th><th class="num">แผนรวม</th><th class="num">ใช้จริง</th><th class="num">ส่วนต่างจากวงเงิน</th></tr></thead><tbody>' +
+          per.map((b) => {
+            const n = cfNumbers(b);
+            return '<tr><td><a href="#/budget/' + b.id + '/cashflow">' + esc(b.code) + '</a><div class="muted">' + esc(b.name) + '</div></td><td class="nowrap">' + esc(b.company) + '</td>' +
+              '<td class="num">' + money(n.total) + '</td><td class="num">' + money(cfPlanSum(b)) + '</td><td class="num">' + money(round2(Object.values(n.actual).reduce((s2, v) => s2 + v, 0))) + '</td>' +
+              '<td class="num">' + (Math.abs(n.gap) <= 0.005 ? '<span class="muted">ครบวงเงิน</span>' : moneyCell(n.gap) + '<div class="muted">' + (n.gap > 0 ? 'ยังไม่ได้วางแผน' : 'เกินวงเงิน') + '</div>') + '</td></tr>';
+          }).join('') + '</tbody></table></div>'
+        : '<div class="empty">ไม่มีงบ CAPEX ตามเงื่อนไขที่เลือก</div>') + '</section>';
+    return '<div class="crumb">รายงาน / แผนเทียบใช้จริงรายเดือน</div>' +
+      '<div class="page-head"><div><h1>แผน Cashflow เทียบใช้จริงรายเดือน</h1><div class="page-sub">งบ CAPEX ที่ผู้คุมงบลงให้ Business แล้ว · Plan Cashflow รวมทุกงบเทียบยอดตัดงบจริง</div></div></div>' +
+      '<section class="card rp-filters">' + reportFilters(f, { noType: true }) + '</section>' + tiles + monthly + budgets;
   }
 
   function bindDashboard() {
     document.querySelectorAll('[data-dash]').forEach((el) => el.addEventListener('change', () => {
-      const cur = new URLSearchParams(location.hash.split('?')[1] || '');
-      document.querySelectorAll('[data-dash]').forEach((x) => cur.set(x.dataset.dash, x.value));
-      go('#/dashboard?' + cur.toString());
+      const [path, qs] = location.hash.split('?');
+      const cur = new URLSearchParams(qs || '');
+      cur.set(el.dataset.dash, el.value);
+      go(path + '?' + cur.toString());
+    }));
+    document.querySelectorAll('[data-rp-toggle]').forEach((btn) => btn.addEventListener('click', () => {
+      const open = btn.getAttribute('aria-expanded') !== 'true';
+      btn.setAttribute('aria-expanded', String(open));
+      btn.closest('tbody').querySelectorAll('tr.dept-row').forEach((tr) => { tr.hidden = !open; });
     }));
   }
 
@@ -6967,6 +6955,8 @@
           '<tbody id="chRows">' + lines.map((l) => changeLineRow(b, l)).join('') + '</tbody></table></div>' +
           '<template id="chTpl">' + changeLineRow(b, { itemId: (ledgerItems(b)[0] || {}).id }) + '</template>' +
           '<div class="actions table-actions"><button type="button" class="btn small" id="addCh">+ เพิ่มบรรทัด</button><span class="muted">รวมขอเพิ่ม <strong id="chTotal">0.00</strong> บาท</span></div>') +
+      '<div id="chSummary"><h3 class="side-title">สรุปงบ ' + esc(b.code) + '</h3>' +
+      budgetSummary(b, { totalAfter: budgetTotal(b), label: 'ขอเพิ่มงบครั้งนี้', amount: 0, delta: 0, afterLabel: 'ประมาณการคงเหลือหลังเพิ่มงบ' }) + '</div>' +
       '<div class="actions"><button class="btn primary" type="submit">บันทึกร่าง</button><a class="btn" data-back href="#/budget/' + b.id + '">ยกเลิก</a></div></form>';
   }
 
@@ -6984,6 +6974,17 @@
       });
       document.getElementById('chTotal').textContent = money(t);
     };
+    // สรุปงบสด: ยอดที่ขอเพิ่มเปลี่ยนตามที่กรอก (วงเงินหลังเพิ่ม / ประมาณการคงเหลือหลังเพิ่มงบ)
+    const sumBox = document.getElementById('chSummary');
+    const liveSummary = () => {
+      let add = 0;
+      if (form.elements.projAdd) add = Number(form.elements.projAdd.value || 0);
+      else Array.from(form.querySelectorAll('[name="chAmount"]')).forEach((i) => { add += Number(i.value || 0); });
+      add = round2(add);
+      sumBox.innerHTML = '<h3 class="side-title">สรุปงบ ' + esc(b.code) + '</h3>' +
+        budgetSummary(b, { totalAfter: round2(budgetTotal(b) + add), label: 'ขอเพิ่มงบครั้งนี้', amount: add, delta: add, afterLabel: 'ประมาณการคงเหลือหลังเพิ่มงบ' });
+    };
+    if (sumBox) { form.addEventListener('input', liveSummary); form.addEventListener('change', liveSummary); }
     if (rows) {
       document.getElementById('addCh').addEventListener('click', () => { rows.insertAdjacentHTML('beforeend', document.getElementById('chTpl').innerHTML); recalc(); });
       rows.addEventListener('click', (e) => { if (e.target.matches('[data-remove-ch]') && rows.rows.length > 1) { e.target.closest('tr').remove(); recalc(); } });
@@ -7073,7 +7074,9 @@
     }
     main += '</section>';
     let side = '<div class="card total-card"><span class="muted">ขอเพิ่มงบ</span><div class="total-amount">+' + money(changeTotal(c)) + ' <small>บาท</small></div>' +
-      '<dl class="kv compact"><dt>งบปัจจุบันของโครงการ</dt><dd>' + money(budgetTotal(b)) + '</dd><dt>หลังเพิ่ม</dt><dd>' + money(round2(budgetTotal(b) + changeTotal(c))) + '</dd></dl></div>';
+      '</div><div class="card"><h3 class="side-title">สรุปงบ <a href="#/budget/' + b.id + '">' + esc(b.code) + '</a></h3>' +
+      budgetSummary(b, { total: round2(budgetTotal(b) - (c.state === 'approved' ? changeTotal(c) : 0)), totalAfter: round2(budgetTotal(b) + (c.state === 'approved' ? 0 : changeTotal(c))),
+        label: 'ขอเพิ่มงบ', amount: changeTotal(c), delta: changeTotal(c), afterLabel: c.state === 'approved' ? 'คงเหลือหลังเพิ่มงบ' : 'ประมาณการคงเหลือหลังเพิ่มงบ' }) + '</div>';
     if (c.state === 'review' && can('budget.verify')) {
       side += '<div class="card decision"><h3 class="side-title">' + ap.verify + 'และเพิ่มงบ</h3><form id="verifyChange" data-id="' + c.id + '">' +
         '<label class="field"><span>หมายเหตุ (จำเป็นเมื่อส่งกลับ)</span><textarea name="comment" rows="3"></textarea></label>' +
@@ -7191,13 +7194,15 @@
       '<label class="field"><span>ไปยัง</span><div class="select-wrap"><select name="to" required><option value="">— เลือก —</option>' + itemSelectOptions(to) + '</select></div></label>' +
       '<label class="field"><span>จำนวนเงิน (รวม VAT)</span><input name="amount" type="number" min="0.01" step="0.01" class="right" required value="' + esc(params.get('amount') || '') + '"></label>' +
       '<label class="field"><span>เหตุผล</span><input name="reason" required></label>' +
-      '<div class="field full"><button class="btn primary" type="submit">โยกงบ</button></div></form></section>' +
+      '<div class="field full"><button class="btn primary" type="submit">โยกงบ</button></div></form>' +
+      '<div id="mvSummary"></div></section>' +
       '<section class="card form-section"><div class="section-head"><h2 class="section-title"><span class="step">2</span>ลดงบ</h2></div>' +
       '<p class="muted small-note">เช่น ซื้อได้ถูกกว่างบ โครงการยกเลิก/เลื่อน หรือผู้บริหารสั่งตัดงบ — ลดได้ไม่เกินยอดคงเหลือ (ยอดที่ใช้/จองแล้วลดไม่ได้)</p>' +
       '<form id="cutBudgetForm" class="form-grid"><label class="field"><span>รายการ</span><div class="select-wrap"><select name="target" required><option value="">— เลือก —</option>' + itemSelectOptions(from) + '</select></div></label>' +
       '<label class="field"><span>ลดลง (รวม VAT)</span><input name="amount" type="number" min="0.01" step="0.01" class="right" required></label>' +
       '<label class="field full"><span>เหตุผล</span><input name="reason" required></label>' +
-      '<div class="field full"><button class="btn bad" type="submit">ลดงบ</button></div></form></section>' +
+      '<div class="field full"><button class="btn bad" type="submit">ลดงบ</button></div></form>' +
+      '<div id="cutSummary"></div></section>' +
       '<section class="card form-section"><div class="section-head"><h2 class="section-title">การโยก / ลดงบล่าสุด' + (ctx ? ' ของงบนี้' : '') + '</h2></div>' +
       (recent.length ? '<div class="table-wrap"><table><thead><tr><th>เมื่อ</th><th>รายการ</th><th>รายละเอียด</th><th>โดย</th></tr></thead><tbody>' +
         recent.map((x) => '<tr><td class="nowrap">' + fmtDate(x.at) + '</td><td>' + esc(x.action) + '</td><td>' + esc(x.detail) + '</td><td class="nowrap">' + esc(userName(x.by)) + '</td></tr>').join('') +
@@ -7219,6 +7224,29 @@
     };
     mv.elements.from.addEventListener('change', syncTo);
     syncTo();
+    // สรุปงบของรายการต้นทาง / ปลายทาง (ตัวเลขสด: วงเงิน · ตัดแล้ว · จองไว้ · คงเหลือก่อน · ยอดโยก · คงเหลือหลังโยก)
+    const itemSummary = (x, signedAmount, label) => {
+      const u = usage(x.b, x.it.id), amt = round2(signedAmount);
+      return '<h3 class="side-title">' + esc(label) + ' ' + esc(x.b.code) + (x.b.structure === 'project' ? '' : ' / ' + esc(x.it.code)) + '</h3>' +
+        kvList([['วงเงินก่อนปรับ', moneyCell(u.approved)], ['ตัดงบแล้ว', moneyCell(u.used)], ['จองไว้ (ยังไม่ตัดงบ)', moneyCell(u.reserved)], ['คงเหลือก่อนปรับ', moneyCell(u.remaining)],
+          [amt < 0 ? 'โยกออก / ลดลง' : 'โยกเข้า', moneyCell(Math.abs(amt))], ['วงเงินหลังปรับ', moneyCell(round2(u.approved + amt))], ['คงเหลือหลังปรับ', moneyCell(round2(u.remaining + amt)), 'big']]);
+    };
+    const mvBox = document.getElementById('mvSummary');
+    const liveMove = () => {
+      const f = mv.elements, amount = round2(f.amount.value);
+      const src = f.from.value ? pick(f.from.value) : null, dst = f.to.value ? pick(f.to.value) : null;
+      mvBox.innerHTML = [src && src.it ? '<div>' + itemSummary(src, -amount, 'ต้นทาง') + '</div>' : '', dst && dst.it ? '<div>' + itemSummary(dst, amount, 'ปลายทาง') + '</div>' : ''].join('');
+    };
+    ['input', 'change'].forEach((ev) => mv.addEventListener(ev, liveMove));
+    liveMove();
+    const ctForm = document.getElementById('cutBudgetForm');
+    const cutBox = document.getElementById('cutSummary');
+    const liveCut = () => {
+      const t = ctForm.elements.target.value ? pick(ctForm.elements.target.value) : null;
+      cutBox.innerHTML = t && t.it ? '<div>' + itemSummary(t, -round2(ctForm.elements.amount.value), 'รายการที่ลด') + '</div>' : '';
+    };
+    ['input', 'change'].forEach((ev) => ctForm.addEventListener(ev, liveCut));
+    liveCut();
     mv.addEventListener('submit', (e) => {
       e.preventDefault();
       const f = mv.elements;
@@ -8340,6 +8368,7 @@
   /** ปลายทางของปุ่มย้อนกลับ ตามชนิดหน้า (null = หน้ารายการ ไม่ต้องมีปุ่ม) */
   function backTarget(parts) {
     const budgetList = lastBudgetList || (canViewAll() ? '#/budgets' : '#/my-budgets');
+    if (parts[0] === 'dashboard' && parts[1] === 'cashflow') return '#/dashboard';
     if (parts[0] === 'budget' && (parts[1] === 'new' || parts[1] === 'import')) return budgetList;
     if (parts[0] === 'budget' && (parts[2] === 'edit' || parts[2] === 'form' || parts[2] === 'items' || parts[2] === 'cashflow' || parts[2] === 'gl' || parts[2] === 'info' || parts[2] === 'memo' || parts[2] === 'breakdown')) return '#/budget/' + parts[1];
     if (parts[0] === 'budget') return budgetList;
@@ -8395,6 +8424,7 @@
     const outCo = guardCo();
 
     if (outCo) html = '<div class="alert error">ไม่มีสิทธิ์ดูข้อมูลของบริษัท ' + esc(outCo) + ' — บัญชีของคุณดูได้เฉพาะบริษัท ' + esc(companyScope().join(', ') || '(ยังไม่ได้กำหนด)') + ' · ติดต่อผู้ดูแลระบบหากต้องการเพิ่มสิทธิ์</div>';
+    else if (parts[0] === 'dashboard' && parts[1] === 'cashflow') html = viewReportCashflow(params);
     else if (parts[0] === 'dashboard') html = viewDashboard(params);
     else if (parts[0] === 'master') html = viewMaster(parts[1]);
     else if (parts[0] === 'admin') html = viewAdmin(params);
