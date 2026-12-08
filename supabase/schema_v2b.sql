@@ -318,6 +318,44 @@ begin
   end if;
 end $$;
 
+/**
+ * v28: วงเงินรวมของงบที่เปิดใช้แล้ว "เพิ่ม" ได้เฉพาะ 2 ทาง (ตรวจรวมทั้งชุดที่บันทึกพร้อมกัน แยกตามบริษัท):
+ *   (ก) คำขอเพิ่มงบที่ผู้คุมงบยืนยันในชุดเดียวกัน (รอตรวจ → เพิ่มงบแล้ว) ตามยอดของคำขอ
+ *   (ข) โยกมาจากงบอื่น "ของบริษัทเดียวกัน" ในชุดเดียวกัน (วงเงินของงบต้นทางลดลงเท่ากัน)
+ * → โยกงบข้ามบริษัทไม่ได้ · เพิ่มวงเงินลอยๆ โดยไม่มีคำขอรองรับไม่ได้ (ลดงบทำได้ตามปกติ — ยอดไม่ต่ำกว่าที่จอง/ตัดงบตรวจแยกใน _v2_budget_shrink_check)
+ */
+create or replace function public._v2_budget_flow_check(p_docs jsonb) returns void
+language plpgsql stable security definer set search_path = public as $$
+declare r record; perms text[] := public._v2_perms((public._v2_user()).roles);
+begin
+  -- คนที่ไม่มีสิทธิ์ปรับ / ยืนยันงบ เปลี่ยนวงเงินไม่ได้อยู่แล้ว (ถูกปฏิเสธที่ _v2_check_doc พร้อมข้อความของมันเอง)
+  if not (perms && array['budget.adjust', 'budget.verify']) then return; end if;
+  for r in
+    with d as (select x ->> 'kind' as kind, x ->> 'id' as id, x -> 'data' as data, coalesce((x ->> 'deleted')::boolean, false) as del
+                 from jsonb_array_elements(p_docs) x),
+         bd as (select e.company, public._v2_ledger_total(d.data) - public._v2_ledger_total(e.data) as delta
+                  from d join public.v2_docs e on e.kind = 'budget' and e.id = d.id and not e.deleted
+                 where d.kind = 'budget' and not d.del
+                   and coalesce(e.data ->> 'state', 'active') = 'active' and coalesce(d.data ->> 'state', 'active') = 'active'),
+         inc as (select b.company,
+                        coalesce((select sum(public._v2_num(l ->> 'amount')) from jsonb_array_elements(case when jsonb_typeof(d.data -> 'lines') = 'array' then d.data -> 'lines' else '[]'::jsonb end) l), 0) as amt
+                   from d join public.v2_docs e on e.kind = 'change' and e.id = d.id and not e.deleted
+                   join public.v2_docs b on b.kind = 'budget' and b.id = coalesce(d.data ->> 'budgetId', e.budget_id) and not b.deleted
+                  where d.kind = 'change' and not d.del and coalesce(e.data ->> 'state', '') <> 'approved' and coalesce(d.data ->> 'state', '') = 'approved'),
+         co as (select company from bd union select company from inc)
+    select co.company,
+           coalesce((select sum(delta) from bd where bd.company = co.company and delta > 0.005), 0) as pos,
+           coalesce((select -sum(delta) from bd where bd.company = co.company and delta < -0.005), 0) as neg,
+           coalesce((select sum(amt) from inc where inc.company = co.company), 0) as inc
+      from co
+  loop
+    if r.pos > r.neg + r.inc + 0.005 then
+      raise exception 'เพิ่มวงเงินงบของบริษัท % ไม่ได้ — ต้องมาจากคำขอเพิ่มงบที่ผู้คุมงบยืนยัน หรือโยกจากงบอื่นของบริษัทเดียวกันเท่านั้น (โยกงบข้ามบริษัทไม่ได้) · เพิ่ม % บาท · มีที่มา % บาท',
+        r.company, to_char(r.pos, 'FM999,999,999,990.00'), to_char(r.neg + r.inc, 'FM999,999,999,990.00') using errcode = '42501';
+    end if;
+  end loop;
+end $$;
+
 /** รายการ Item โดยไม่รวม GL (GL ตรวจแยกต่างหาก — ใส่ได้หลังงบเปิดใช้เท่านั้น) */
 create or replace function public._v2_items_nogl(p_items jsonb) returns jsonb
 language sql immutable set search_path = public as $$
@@ -745,8 +783,8 @@ begin
       if coalesce(p_budget ->> 'state', 'active') <> 'active' then
         raise exception 'ขอเพิ่มงบได้เฉพาะงบที่เปิดใช้แล้ว' using errcode = '42501';
       end if;
-      if not req_ok then
-        raise exception 'ขอเพิ่มงบได้เฉพาะเจ้าของงบ หรือธุรการที่ดูแลหน่วยงานของงบนั้น' using errcode = '42501';
+      if not (req_ok or can_verify) then   -- v29: ผู้คุมงบบันทึกแทนหน่วยงานได้ (หน่วยงานแจ้งผลที่อนุมัติแล้วมาทางผู้คุมงบ)
+        raise exception 'ขอเพิ่มงบได้เฉพาะเจ้าของงบ ธุรการที่ดูแลหน่วยงานของงบนั้น หรือผู้คุมงบ' using errcode = '42501';
       end if;
       return;
     end if;
@@ -756,9 +794,9 @@ begin
     end if;
     if st_o is distinct from st_n and st_o in ('draft', 'review', 'returned', 'approved', 'cancelled') then
       if not (
-        (st_o in ('draft', 'returned') and st_n = 'review' and req_ok)
+        (st_o in ('draft', 'returned') and st_n = 'review' and (req_ok or can_verify))
         or (st_o = 'review' and st_n in ('approved', 'returned') and can_verify)
-        or (st_o in ('draft', 'returned') and st_n = 'cancelled' and req_ok)   -- ยกเลิกได้เฉพาะร่าง / ส่งกลับ (ตอนรอตรวจ ผู้คุมงบใช้ "ส่งกลับ")
+        or (st_o in ('draft', 'returned') and st_n = 'cancelled' and (req_ok or can_verify))   -- ยกเลิกได้เฉพาะร่าง / ส่งกลับ (ตอนรอตรวจ ผู้คุมงบใช้ "ส่งกลับ")
       ) then
         raise exception 'เปลี่ยนสถานะคำขอเพิ่มงบจาก "%" เป็น "%" ไม่ได้ — ไม่ถูกขั้นตอน หรือไม่มีสิทธิ์', st_o, st_n using errcode = '42501';
       end if;
@@ -812,6 +850,8 @@ begin
   v_proxy_only := 'business.proxy' = any (public._v2_perms(u.roles)) and not public._v2_sees_all(u.roles);
 
   -- 2) เอกสาร
+  -- v28: เพิ่มวงเงินงบที่เปิดใช้แล้วได้เฉพาะจากคำขอเพิ่มงบที่ยืนยัน / โยกจากงบอื่นของบริษัทเดียวกัน (ตรวจรวมทั้งชุด)
+  if public._v2_enforce() then perform public._v2_budget_flow_check(p_docs); end if;
   for d in select * from jsonb_array_elements(p_docs) loop
     v_kind := d ->> 'kind';
     v_id := d ->> 'id';
@@ -1033,13 +1073,13 @@ select public._v2_migrate_cut_rule();
 revoke all on function public._v2_sees_all(text[]), public._v2_company_ok(public.v2_profiles, text),
   public._v2_doc_visible(public.v2_profiles, text, text, text, text, text), public._v2_doc_readable(public.v2_profiles, text, text, text, text, text, jsonb), public._v2_summary_viewer(public.v2_profiles), public._v2_redact_request(jsonb), public._v2_can_write(text[], text),
   public._v2_log_visible(public.v2_profiles, uuid, text), public._v2_enforce(), public._v2_num(text), public._v2_ledger_total(jsonb), public._v2_items_nogl(jsonb), public._v2_cashflow_past_changed(jsonb, jsonb), public._v2_cashflow_sum(jsonb),
-  public._v2_check_doc(public.v2_profiles, text, jsonb, jsonb, jsonb), public._v2_req_committed(jsonb), public._v2_budget_cap_check(jsonb, jsonb, jsonb), public._v2_budget_shrink_check(text, jsonb, jsonb), public._v2_migrate_cut_rule() from public, anon, authenticated;
+  public._v2_check_doc(public.v2_profiles, text, jsonb, jsonb, jsonb), public._v2_req_committed(jsonb), public._v2_budget_cap_check(jsonb, jsonb, jsonb), public._v2_budget_shrink_check(text, jsonb, jsonb), public._v2_budget_flow_check(jsonb), public._v2_migrate_cut_rule() from public, anon, authenticated;
 revoke all on function public.v2_save_docs(jsonb, jsonb), public.v2_load(timestamptz) from public, anon, authenticated;
 grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(timestamptz) to authenticated;
 
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 27 $$;
+language sql immutable set search_path = public as $$ select 29 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;

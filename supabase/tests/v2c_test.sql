@@ -88,7 +88,7 @@ select pg_temp.ok(pg_temp.try_save('budget', 'cx', 5, pg_temp.bud('CAPEX', 'acti
 select pg_temp.as_user(9);
 select pg_temp.ok(pg_temp.try_save('budget', 'cx', 6, pg_temp.bud('CAPEX', 'active', 5, '{"openMemo":{"no":"M1"},"cashflow":{"i1":{"2026-11":2000}}}')) = 'OK', 'ธุรการวาง Plan Cashflow แทนได้');
 select pg_temp.as_user(2);
-select pg_temp.ok(pg_temp.try_save('budget', 'cx', 7, pg_temp.bud('CAPEX', 'active', 5, '{"items":[{"id":"i1","code":"C-01","amount":150000,"vat":0}]}')) = 'OK', 'ผู้คุมงบปรับงบ (เปลี่ยนวงเงิน) ได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'cx', 7, pg_temp.bud('CAPEX', 'active', 5, '{"items":[{"id":"i1","code":"C-01","amount":90000,"vat":0}]}')) = 'OK', 'ผู้คุมงบปรับงบ (ลดวงเงิน) ได้');
 
 -- ================================================================ OPEX: ขั้นตอน + GL
 select pg_temp.as_user(5);
@@ -235,6 +235,13 @@ select pg_temp.ok(pg_temp.try_save('change', 'g1', 2, jsonb_build_object('budget
 select pg_temp.ok(pg_temp.try_save('change', 'g1', 3, jsonb_build_object('budgetId', 'cx', 'state', 'approved', 'lines', '[{"itemId":"i1","amount":999999}]'::jsonb)) like '%ยืนยันแล้วแก้ไม่ได้%', 'คำขอเพิ่มงบที่ยืนยันแล้วแก้ไม่ได้');
 select pg_temp.as_user(9);
 select pg_temp.ok(pg_temp.try_save('change', 'g2', 0, jsonb_build_object('budgetId', 'cx', 'state', 'draft', 'lines', '[]'::jsonb)) = 'OK', 'ธุรการขอเพิ่มงบแทน Business ได้');
+-- v29: ผู้คุมงบบันทึกเพิ่มงบแทนหน่วยงานได้ (หน่วยงานแจ้งผลที่อนุมัติแล้วมาทางผู้คุมงบ) · บัญชี / จัดซื้อยังทำไม่ได้
+select pg_temp.as_user(2);
+select pg_temp.ok(pg_temp.try_save('change', 'g3', 0, jsonb_build_object('budgetId', 'cx', 'state', 'draft', 'filedBy', '00000000-0000-0000-0000-000000000002', 'lines', '[{"itemId":"i1","amount":3000}]'::jsonb)) = 'OK', 'ผู้คุมงบบันทึกคำขอเพิ่มงบแทนหน่วยงานได้');
+select pg_temp.ok(pg_temp.try_save('change', 'g3', 1, jsonb_build_object('budgetId', 'cx', 'state', 'review', 'filedBy', '00000000-0000-0000-0000-000000000002', 'lines', '[{"itemId":"i1","amount":3000}]'::jsonb)) = 'OK', 'ผู้คุมงบแนบหลักฐานแล้วส่งยืนยัน (draft → review) ได้');
+select pg_temp.ok(pg_temp.try_save('change', 'g3', 2, jsonb_build_object('budgetId', 'cx', 'state', 'approved', 'filedBy', '00000000-0000-0000-0000-000000000002', 'lines', '[{"itemId":"i1","amount":3000}]'::jsonb)) = 'OK', 'ผู้คุมงบยืนยันเพิ่มงบที่บันทึกแทนหน่วยงานได้');
+select pg_temp.as_user(10);
+select pg_temp.ok(pg_temp.try_save('change', 'g4', 0, jsonb_build_object('budgetId', 'cx', 'state', 'draft', 'lines', '[{"itemId":"i1","amount":3000}]'::jsonb)) like '%ไม่มีสิทธิ์บันทึกเอกสารชนิดนี้%', 'บัญชีบันทึกคำขอเพิ่มงบไม่ได้');
 
 -- ================================================================ สวิตช์ปิดฉุกเฉิน
 reset role;
@@ -576,8 +583,8 @@ select pg_temp.ok(pg_temp.try_save('budget', 'shr', 1, pg_temp.shr(50000, 20000,
 -- OPEX: ลด Item ต่ำกว่าวงเงินที่จัดสรรให้ Item ย่อยไม่ได้
 select pg_temp.ok(pg_temp.try_save('budget', 'shr', 2, pg_temp.shr(50000, 20000, 10000, 15000)) like '%ต่ำกว่าวงเงินที่จัดสรรให้ Item ย่อย%', 'ลด Item หลักต่ำกว่าวงเงินที่จัดสรรให้ Item ย่อยไม่ได้');
 select pg_temp.ok(pg_temp.try_save('budget', 'shr', 2, pg_temp.shr(50000, 20000, 15000, 15000)) = 'OK', 'ลด Item หลักเท่ากับวงเงินที่จัดสรรให้ Item ย่อยพอดีได้');
--- เพิ่มวงเงิน (โยกเข้า / เพิ่มงบ) ไม่ถูกขัด
-select pg_temp.ok(pg_temp.try_save('budget', 'shr', 3, pg_temp.shr(80000, 20000, 15000, 15000)) = 'OK', 'เพิ่มวงเงิน Item (โยกเข้า / เพิ่มงบ) ทำได้');
+-- โยกเข้า Item อื่นในงบเดียวกัน (ยอดรวมเท่าเดิม) ไม่ถูกขัด
+select pg_temp.ok(pg_temp.try_save('budget', 'shr', 3, pg_temp.shr(60000, 20000, 5000, 5000)) = 'OK', 'โยกเพิ่มวงเงิน Item 1 จาก Item 2 ภายในงบเดียวกัน (ยอดรวมเท่าเดิม) ทำได้');
 -- ใบที่ออกเอกสารแล้ว ตัดงบจริงไปบางส่วน: ยอดจองลดลงเหลือยอดที่ตัดจริงเมื่อปิดยอด → ลดได้มากขึ้น
 reset role;
 update public.v2_docs set data = pg_temp.req('shr', 5, 'prpo', 'closed', '{"amount":30000,"lines":[{"itemId":"a","amount":30000}],"cutRule":2,"docNo":"OPEX-S1","cuts":[{"id":"s1","kind":"po","amount":12000}],"closed":{"actual":12000}}'), version = version + 1 where kind = 'request' and id = 'sr1';
@@ -589,6 +596,53 @@ select pg_temp.ok(pg_temp.try_save('budget', 'shr', 4, pg_temp.shr(20000, 20000,
 select pg_temp.ok(pg_temp.try_save('budget', 'shr', 5, pg_temp.shr(0, 0, 15000, 15000)) like '%ต่ำกว่ายอดที่ใบเบิกจอง%', 'ลด Item ที่มีการตัดงบแล้วเป็น 0 ไม่ได้');
 -- ลบ Item ที่มีใบเบิกอยู่ (ไม่อยู่ในรายการใหม่) ก็ไม่ได้
 select pg_temp.ok(pg_temp.try_save('budget', 'shr', 5, pg_temp.bud('CBS', 'active', 5, '{"setup":true,"items":[{"id":"b","code":"2","amount":15000,"vat":0,"glCode":"","glName":""},{"id":"b1","code":"2.1","amount":15000,"vat":0,"glCode":"","glName":""}]}')) like '%ต่ำกว่ายอดที่ใบเบิกจอง%', 'ลบ Item ที่มีการตัดงบแล้วออกจากงบไม่ได้');
+-- ================================================================ v28: โยกงบข้ามบริษัทไม่ได้ · เพิ่มวงเงินต้องมีคำขอเพิ่มงบที่ยืนยัน / โยกจากงบบริษัทเดียวกัน
+reset role;
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-000000000011', 'u11@example.com');
+insert into public.v2_profiles (id, email, name, role, companies, active) values ('00000000-0000-0000-0000-000000000011', 'u11@example.com', 'CtrlBoth', 'controller', '{PBI,OTH}', true);
+insert into public.v2_docs (kind, id, company, owner_id, budget_id, department, data, version, deleted, updated_by)
+  select 'budget', 'ta', 'PBI', '00000000-0000-0000-0000-000000000005', '', 'ฝ่ายวิศวกรรม',
+         pg_temp.bud('CAPEX', 'active', 5, '{"setup":true,"items":[{"id":"i1","code":"C-01","amount":50000,"vat":0}]}'), 1, false, '00000000-0000-0000-0000-000000000011';
+insert into public.v2_docs (kind, id, company, owner_id, budget_id, department, data, version, deleted, updated_by)
+  select 'budget', 'tb', 'PBI', '00000000-0000-0000-0000-000000000005', '', 'ฝ่ายวิศวกรรม',
+         pg_temp.bud('CAPEX', 'active', 5, '{"setup":true,"items":[{"id":"i1","code":"C-01","amount":50000,"vat":0}]}'), 1, false, '00000000-0000-0000-0000-000000000011';
+insert into public.v2_docs (kind, id, company, owner_id, budget_id, department, data, version, deleted, updated_by)
+  select 'budget', 'tc', 'OTH', '00000000-0000-0000-0000-000000000005', '', 'ฝ่ายวิศวกรรม',
+         pg_temp.bud('CAPEX', 'active', 5, '{"setup":true,"company":"OTH","items":[{"id":"i1","code":"C-01","amount":50000,"vat":0}]}'), 1, false, '00000000-0000-0000-0000-000000000011';
+set role authenticated;
+select pg_temp.as_user(11);
+create or replace function pg_temp.save2(p jsonb) returns text language plpgsql as $$
+begin perform public.v2_save_docs(p); return 'OK'; exception when others then return sqlerrm; end $$;
+grant execute on function pg_temp.save2(jsonb) to public;
+create or replace function pg_temp.tb(p_id text, p_co text, p_amt int) returns jsonb language sql as $$
+  select pg_temp.bud('CAPEX', 'active', 5, jsonb_build_object('setup', true, 'company', p_co, 'items', jsonb_build_array(jsonb_build_object('id','i1','code','C-01','amount',p_amt,'vat',0))))
+$$;
+grant execute on function pg_temp.tb(text, text, int) to public;
+-- โยกข้ามบริษัท (PBI -10,000 → OTH +10,000) ไม่ได้
+select pg_temp.ok(pg_temp.save2(jsonb_build_array(
+  jsonb_build_object('kind','budget','id','ta','version',1,'data',pg_temp.tb('ta','PBI',40000)),
+  jsonb_build_object('kind','budget','id','tc','version',1,'data',pg_temp.tb('tc','OTH',60000)))) like '%โยกงบข้ามบริษัทไม่ได้%', 'โยกงบข้ามบริษัทไม่ได้ (ฐานข้อมูลปฏิเสธ)');
+-- เพิ่มวงเงินลอยๆ โดยไม่มีคำขอเพิ่มงบ / ไม่ได้โยกมาจากงบอื่น ไม่ได้
+select pg_temp.ok(pg_temp.save2(jsonb_build_array(jsonb_build_object('kind','budget','id','tc','version',1,'data',pg_temp.tb('tc','OTH',60000)))) like '%ต้องมาจากคำขอเพิ่มงบ%', 'เพิ่มวงเงินงบที่เปิดใช้แล้วลอยๆ ไม่ได้ (ต้องมีคำขอเพิ่มงบ / โยกจากงบอื่น)');
+-- โยกภายในบริษัทเดียวกัน (PBI) ได้
+select pg_temp.ok(pg_temp.save2(jsonb_build_array(
+  jsonb_build_object('kind','budget','id','ta','version',1,'data',pg_temp.tb('ta','PBI',40000)),
+  jsonb_build_object('kind','budget','id','tb','version',1,'data',pg_temp.tb('tb','PBI',60000)))) = 'OK', 'โยกงบข้ามโครงการภายในบริษัทเดียวกันได้');
+-- ลดงบได้ตามปกติ (ไม่ต้องมีที่มา)
+select pg_temp.ok(pg_temp.save2(jsonb_build_array(jsonb_build_object('kind','budget','id','tc','version',1,'data',pg_temp.tb('tc','OTH',45000)))) = 'OK', 'ลดงบได้ (ไม่ต้องมีที่มา)');
+-- เพิ่มงบผ่านคำขอเพิ่มงบที่ผู้คุมงบยืนยันในชุดเดียวกัน ได้ · ยอดไม่ตรงกับคำขอ ไม่ได้
+reset role;
+insert into public.v2_docs (kind, id, company, owner_id, requester_id, budget_id, department, data, version, deleted, updated_by)
+  values ('change', 'tg1', 'OTH', '00000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000005', 'tc', 'ฝ่ายวิศวกรรม',
+          '{"budgetId":"tc","state":"review","reason":"x","lines":[{"itemId":"i1","amount":5000}],"meeting":{"no":"1"},"attachments":[{"id":"f","name":"a.pdf"}],"history":[]}'::jsonb, 1, false, '00000000-0000-0000-0000-000000000005');
+set role authenticated;
+select pg_temp.as_user(11);
+select pg_temp.ok(pg_temp.save2(jsonb_build_array(
+  jsonb_build_object('kind','change','id','tg1','version',1,'data','{"budgetId":"tc","state":"approved","reason":"x","lines":[{"itemId":"i1","amount":5000}],"meeting":{"no":"1"},"attachments":[{"id":"f","name":"a.pdf"}],"history":[]}'::jsonb),
+  jsonb_build_object('kind','budget','id','tc','version',2,'data',pg_temp.tb('tc','OTH',60000)))) like '%ต้องมาจากคำขอเพิ่มงบ%', 'ยืนยันคำขอเพิ่มงบ 5,000 แต่เพิ่มวงเงินงบ 15,000 ไม่ได้ (เกินยอดคำขอ)');
+select pg_temp.ok(pg_temp.save2(jsonb_build_array(
+  jsonb_build_object('kind','change','id','tg1','version',1,'data','{"budgetId":"tc","state":"approved","reason":"x","lines":[{"itemId":"i1","amount":5000}],"meeting":{"no":"1"},"attachments":[{"id":"f","name":"a.pdf"}],"history":[]}'::jsonb),
+  jsonb_build_object('kind','budget','id','tc','version',2,'data',pg_temp.tb('tc','OTH',50000)))) = 'OK', 'ยืนยันคำขอเพิ่มงบ 5,000 พร้อมเพิ่มวงเงินงบ 5,000 ได้');
 reset role;
 
 \echo ALL V2C TESTS PASSED
