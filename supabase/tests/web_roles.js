@@ -44,7 +44,7 @@ const ROLES = [
     sees: ['OPX-ACTIVE', 'CPX-ACTIVE'] },
   { key: 'ผู้คุมงบ', email: 'ctrl@example.com',
     nav: ['งบประมาณ', 'งานทั้งหมด', 'รายการเบิกใช้งบ', 'ประวัติการทำรายการ', 'ส่งออกข้อมูล (Excel)', 'รายงาน'],
-    can: only('create', 'import', 'adjust', 'subitems', 'verify', 'decision', 'export'), sheets: 8, reqs: ['rq1', 'rq2', 'rq3'],
+    can: only('create', 'import', 'adjust', 'subitems', 'verify', 'decision', 'export', 'change'), sheets: 8, reqs: ['rq1', 'rq2', 'rq3'],
     sees: ['OPX-ACTIVE', 'OPX-REVIEW', 'CPX-ACTIVE', 'CPX-WAIT'] },
   { key: 'จัดซื้อ', email: 'pur@example.com',
     nav: ['งบประมาณ', 'งานทั้งหมด', 'รายการเบิกใช้งบ', 'ประวัติการทำรายการ', 'รายงาน'],
