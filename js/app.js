@@ -1549,6 +1549,19 @@
     export: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 12l6 6M15 12l-6 6"/>',
     report: '<path d="M4 20V4"/><path d="M4 20h16"/><rect x="7.5" y="11" width="3" height="6" rx=".8"/><rect x="12.5" y="7" width="3" height="10" rx=".8"/><rect x="17.5" y="13" width="2.5" height="4" rx=".8"/>',
   };
+  /** ไอคอนเส้นชุดเดียวกับเมนู (ใช้แทนตัวอักษร ⌄ ▲ ▼ ‹ › × ✓ ในปุ่ม / หัวตาราง) */
+  const ico = (d, size) => '<svg class="ico" viewBox="0 0 24 24" width="' + (size || 16) + '" height="' + (size || 16) + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+  const ICO = {
+    down: ico('<path d="M6 9l6 6 6-6"/>'),
+    left: ico('<path d="M15 6l-6 6 6 6"/>', 14),
+    right: ico('<path d="M9 6l6 6-6 6"/>', 14),
+    sort: ico('<path d="M8 9.5l4-4 4 4M8 14.5l4 4 4-4"/>', 14),
+    sortUp: ico('<path d="M7 14.5l5-5 5 5"/>', 14),
+    sortDown: ico('<path d="M7 9.5l5 5 5-5"/>', 14),
+    close: ico('<path d="M6 6l12 12M18 6L6 18"/>', 14),
+    check: ico('<path d="M5 12.5l4.5 4.5L19 7"/>', 14),
+    lock: ico('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', 14),
+  };
   const navIcon = (k) => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
     (NAV_ICONS[k] || NAV_ICONS.dashboard) + '</svg>';
 
@@ -1754,7 +1767,7 @@
         states.map((s2) => opt(s2, 'สถานะ: ' + BUDGET_STATE[s2], budgetFilter.state)).join('')) +
       '</div>' +
       '<div class="rr-table-scroll"><table class="rr-data-table budget-table" id="budgetTable"><thead><tr>' +
-      cols.map(([k, label, cls]) => '<th class="' + (cls || '') + '"><button type="button" class="th-sort" data-sort="' + (sortKey[k] || k) + '">' + label + '<span class="sort-ind" aria-hidden="true">↕</span></button></th>').join('') +
+      cols.map(([k, label, cls]) => '<th class="' + (cls || '') + '"><button type="button" class="th-sort" data-sort="' + (sortKey[k] || k) + '">' + label + '<span class="sort-ind" aria-hidden="true">' + ICO.sort + '</span></button></th>').join('') +
       '<th></th></tr></thead><tbody id="budgetBody">' + rows + '</tbody></table></div>' +
       '<div class="pager rr-panel-foot" id="budgetPager"></div>' +
       '<div class="empty" id="noMatch" hidden>ไม่พบงบที่ตรงกับเงื่อนไขที่เลือก</div></section>';
@@ -1824,7 +1837,7 @@
         const on = b.dataset.sort === budgetFilter.sort;
         b.classList.toggle('on', on);
         b.parentElement.setAttribute('aria-sort', on ? (budgetFilter.dir > 0 ? 'ascending' : 'descending') : 'none');
-        b.querySelector('.sort-ind').textContent = on ? (budgetFilter.dir > 0 ? '▲' : '▼') : '↕';
+        b.querySelector('.sort-ind').innerHTML = on ? (budgetFilter.dir > 0 ? ICO.sortUp : ICO.sortDown) : ICO.sort;
       });
       document.getElementById('noMatch').hidden = match.length > 0;
       table.parentElement.hidden = match.length === 0;
@@ -1832,9 +1845,9 @@
       pager.hidden = match.length === 0;
       pager.innerHTML = match.length
         ? '<span class="muted">แสดง ' + (from + 1) + '–' + Math.min(from + BUDGET_PAGE, match.length) + ' จาก ' + match.length + ' งบ</span>' +
-          (pages > 1 ? '<span class="pager-btns"><button type="button" class="btn small" data-page="' + (budgetFilter.page - 1) + '"' + (budgetFilter.page <= 1 ? ' disabled' : '') + '>‹ ก่อนหน้า</button>' +
+          (pages > 1 ? '<span class="pager-btns"><button type="button" class="btn small" data-page="' + (budgetFilter.page - 1) + '"' + (budgetFilter.page <= 1 ? ' disabled' : '') + '>' + ICO.left + ' ก่อนหน้า</button>' +
             '<span>หน้า ' + budgetFilter.page + ' / ' + pages + '</span>' +
-            '<button type="button" class="btn small" data-page="' + (budgetFilter.page + 1) + '"' + (budgetFilter.page >= pages ? ' disabled' : '') + '>ถัดไป ›</button></span>' : '')
+            '<button type="button" class="btn small" data-page="' + (budgetFilter.page + 1) + '"' + (budgetFilter.page >= pages ? ' disabled' : '') + '>ถัดไป ' + ICO.right + '</button></span>' : '')
         : '';
     };
     q.addEventListener('input', () => apply(true));
@@ -1867,7 +1880,7 @@
       '<td><input name="itCode" value="' + esc(it.code || '') + '" placeholder="เช่น 1 หรือ 2026-01-XX001" aria-label="รหัสรายการย่อย"></td>' +
       '<td><input name="itName" value="' + esc(it.name || '') + '" placeholder="เช่น ค่าแรงดูแลกล้า" aria-label="ชื่อรายการ"></td>' +
       '<td><input name="itAmount" type="number" min="0" step="0.01" class="right" placeholder="0.00" value="' + esc(total === 0 ? '' : total) + '" aria-label="วงเงิน (รวม VAT)"></td>' +
-      '<td class="center"><button type="button" class="row-x" data-remove-item title="ลบรายการ" aria-label="ลบรายการ">×</button></td></tr>';
+      '<td class="center"><button type="button" class="row-x" data-remove-item title="ลบรายการ" aria-label="ลบรายการ">' + ICO.close + '</button></td></tr>';
   }
 
   /**
@@ -2275,7 +2288,7 @@
       (f.data ? '<a href="#" data-att-view="' + esc(f.id) + '" title="เปิดดูในหน้าเว็บ">' + esc(f.name) + '</a>' +
         ' <a class="file-dl" href="' + f.data + '" download="' + esc(f.name) + '" title="ดาวน์โหลด">ดาวน์โหลด</a>' : '<span>' + esc(f.name) + '</span>') +
       '<small>' + (f.sample ? 'ไฟล์ตัวอย่าง (ไม่มีเนื้อหา)' : fmtSize(f.size)) + ' · ' + esc(userName(f.by)) + ' · ' + fmtDate(f.at) + '</small></div>' +
-      (opts && opts.del ? '<button type="button" class="btn small bad" data-att-del="' + esc(f.id) + '" title="ลบไฟล์">×</button>' : '') + '</li>').join('') + '</ul>';
+      (opts && opts.del ? '<button type="button" class="btn small bad" data-att-del="' + esc(f.id) + '" title="ลบไฟล์" aria-label="ลบไฟล์">' + ICO.close + '</button>' : '') + '</li>').join('') + '</ul>';
   }
   /** เปิดดูไฟล์แนบในหน้าเว็บ (PDF ด้วยตัวแสดง PDF ของเบราว์เซอร์ · รูปภาพแสดงเต็มกรอบ) */
   function openAttachment(f) {
@@ -2296,7 +2309,7 @@
     box.innerHTML = '<div class="viewer-panel"><div class="viewer-head"><strong class="viewer-name">' + esc(f.name) + '</strong>' +
       '<div class="viewer-actions"><a class="btn small" href="' + url + '" target="_blank" rel="noopener">เปิดในแท็บใหม่</a>' +
       '<a class="btn small" href="' + f.data + '" download="' + esc(f.name) + '">ดาวน์โหลด</a>' +
-      '<button type="button" class="btn small" data-viewer-close>ปิด ✕</button></div></div>' +
+      '<button type="button" class="btn small" data-viewer-close>ปิด ' + ICO.close + '</button></div></div>' +
       '<div class="viewer-body">' + (isImageFile(f) ? '<img src="' + url + '" alt="' + esc(f.name) + '">' : '<iframe src="' + url + '" title="' + esc(f.name) + '"></iframe>') + '</div></div>';
     const close = () => { box.remove(); document.removeEventListener('keydown', onKey); if (url !== f.data) setTimeout(() => URL.revokeObjectURL(url), 1000); };
     const onKey = (e) => { if (e.key === 'Escape') close(); };
@@ -3031,7 +3044,7 @@
     const fld = (k, ph, cls) => (edit ? '<input class="mf mf-inline ' + cls + '" name="md_' + k + '" value="' + esc(d[k]) + '" placeholder="' + esc(ph) + '" aria-label="' + esc(ph) + '">' : (esc(d[k]) || '..............'));
     const signRows = (k) => (d[k].length ? d[k] : ['']).map((x) => '<tr>' + (edit
       ? '<td><div class="mf-row"><input class="mf" name="md_' + k + '" value="' + esc(x) + '" placeholder="ชื่อ / ตำแหน่ง" aria-label="ชื่อ / ตำแหน่ง">' +
-        '<button type="button" class="btn small bad no-print" data-mf-del title="ลบแถว">×</button></div></td>'
+        '<button type="button" class="btn small bad no-print" data-mf-del title="ลบแถว" aria-label="ลบแถว">' + ICO.close + '</button></div></td>'
       : '<td>' + esc(x) + '</td>') + '<td>' + (k === 'reviewers' ? '☐ เห็นชอบ &nbsp; ☐ ไม่เห็นชอบ' : '☐ อนุมัติ &nbsp; ☐ ไม่อนุมัติ') + '</td><td></td><td></td></tr>').join('');
     // หัวข้อ + ตารางลงนามอยู่หน้าเดียวกันเสมอตอนพิมพ์ / บันทึก PDF (.memo-sign-block ห้ามแยกหน้า)
     const signTable = (k, title) => '<div class="memo-sign-block"><h2 class="memo-h">' + title + '</h2>' +
@@ -3117,7 +3130,7 @@
     const rowOf = (it) => '<tr><td><input name="bdCode" aria-label="รหัสรายการ" placeholder="' + (b.type === 'CBS' ? '1' : 'รหัส') + '" value="' + esc(it ? it.code : '') + '"></td>' +
       '<td><input name="bdName" aria-label="ชื่อรายการ" value="' + esc(it ? it.name : '') + '"></td>' +
       '<td><input name="bdAmt" type="number" min="0" step="0.01" class="right" aria-label="วงเงิน (รวม VAT)" value="' + (it ? esc(it.amount) : '') + '"></td>' +
-      '<td><button type="button" class="btn small bad" data-bd-del title="ลบแถว" aria-label="ลบแถว">×</button></td></tr>';
+      '<td><button type="button" class="btn small bad" data-bd-del title="ลบแถว" aria-label="ลบแถว">' + ICO.close + '</button></td></tr>';
     const redo = redoBreakdown(b); // ผู้คุมงบส่งกลับ → แก้ Item เดิม
     const startRows = redo ? b.items.map(rowOf).join('') : rowOf() + rowOf();
     return '<div class="page-head"><div><h1>ลงรายละเอียด Item · ' + esc(b.code) + '</h1><div class="page-sub">' + esc(b.name) +
@@ -3145,7 +3158,7 @@
       const diff = round2(total - sm);
       const el = document.getElementById('bdSum');
       el.className = diff === 0 ? 'muted' : 'neg';
-      el.textContent = 'รวม ' + money(sm) + ' จากวงเงิน ' + money(total) + ' บาท' + (diff === 0 ? ' ✓ ครบ' : diff > 0 ? ' — ยังขาด ' + money(diff) : ' — เกิน ' + money(-diff));
+      el.textContent = 'รวม ' + money(sm) + ' จากวงเงิน ' + money(total) + ' บาท' + (diff === 0 ? ' ' + ICO.check + ' ครบ' : diff > 0 ? ' — ยังขาด ' + money(diff) : ' — เกิน ' + money(-diff));
     };
     form.addEventListener('input', refresh);
     document.getElementById('bdAdd').addEventListener('click', () => {
@@ -3623,7 +3636,7 @@
       '<td class="center"><input name="siVat" type="checkbox"' + (Number(it.vat) > 0 ? ' checked' : '') + ' aria-label="VAT 7%"></td>' +
       '<td><input name="siGl" value="' + esc(it.glCode || '') + '" aria-label="GL Code"></td>' +
       '<td class="nowrap">' + (lv === 1 ? '<button type="button" class="btn small" data-add-child title="เพิ่ม Item ย่อยระดับถัดไป (เช่น 1.1.1)">+ ย่อย</button> ' : '') +
-      (locked ? '<span class="muted" title="มีการขอใช้แล้ว ลบไม่ได้">🔒</span>' : '<button type="button" class="btn small bad" data-remove-sub title="ลบ">×</button>') + '</td></tr>';
+      (locked ? '<span class="muted" title="มีการขอใช้แล้ว ลบไม่ได้" aria-label="มีการขอใช้แล้ว ลบไม่ได้">' + ICO.lock + '</span>' : '<button type="button" class="btn small bad" data-remove-sub title="ลบ" aria-label="ลบ">' + ICO.close + '</button>') + '</td></tr>';
   }
 
   function viewSubItems(id) {
@@ -4840,7 +4853,7 @@
       '<td><input name="lnAmount" type="number" min="0" step="0.01" class="right" placeholder="0.00" value="' + esc(line.amountBeforeVat || '') + '" aria-label="จำนวนก่อน VAT"></td>' +
       '<td class="center"><input name="lnVat" type="checkbox"' + (vat ? ' checked' : '') + ' aria-label="VAT 7%"></td>' +
       '<td class="num ln-total">0.00</td>' +
-      '<td class="center"><button type="button" class="row-x" data-remove-line title="ลบบรรทัด" aria-label="ลบบรรทัด">×</button></td></tr>';
+      '<td class="center"><button type="button" class="row-x" data-remove-line title="ลบบรรทัด" aria-label="ลบบรรทัด">' + ICO.close + '</button></td></tr>';
   }
   function itemGroup(b, existing, key, rows) {
     const capex = b.type === 'CAPEX';
@@ -4969,7 +4982,7 @@
       '<td><input name="planPct" type="number" min="0.01" max="100" step="0.01" class="right" value="' + esc(x.pct || '') + '" aria-label="% ของยอดรวม"></td>' +
       '<td class="num plan-amt">0.00</td>' +
       '<td><input name="planNote" value="' + esc(x.note || '') + '" placeholder="เช่น เมื่อส่งมอบเครื่อง / หลังติดตั้งแล้วเสร็จ" aria-label="เงื่อนไขของงวด"></td>' +
-      '<td><button type="button" class="btn small bad" data-remove-plan title="ลบงวด">×</button></td></tr>';
+      '<td><button type="button" class="btn small bad" data-remove-plan title="ลบงวด">' + ICO.close + '</button></td></tr>';
   }
 
   /** เงื่อนไขการจ่าย (CAPEX): จ่ายครั้งเดียว หรือแบ่งเป็นงวดตาม % */
@@ -5505,7 +5518,7 @@
 
     if (t === 'advance') {
       if (r.advance) {
-        html += '<p class="cut-step done">✓ จ่ายเงินทดรองแล้ว ' + money(r.advance.amount) + ' บาท · ' + fmtDay(r.advance.date) + ' · ' + esc(userName(r.advance.by)) + (r.advance.auto ? ' (ผู้คุมงบอนุมัติ = จ่ายเงินทดรอง)' : '') + '</p>' +
+        html += '<p class="cut-step done">' + ICO.check + ' จ่ายเงินทดรองแล้ว ' + money(r.advance.amount) + ' บาท · ' + fmtDay(r.advance.date) + ' · ' + esc(userName(r.advance.by)) + (r.advance.auto ? ' (ผู้คุมงบอนุมัติ = จ่ายเงินทดรอง)' : '') + '</p>' +
           (clearByBusiness && !closed ? clearStatusHtml(r) : '');
       } else if (!closed && can('cut.record')) {
         html += '<form id="advForm" class="cut-form" data-id="' + r.id + '"><h3>ขั้นที่ 1: จ่ายเงินทดรอง</h3><div class="row">' +
@@ -6130,7 +6143,7 @@
       const list = d[k].length ? d[k] : [''];
       return list.map((x) => '<tr>' + (edit
         ? '<td><div class="mf-row"><input class="mf" name="md_' + k + '" value="' + esc(x) + '" placeholder="ชื่อ / ตำแหน่ง" aria-label="ชื่อ / ตำแหน่ง">' +
-          '<button type="button" class="btn small bad no-print" data-mf-del title="ลบแถว">×</button></div></td>'
+          '<button type="button" class="btn small bad no-print" data-mf-del title="ลบแถว" aria-label="ลบแถว">' + ICO.close + '</button></div></td>'
         : '<td>' + esc(x) + '</td>') + '<td>☐ อนุมัติ &nbsp; ☐ ไม่อนุมัติ</td><td></td><td></td></tr>').join('');
     };
     const signTable = (k, title) => '<div class="memo-sign-block"><h2 class="memo-h">' + title + '</h2>' +
@@ -6237,7 +6250,7 @@
         const k = add.dataset.mfAdd;
         const tb = form.querySelector('[data-mf-list="' + k + '"]');
         tb.insertAdjacentHTML('beforeend', '<tr><td><div class="mf-row"><input class="mf" name="md_' + k + '" placeholder="ชื่อ / ตำแหน่ง" aria-label="ชื่อ / ตำแหน่ง">' +
-          '<button type="button" class="btn small bad no-print" data-mf-del title="ลบแถว">×</button></div></td><td>' + (k === 'reviewers' ? '☐ เห็นชอบ &nbsp; ☐ ไม่เห็นชอบ' : '☐ อนุมัติ &nbsp; ☐ ไม่อนุมัติ') + '</td><td></td><td></td></tr>');
+          '<button type="button" class="btn small bad no-print" data-mf-del title="ลบแถว" aria-label="ลบแถว">' + ICO.close + '</button></div></td><td>' + (k === 'reviewers' ? '☐ เห็นชอบ &nbsp; ☐ ไม่เห็นชอบ' : '☐ อนุมัติ &nbsp; ☐ ไม่อนุมัติ') + '</td><td></td><td></td></tr>');
         tb.lastElementChild.querySelector('input').focus();
       }
       if (e.target.matches('[data-mf-del]')) e.target.closest('tr').remove();
@@ -6481,7 +6494,7 @@
       const s = reportSums(inCo);
       const depts = uniq(inCo.map((b) => b.department || '')).sort();
       deptN += depts.length;
-      return '<tbody class="rp-co" data-co="' + esc(co) + '"><tr class="co-row"><td><div class="rp-name"><button type="button" class="btn small rp-toggle" data-rp-toggle aria-expanded="true" aria-label="ซ่อน / แสดงหน่วยงานของ ' + esc(co) + '">⌄</button>' +
+      return '<tbody class="rp-co" data-co="' + esc(co) + '"><tr class="co-row"><td><div class="rp-name"><button type="button" class="btn small rp-toggle" data-rp-toggle aria-expanded="true" aria-label="ซ่อน / แสดงหน่วยงานของ ' + esc(co) + '">' + ICO.down + '</button>' +
         '<div><strong>' + esc(co) + '</strong><div class="muted">' + esc(companyMap()[co] || '') + '</div></div></div></td>' + cells(s) +
         '<td class="num is-ok"><strong>' + moneyCell(s.remaining) + '</strong></td></tr>' +
         depts.map((d) => {
@@ -6627,7 +6640,7 @@
         (typeof c.options === 'function' ? c.options() : c.options).map(([v, t]) => opt(v, t, isNew ? '' : it[c.k] || '')).join('') + '</select></div></td>'
       : '<td' + (c.w ? ' style="width:' + c.w + '"' : '') + '><input data-k="' + c.k + '" value="' + esc(it[c.k] || '') + '" aria-label="' + esc(c.label) + '"' +
       (sec.lock && i === 0 && !isNew ? ' readonly class="locked"' : '') + '></td>')).join('') +
-      '<td style="width:3rem"><button type="button" class="btn small bad" data-m-remove title="ลบ">×</button></td></tr>';
+      '<td style="width:3rem"><button type="button" class="btn small bad" data-m-remove title="ลบ">' + ICO.close + '</button></td></tr>';
   }
 
 
@@ -6934,7 +6947,7 @@
     return '<tr><td><div class="select-wrap"><select name="chItem" aria-label="รายการ">' + opts + opt('new', '+ เพิ่มรายการใหม่', l.itemId || '') + '</select></div>' +
       '<div class="new-item"' + (isNew ? '' : ' hidden') + '><input name="chCode" placeholder="รหัสรายการ" value="' + esc(l.code || '') + '"><input name="chName" placeholder="ชื่อรายการ" value="' + esc(l.name || '') + '"></div></td>' +
       '<td><input name="chAmount" type="number" min="0.01" step="0.01" class="right" value="' + esc(l.amount || '') + '" aria-label="ขอเพิ่ม"></td>' +
-      '<td><button type="button" class="btn small bad" data-remove-ch title="ลบ">×</button></td></tr>';
+      '<td><button type="button" class="btn small bad" data-remove-ch title="ลบ">' + ICO.close + '</button></td></tr>';
   }
 
   function viewChangeForm(budgetId, changeId) {
@@ -7747,7 +7760,7 @@
     const form = '<div class="viewer" id="userFormCard" role="dialog" aria-modal="true" aria-labelledby="userFormTitle" hidden><div class="viewer-panel is-form user-form-panel">' +
       '<div class="viewer-head"><div><div class="user-form-title"><strong class="viewer-name" id="userFormTitle">เพิ่มผู้ใช้</strong><span class="badge" id="userFormBadge" hidden></span></div>' +
       '<div class="section-sub">จัดการข้อมูล บทบาท และหน่วยงานที่ผู้ใช้สามารถเข้าถึงได้</div></div>' +
-      '<div class="viewer-actions"><button type="button" class="btn small" data-user-close aria-label="ปิด">ปิด ✕</button></div></div>' +
+      '<div class="viewer-actions"><button type="button" class="btn small" data-user-close aria-label="ปิด">ปิด ' + ICO.close + '</button></div></div>' +
       '<form id="userForm" class="viewer-body-form" novalidate><div class="viewer-form"><div id="userFormError"></div>' +
       sec('01', 'ข้อมูลผู้ใช้', 'ข้อมูลพื้นฐานสำหรับการเข้าสู่ระบบและการติดต่อ',
         '<div class="form-grid">' +
@@ -7806,7 +7819,7 @@
     const fld = (label, inner) => '<label class="field"><span>' + label + '</span>' + inner + '</label>';
     const list = keys.map((k) => '<button type="button" class="role-item' + (k === adminRoleSel ? ' active' : '') + '" data-role-pick="' + esc(k) + '"' + (k === adminRoleSel ? ' aria-current="true"' : '') + '><strong>' + esc(ROLE_LABEL[k] || k) + '</strong><span>' + roleUserCount(k) + ' คน</span></button>').join('');
     const modal = '<div class="viewer" id="roleFormCard" role="dialog" aria-modal="true" aria-labelledby="roleFormTitle" hidden><div class="viewer-panel is-form">' +
-      '<div class="viewer-head"><strong class="viewer-name" id="roleFormTitle">สร้างบทบาท</strong><div class="viewer-actions"><button type="button" class="btn small" data-role-close aria-label="ปิด">ปิด ✕</button></div></div>' +
+      '<div class="viewer-head"><strong class="viewer-name" id="roleFormTitle">สร้างบทบาท</strong><div class="viewer-actions"><button type="button" class="btn small" data-role-close aria-label="ปิด">ปิด ' + ICO.close + '</button></div></div>' +
       '<div class="viewer-form"><div id="roleFormError"></div><form id="roleForm" novalidate><div class="form-grid">' +
       '<label class="field full req"><span>ชื่อบทบาท</span><input name="name" required maxlength="60" placeholder="เช่น ผู้ตรวจสอบภายใน"></label>' +
       '<label class="field full" id="roleCopyField"><span>คัดลอกสิทธิ์จาก (ไม่บังคับ)</span><div class="select-wrap"><select name="copy"><option value="">— เริ่มจากไม่มีสิทธิ์ —</option>' + keys.map((k) => opt(k, ROLE_LABEL[k] || k, '')).join('') + '</select></div></label>' +

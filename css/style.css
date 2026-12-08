@@ -1386,3 +1386,13 @@ button.link { color: var(--brand); }
 }
 .pw-toggle:hover { background: var(--surface-2); color: var(--text); }
 .pw-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+/* ไอคอนเส้น SVG ชุดเดียวกับเมนู (แทนตัวอักษร ⌄ ▲ ▼ ‹ › × ✓) */
+.ico { flex: none; vertical-align: -3px; }
+.btn .ico { vertical-align: middle; }
+.btn.small:has(> .ico) { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+.rp-toggle { padding: 0 var(--s-2); }
+.sort-ind { display: inline-flex; align-items: center; margin-left: 4px; color: var(--line-strong); }
+.th-sort.on .sort-ind { color: var(--brand); }
+.row-x { display: inline-grid; place-items: center; }
+.cut-step .ico { color: var(--ok); margin-right: 2px; }
