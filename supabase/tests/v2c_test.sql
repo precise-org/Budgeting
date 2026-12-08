@@ -609,6 +609,9 @@ insert into public.v2_docs (kind, id, company, owner_id, budget_id, department, 
 insert into public.v2_docs (kind, id, company, owner_id, budget_id, department, data, version, deleted, updated_by)
   select 'budget', 'tc', 'OTH', '00000000-0000-0000-0000-000000000005', '', 'ฝ่ายวิศวกรรม',
          pg_temp.bud('CAPEX', 'active', 5, '{"setup":true,"company":"OTH","items":[{"id":"i1","code":"C-01","amount":50000,"vat":0}]}'), 1, false, '00000000-0000-0000-0000-000000000011';
+insert into public.v2_docs (kind, id, company, owner_id, budget_id, department, data, version, deleted, updated_by)
+  select 'budget', 'td', 'PBI', '00000000-0000-0000-0000-000000000005', '', 'ฝ่ายวิศวกรรม',
+         pg_temp.bud('CBS', 'active', 5, '{"setup":true,"items":[{"id":"i1","code":"1","amount":50000,"vat":0,"glCode":"","glName":""}]}'), 1, false, '00000000-0000-0000-0000-000000000011';
 set role authenticated;
 select pg_temp.as_user(11);
 create or replace function pg_temp.save2(p jsonb) returns text language plpgsql as $$
@@ -621,13 +624,17 @@ grant execute on function pg_temp.tb(text, text, int) to public;
 -- โยกข้ามบริษัท (PBI -10,000 → OTH +10,000) ไม่ได้
 select pg_temp.ok(pg_temp.save2(jsonb_build_array(
   jsonb_build_object('kind','budget','id','ta','version',1,'data',pg_temp.tb('ta','PBI',40000)),
-  jsonb_build_object('kind','budget','id','tc','version',1,'data',pg_temp.tb('tc','OTH',60000)))) like '%โยกงบข้ามบริษัทไม่ได้%', 'โยกงบข้ามบริษัทไม่ได้ (ฐานข้อมูลปฏิเสธ)');
+  jsonb_build_object('kind','budget','id','tc','version',1,'data',pg_temp.tb('tc','OTH',60000)))) like '%ข้ามบริษัท%', 'โยกงบข้ามบริษัทไม่ได้ (ฐานข้อมูลปฏิเสธ)');
 -- เพิ่มวงเงินลอยๆ โดยไม่มีคำขอเพิ่มงบ / ไม่ได้โยกมาจากงบอื่น ไม่ได้
 select pg_temp.ok(pg_temp.save2(jsonb_build_array(jsonb_build_object('kind','budget','id','tc','version',1,'data',pg_temp.tb('tc','OTH',60000)))) like '%ต้องมาจากคำขอเพิ่มงบ%', 'เพิ่มวงเงินงบที่เปิดใช้แล้วลอยๆ ไม่ได้ (ต้องมีคำขอเพิ่มงบ / โยกจากงบอื่น)');
 -- โยกภายในบริษัทเดียวกัน (PBI) ได้
 select pg_temp.ok(pg_temp.save2(jsonb_build_array(
   jsonb_build_object('kind','budget','id','ta','version',1,'data',pg_temp.tb('ta','PBI',40000)),
   jsonb_build_object('kind','budget','id','tb','version',1,'data',pg_temp.tb('tb','PBI',60000)))) = 'OK', 'โยกงบข้ามโครงการภายในบริษัทเดียวกันได้');
+-- v30: โยกข้ามประเภท (CAPEX ta → OPEX td ในบริษัทเดียวกัน) ไม่ได้ · โยก OPEX ภายใน OPEX ได้ (ลด td แล้วเพิ่ม td เท่ากันในชุดเดียวกันไม่เป็นการเพิ่มลอย)
+select pg_temp.ok(pg_temp.save2(jsonb_build_array(
+  jsonb_build_object('kind','budget','id','ta','version',2,'data',pg_temp.tb('ta','PBI',30000)),
+  jsonb_build_object('kind','budget','id','td','version',1,'data',pg_temp.bud('CBS', 'active', 5, '{"setup":true,"items":[{"id":"i1","code":"1","amount":60000,"vat":0,"glCode":"","glName":""}]}')))) like '%ข้ามประเภท%', 'โยกงบข้ามประเภท CAPEX → OPEX ในบริษัทเดียวกันไม่ได้ (ฐานข้อมูลปฏิเสธ)');
 -- ลดงบได้ตามปกติ (ไม่ต้องมีที่มา)
 select pg_temp.ok(pg_temp.save2(jsonb_build_array(jsonb_build_object('kind','budget','id','tc','version',1,'data',pg_temp.tb('tc','OTH',45000)))) = 'OK', 'ลดงบได้ (ไม่ต้องมีที่มา)');
 -- เพิ่มงบผ่านคำขอเพิ่มงบที่ผู้คุมงบยืนยันในชุดเดียวกัน ได้ · ยอดไม่ตรงกับคำขอ ไม่ได้

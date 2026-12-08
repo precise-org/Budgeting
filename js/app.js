@@ -7127,7 +7127,7 @@
   // ---------------------------------------------------------------- ผู้คุมงบ: โยก / ลดงบ
 
   function itemSelectOptions(selected) {
-    return db.budgets.filter((b) => isActive(b) && budgetScoped(b)).map((b) => '<optgroup label="' + esc(b.code + ' ' + b.name) + '" data-company="' + esc(b.company) + '">' +
+    return db.budgets.filter((b) => isActive(b) && budgetScoped(b)).map((b) => '<optgroup label="' + esc(b.code + ' ' + b.name) + '" data-company="' + esc(b.company) + '" data-type="' + esc(b.type) + '">' +
       ledgerItems(b).map((i) => {
         const v = b.id + '|' + i.id;
         return opt(v, (b.structure === 'project' ? 'งบรวมทั้งโครงการ' : i.code + ' ' + i.name) + ' — คงเหลือ ' + money(usage(b, i.id).remaining), selected);
@@ -7142,7 +7142,7 @@
     const ctx = budgetScoped(ctx0) ? ctx0 : undefined;
     const recent = (db.log || []).filter((x) => /^(โยกงบ|ลดงบ)/.test(x.action) && (!ctx || x.ref.split(' → ').includes(ctx.code))).slice(-10).reverse();
     return '<div class="page-head"><div><h1>ปรับปรุงงบ' + (ctx ? ' · ' + esc(ctx.code) : '') + '</h1><div class="page-sub">' + (ctx ? esc(ctx.name) + ' — ' : '') +
-      'โยกข้ามรายการหรือข้ามโครงการ (ภายในบริษัทเดียวกัน — โยกข้ามบริษัทไม่ได้) ได้ตามดุลพินิจของผู้คุมงบ ทุกครั้งต้องระบุเหตุผลและเก็บเป็นประวัติการปรับงบ</div></div></div>' + takeFlash() +
+      'โยกข้ามรายการหรือข้ามโครงการ (ภายในบริษัทเดียวกันและประเภทเดียวกัน — โยกข้ามบริษัท / ข้าม CAPEX ↔ OPEX ไม่ได้) ได้ตามดุลพินิจของผู้คุมงบ ทุกครั้งต้องระบุเหตุผลและเก็บเป็นประวัติการปรับงบ</div></div></div>' + takeFlash() +
       '<div id="formError"></div><div class="form-main">' +
       '<section class="card form-section"><div class="section-head"><h2 class="section-title"><span class="step">1</span>โยกงบ</h2></div>' +
       '<form id="moveForm" class="form-grid"><label class="field"><span>โยกจาก</span><div class="select-wrap"><select name="from" required><option value="">— เลือก —</option>' + itemSelectOptions(from) + '</select></div></label>' +
@@ -7171,7 +7171,7 @@
     const syncTo = () => {
       const src = mv.elements.from.value ? pick(mv.elements.from.value) : null;
       const sel = mv.elements.to;
-      Array.from(sel.querySelectorAll('optgroup')).forEach((g) => { g.disabled = !!(src && src.b && g.dataset.company !== src.b.company); });
+      Array.from(sel.querySelectorAll('optgroup')).forEach((g) => { g.disabled = !!(src && src.b && (g.dataset.company !== src.b.company || g.dataset.type !== src.b.type)); });
       const cur = sel.options[sel.selectedIndex];
       if (cur && cur.parentElement.disabled) sel.value = '';
     };
@@ -7188,6 +7188,7 @@
       if (!src.it || !dst.it) errors.push('กรุณาเลือกรายการต้นทางและปลายทาง');
       else if (src.it === dst.it) errors.push('ต้นทางและปลายทางต้องไม่ใช่รายการเดียวกัน');
       else if (src.b.company !== dst.b.company) errors.push('โยกงบข้ามบริษัทไม่ได้ (ต้นทาง ' + src.b.company + ' · ปลายทาง ' + dst.b.company + ')');
+      else if (src.b.type !== dst.b.type) errors.push('โยกงบข้ามประเภทไม่ได้ (ต้นทาง ' + (TYPE_SHORT[src.b.type] || src.b.type) + ' · ปลายทาง ' + (TYPE_SHORT[dst.b.type] || dst.b.type) + ')');
       else if (round2(itemTotal(src.it) - amount) < allocatedOf(src.b, src.it) - 0.005) errors.push('โยกออกแล้วต่ำกว่าวงเงินที่จัดสรรให้ Item ย่อย (' + money(allocatedOf(src.b, src.it)) + ' บาท)');
       else if (amount > usage(src.b, src.it.id).remaining + 0.005) errors.push('ต้นทางมีคงเหลือไม่พอ (คงเหลือ ' + money(usage(src.b, src.it.id).remaining) + ' บาท)');
       if (!(amount > 0)) errors.push('จำนวนเงินต้องมากกว่า 0');
@@ -8601,7 +8602,7 @@
   // ข้อมูลหลัก (db.master) ไม่อยู่ในชั้นนี้ — เก็บแยกที่ v2_master (loadRemoteMaster / bindMaster)
   // แอปแก้ข้อมูลใน db แล้วเรียก save() ตามเดิม → save() ตั้งเวลาให้ syncPush() ส่งเฉพาะเอกสารที่เปลี่ยน (เทียบกับ snapshot ล่าสุดที่ตรงกับเซิร์ฟเวอร์)
   // เลขเวอร์ชันสคีมาที่เว็บนี้ต้องการ — ต้องเท่ากับ v2_schema_version() ใน supabase/schema_v2b.sql (ตรวจด้วย supabase/tests/check_schema.js)
-  const SCHEMA_VERSION = 29;
+  const SCHEMA_VERSION = 30;
   let schemaStale = false; // ฐานข้อมูลยังไม่ได้รันสคีมาล่าสุด → แสดงแถบเตือน
   async function checkSchemaVersion() {
     try {

@@ -812,8 +812,8 @@ end $$;
 /**
  * v28: วงเงินรวมของงบที่เปิดใช้แล้ว "เพิ่ม" ได้เฉพาะ 2 ทาง (ตรวจรวมทั้งชุดที่บันทึกพร้อมกัน แยกตามบริษัท):
  *   (ก) คำขอเพิ่มงบที่ผู้คุมงบยืนยันในชุดเดียวกัน (รอตรวจ → เพิ่มงบแล้ว) ตามยอดของคำขอ
- *   (ข) โยกมาจากงบอื่น "ของบริษัทเดียวกัน" ในชุดเดียวกัน (วงเงินของงบต้นทางลดลงเท่ากัน)
- * → โยกงบข้ามบริษัทไม่ได้ · เพิ่มวงเงินลอยๆ โดยไม่มีคำขอรองรับไม่ได้ (ลดงบทำได้ตามปกติ — ยอดไม่ต่ำกว่าที่จอง/ตัดงบตรวจแยกใน _v2_budget_shrink_check)
+ *   (ข) โยกมาจากงบอื่น "ของบริษัทเดียวกัน + ประเภทเดียวกัน (CAPEX / OPEX)" ในชุดเดียวกัน (วงเงินของงบต้นทางลดลงเท่ากัน)
+ * → โยกงบข้ามบริษัท / ข้ามประเภทไม่ได้ · เพิ่มวงเงินลอยๆ โดยไม่มีคำขอรองรับไม่ได้ (ลดงบทำได้ตามปกติ — ยอดไม่ต่ำกว่าที่จอง/ตัดงบตรวจแยกใน _v2_budget_shrink_check)
  */
 create or replace function public._v2_budget_flow_check(p_docs jsonb) returns void
 language plpgsql stable security definer set search_path = public as $$
@@ -824,25 +824,25 @@ begin
   for r in
     with d as (select x ->> 'kind' as kind, x ->> 'id' as id, x -> 'data' as data, coalesce((x ->> 'deleted')::boolean, false) as del
                  from jsonb_array_elements(p_docs) x),
-         bd as (select e.company, public._v2_ledger_total(d.data) - public._v2_ledger_total(e.data) as delta
+         bd as (select e.company, coalesce(e.data ->> 'type', '') as typ, public._v2_ledger_total(d.data) - public._v2_ledger_total(e.data) as delta
                   from d join public.v2_docs e on e.kind = 'budget' and e.id = d.id and not e.deleted
                  where d.kind = 'budget' and not d.del
                    and coalesce(e.data ->> 'state', 'active') = 'active' and coalesce(d.data ->> 'state', 'active') = 'active'),
-         inc as (select b.company,
+         inc as (select b.company, coalesce(b.data ->> 'type', '') as typ,
                         coalesce((select sum(public._v2_num(l ->> 'amount')) from jsonb_array_elements(case when jsonb_typeof(d.data -> 'lines') = 'array' then d.data -> 'lines' else '[]'::jsonb end) l), 0) as amt
                    from d join public.v2_docs e on e.kind = 'change' and e.id = d.id and not e.deleted
                    join public.v2_docs b on b.kind = 'budget' and b.id = coalesce(d.data ->> 'budgetId', e.budget_id) and not b.deleted
                   where d.kind = 'change' and not d.del and coalesce(e.data ->> 'state', '') <> 'approved' and coalesce(d.data ->> 'state', '') = 'approved'),
-         co as (select company from bd union select company from inc)
-    select co.company,
-           coalesce((select sum(delta) from bd where bd.company = co.company and delta > 0.005), 0) as pos,
-           coalesce((select -sum(delta) from bd where bd.company = co.company and delta < -0.005), 0) as neg,
-           coalesce((select sum(amt) from inc where inc.company = co.company), 0) as inc
+         co as (select company, typ from bd union select company, typ from inc)
+    select co.company, co.typ,
+           coalesce((select sum(delta) from bd where bd.company = co.company and bd.typ = co.typ and delta > 0.005), 0) as pos,
+           coalesce((select -sum(delta) from bd where bd.company = co.company and bd.typ = co.typ and delta < -0.005), 0) as neg,
+           coalesce((select sum(amt) from inc where inc.company = co.company and inc.typ = co.typ), 0) as inc
       from co
   loop
     if r.pos > r.neg + r.inc + 0.005 then
-      raise exception 'เพิ่มวงเงินงบของบริษัท % ไม่ได้ — ต้องมาจากคำขอเพิ่มงบที่ผู้คุมงบยืนยัน หรือโยกจากงบอื่นของบริษัทเดียวกันเท่านั้น (โยกงบข้ามบริษัทไม่ได้) · เพิ่ม % บาท · มีที่มา % บาท',
-        r.company, to_char(r.pos, 'FM999,999,999,990.00'), to_char(r.neg + r.inc, 'FM999,999,999,990.00') using errcode = '42501';
+      raise exception 'เพิ่มวงเงินงบ % ของบริษัท % ไม่ได้ — ต้องมาจากคำขอเพิ่มงบที่ผู้คุมงบยืนยัน หรือโยกจากงบอื่นของบริษัทเดียวกัน + ประเภทเดียวกันเท่านั้น (โยกงบข้ามบริษัท / ข้ามประเภท CAPEX ↔ OPEX ไม่ได้) · เพิ่ม % บาท · มีที่มา % บาท',
+        case r.typ when 'CBS' then 'OPEX' else r.typ end, r.company, to_char(r.pos, 'FM999,999,999,990.00'), to_char(r.neg + r.inc, 'FM999,999,999,990.00') using errcode = '42501';
     end if;
   end loop;
 end $$;
@@ -1571,6 +1571,6 @@ grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(time
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 29 $$;
+language sql immutable set search_path = public as $$ select 30 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;
