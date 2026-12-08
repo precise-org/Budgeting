@@ -25,7 +25,16 @@ function scanInPage() {
   if (!root) return out;
   const cls = (el) => el.tagName.toLowerCase() + (typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\s+/).slice(0, 3).join('.') : '');
   const sig = (el) => { const parts = []; for (let e = el, i = 0; e && e !== root && i < 3; e = e.parentElement, i++) parts.unshift(cls(e)); return parts.join(' > '); };
-  const visible = (el) => { if (inClosedDetails(el)) return false; const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return r.width > 1 && r.height > 1 && cs.visibility !== 'hidden' && cs.display !== 'none' && cs.opacity !== '0'; };
+  /** ถูกตัดทิ้งโดยกล่องที่เลื่อนได้ (overflow-y: auto / scroll) — ส่วนที่เลื่อนพ้นกรอบมองไม่เห็นจริง ไม่นับว่าทับกับเนื้อหาข้างนอก */
+  const clippedByScroller = (el) => {
+    const r = el.getBoundingClientRect();
+    for (let e = el.parentElement; e && e !== document.body; e = e.parentElement) {
+      const cs = getComputedStyle(e);
+      if (['auto', 'scroll'].includes(cs.overflowY) && e.scrollHeight > e.clientHeight + 2) { const b = e.getBoundingClientRect(); if (r.bottom <= b.top + 1 || r.top >= b.bottom - 1) return true; }
+    }
+    return false;
+  };
+  const visible = (el) => { if (inClosedDetails(el) || clippedByScroller(el)) return false; const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return r.width > 1 && r.height > 1 && cs.visibility !== 'hidden' && cs.display !== 'none' && cs.opacity !== '0'; };
   const floating = (el) => { for (let e = el; e && e !== document.body; e = e.parentElement) { const cs = getComputedStyle(e); if (['absolute', 'fixed', 'sticky'].includes(cs.position) || (cs.transform && cs.transform !== 'none')) return true; } return false; };
   // เนื้อหาในกล่องพับ (details) ที่ยังปิดอยู่ ไม่ถูกวาด — ไม่นับ
   const inClosedDetails = (el) => { for (let e = el; e && e !== root; e = e.parentElement) { const d = e.parentElement; if (d && d.tagName === 'DETAILS' && !d.open && e.tagName !== 'SUMMARY') return true; } return false; };
