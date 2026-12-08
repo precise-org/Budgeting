@@ -147,10 +147,11 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   await ctrl.p.fill('#changeForm [name=chAmount]', '3000'); await ctrl.p.waitForTimeout(400);
   const ck = await kvOf(ctrl.p, '#chSummary .kv');
   ok(ck['วงเงินงบทั้งหมด'] === '30,000.00' && ck['วงเงินงบหลังเพิ่ม'] === '33,000.00' && ck['ขอเพิ่มงบครั้งนี้'] === '3,000.00' && ck['ประมาณการคงเหลือหลังเพิ่มงบ'] === '3,000.00', 'ฟอร์มขอเพิ่มงบ: สรุปงบสด (วงเงินหลังเพิ่ม / ประมาณการคงเหลือ) ' + JSON.stringify(ck));
-  await ctrl.go('#/adjust');
+  await ctrl.go('#/adjust?tab=dec');
   await ctrl.p.selectOption('#cutBudgetForm [name=target]', 'ca|cai'); await ctrl.p.fill('#cutBudgetForm [name=amount]', '1000'); await ctrl.p.waitForTimeout(400);
   const ak = await kvOf(ctrl.p, '#cutSummary .kv');
-  ok(ak['วงเงินก่อนปรับ'] === '30,000.00' && ak['จองไว้ (ยังไม่ตัดงบ)'] === '30,000.00' && ak['คงเหลือก่อนปรับ'] === '0.00' && ak['วงเงินหลังปรับ'] === '29,000.00' && ak['คงเหลือหลังปรับ'] === '-1,000.00', 'หน้าลดงบ: สรุปงบของรายการที่เลือก (ลดเกินคงเหลือแสดงติดลบ) ' + JSON.stringify(ak));
+  const abig = (await ctrl.p.textContent('#cutSummary .total-amount')).trim();
+  ok(ak['วงเงินรายการ'] === '30,000.00' && ak['จองไว้ (ยังไม่ตัดงบ)'] === '30,000.00' && abig === '0.00' && ak['จำนวนเงินที่ลดลง'] === '-1,000.00' && ak['คงเหลือหลังลดงบ'] === '-1,000.00', 'หน้าลดงบ: สรุปงบของรายการที่เลือก (ลดเกินคงเหลือแสดงติดลบ) ' + JSON.stringify(ak));
   await ctrl.go('#/request/rq2');
   await ctrl.p.click('#clearReviewForm button[data-act=approve]'); await ctrl.p.waitForTimeout(1800);
   ok((await doc('rq2')).data.status === 'closed', 'ผู้คุมงบตรวจผ่าน → ปิดยอด');

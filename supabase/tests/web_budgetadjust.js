@@ -67,7 +67,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok(await p.$eval('#moveForm [name=to] optgroup[data-company="OTH"]', (g) => g.disabled), 'โยกงบ: เลือกต้นทางบริษัท PBI → งบบริษัท OTH ในช่อง "ไปยัง" เลือกไม่ได้ (disabled)');
   ok(!(await p.$eval('#moveForm [name=to] optgroup[data-company="PBI"][data-type="CAPEX"]', (g) => g.disabled)), 'โยกงบ: งบบริษัทเดียวกัน + ประเภทเดียวกัน (PBI / CAPEX) เลือกเป็นปลายทางได้');
   ok(await p.$eval('#moveForm [name=to] optgroup[data-type="CBS"]', (g) => g.disabled), 'โยกงบ: ต้นทาง CAPEX → งบ OPEX (คนละประเภท แม้บริษัทเดียวกัน) เลือกไม่ได้ (disabled)');
-  ok(/ภายในบริษัทเดียวกัน/.test(await p.textContent('.page-sub')), 'หน้าปรับปรุงงบบอกว่าโยกข้ามบริษัทไม่ได้');
+  ok(/ภายในบริษัทเดียวกัน/.test(await p.textContent('#app')), 'หน้าปรับปรุงงบบอกว่าโยกข้ามบริษัทไม่ได้');
 
   // โยกภายในบริษัทเดียวกัน ได้ ฐานข้อมูลบันทึก
   await p.selectOption('#moveForm [name=to]', 'tb|tbi');
@@ -92,11 +92,53 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok(/โยกงบข้ามประเภทไม่ได้/.test(await txt(p, '#formError')) && (await total('ta')) === 40000 && (await total('td')) === 50000, 'บังคับเลือกปลายทางข้ามประเภท → หน้าเว็บปฏิเสธ ยอดไม่เปลี่ยน');
 
   // ลดงบ (DEC) ในบริษัทใดก็ได้ที่มีสิทธิ์ ทำได้
-  await ctrl.go('#/adjust');
+  await ctrl.go('#/adjust?tab=dec');
   await p.selectOption('#cutBudgetForm [name=target]', 'tc|tci');
   await p.fill('#cutBudgetForm [name=amount]', '5000'); await p.fill('#cutBudgetForm [name=reason]', 'โครงการเลื่อน');
   await p.click('#cutBudgetForm button[type=submit]'); await p.waitForTimeout(1800);
   ok((await total('tc')) === 45000, 'ลดงบ tc (OTH) 5,000 → 45,000 ทำได้');
+
+  // หน้าปรับปรุงงบของงบ ta: 3 แท็บ · ประวัติการโยกงบแสดงรายการที่โยกออก พร้อมคงเหลือหลังรายการ
+  await ctrl.go('#/adjust?budget=ta');
+  const tabsTxt = await p.$$eval('.adj-tabs a', (a) => a.map((x) => x.textContent.trim()));
+  ok(JSON.stringify(tabsTxt) === JSON.stringify(['โยกงบ', 'เพิ่มงบ', 'ลดงบ']) && /ปรับปรุงงบ · /.test(await txt(p, 'h1')), 'หน้าปรับปรุงงบมีแท็บ โยกงบ / เพิ่มงบ / ลดงบ และหัวเป็นรหัสงบ ' + tabsTxt);
+  const mvHist = await txt(p, '.adj-history');
+  ok(/ประวัติการโยกงบ/.test(mvHist) && /-10,000\.00/.test(mvHist) && /ย้ายแผน/.test(mvHist) && /โยกออก 10,000\.00/.test(mvHist), 'ประวัติการโยกงบของ ta: โยกออก 10,000 · เหตุผล ' + mvHist.slice(0, 300));
+  ok(/วงเงินตั้งต้น 50,000\.00 \+ เพิ่มงบ 0\.00 − ลดงบ 0\.00 \+ โยกเข้า 0\.00 − โยกออก 10,000\.00 = วงเงินปัจจุบัน 40,000\.00/.test(mvHist), 'ท้ายประวัติแสดงที่มาของวงเงินปัจจุบัน');
+  await p.selectOption('#moveForm [name=from]', 'ta|tai'); await p.fill('#moveForm [name=amount]', '1500'); await p.waitForTimeout(300);
+  const side = await txt(p, '#mvSummary');
+  ok(/คงเหลือก่อนโยกงบ ?40,000\.00/.test(side) && /คงเหลือหลังโยกงบ ?38,500\.00/.test(side), 'การ์ดสรุปต้นทาง: คงเหลือก่อน 40,000 → หลังโยก 38,500 ' + side);
+
+  // เพิ่มงบโดยตรง (ผู้คุมงบ): วงเงินเพิ่มทันที · บันทึกเป็นคำขอเพิ่มงบ (INC) ที่เพิ่มงบแล้ว · แสดงในประวัติการเพิ่มงบ
+  await ctrl.go('#/adjust?budget=ta&tab=inc');
+  ok(!!(await p.$('#incBudgetForm')), 'แท็บเพิ่มงบมีฟอร์มเพิ่มงบ');
+  await p.click('#incBudgetForm button[type=submit]'); await p.waitForTimeout(500);
+  await p.selectOption('#incBudgetForm [name=target]', 'ta|tai');
+  await p.fill('#incBudgetForm [name=amount]', '2500'); await p.waitForTimeout(300);
+  const iside = await txt(p, '#incSummary');
+  ok(/จำนวนเงินที่เพิ่มขึ้น ?\+2,500\.00/.test(iside) && /คงเหลือหลังเพิ่มงบ ?42,500\.00/.test(iside), 'การ์ดสรุปเพิ่มงบ: +2,500 → คงเหลือ 42,500 ' + iside);
+  await p.click('#incBudgetForm button[type=submit]'); await p.waitForTimeout(600);
+  ok((await total('ta')) === 40000 && (await p.$eval('#incBudgetForm [name=reason]', (e) => !e.checkValidity())), 'เพิ่มงบไม่ระบุเหตุผล → ไม่บันทึก (ช่องเหตุผลบังคับกรอก)');
+  await p.fill('#incBudgetForm [name=reason]', 'รองรับงานเพิ่ม'); await p.click('#incBudgetForm button[type=submit]'); await p.waitForTimeout(1800);
+  ok((await total('ta')) === 42500, 'เพิ่มงบ ta 2,500 → 42,500 ในฐานข้อมูล');
+  const inc = (await sql("select id, data from public.v2_docs where kind='change' and budget_id='ta'"))[0];
+  ok(inc && inc.data.direct === true && inc.data.state === 'approved' && /^INC-/.test(inc.data.no) && inc.data.lines[0].after === 42500, 'บันทึกเป็นคำขอเพิ่มงบ INC สถานะเพิ่มงบแล้ว (direct) พร้อมคงเหลือหลังรายการ ' + JSON.stringify(inc && inc.data));
+  const incHist = await txt(p, '.adj-history');
+  ok(/ประวัติการเพิ่มงบ/.test(incHist) && /\+2,500\.00/.test(incHist) && /42,500\.00/.test(incHist) && /รองรับงานเพิ่ม/.test(incHist) && /เพิ่มวงเงินรวม 2,500\.00/.test(incHist), 'ประวัติการเพิ่มงบแสดงรายการที่เพิ่ม ' + incHist.slice(0, 300));
+
+  // ลดงบที่หน้าของงบ: ประวัติการลดงบแสดงคงเหลือหลังรายการ
+  await ctrl.go('#/adjust?budget=ta&tab=dec');
+  await p.selectOption('#cutBudgetForm [name=target]', 'ta|tai');
+  await p.fill('#cutBudgetForm [name=amount]', '500'); await p.fill('#cutBudgetForm [name=reason]', 'ซื้อได้ถูกกว่า');
+  await p.click('#cutBudgetForm button[type=submit]'); await p.waitForTimeout(1800);
+  const decHist = await txt(p, '.adj-history');
+  if (process.env.SHOT) { await p.setViewportSize({ width: 1440, height: 900 }); await p.screenshot({ path: process.env.SHOT + '/adjust-dec.png', fullPage: true }); await ctrl.go('#/adjust?budget=ta'); await p.selectOption('#moveForm [name=from]', 'ta|tai'); await p.selectOption('#moveForm [name=to]', 'tb|tbi'); await p.fill('#moveForm [name=amount]', '1500'); await p.waitForTimeout(300); await p.screenshot({ path: process.env.SHOT + '/adjust-move.png', fullPage: true }); await ctrl.go('#/adjust?budget=ta&tab=inc'); await p.screenshot({ path: process.env.SHOT + '/adjust-inc.png', fullPage: true }); await p.setViewportSize({ width: 390, height: 800 }); await p.screenshot({ path: process.env.SHOT + '/adjust-m.png', fullPage: true }); await p.setViewportSize({ width: 1280, height: 900 }); await ctrl.go('#/adjust?budget=ta&tab=dec'); }
+  ok((await total('ta')) === 42000 && /ประวัติการลดงบ/.test(decHist) && /-500\.00/.test(decHist) && /42,000\.00/.test(decHist) && /ลดวงเงินรวม 500\.00/.test(decHist), 'ลดงบ 500 → 42,000 · ประวัติการลดงบ ' + decHist.slice(0, 300));
+  ok(/วงเงินตั้งต้น 50,000\.00 \+ เพิ่มงบ 2,500\.00 − ลดงบ 500\.00 \+ โยกเข้า 0\.00 − โยกออก 10,000\.00 = วงเงินปัจจุบัน 42,000\.00/.test(decHist), 'ที่มาของวงเงินปัจจุบันรวมเพิ่ม / ลด / โยก');
+  // หน้ารายละเอียดคำขอเพิ่มงบที่เพิ่มโดยตรง ไม่มีส่วนมติ / เอกสารอนุมัติ
+  await ctrl.go('#/change/' + inc.id);
+  const chTxt = await txt(p, '#app');
+  ok(/เพิ่มงบโดยตรง/.test(chTxt) && !/แนบไฟล์มติ/.test(chTxt), 'หน้ารายละเอียด INC ที่เพิ่มโดยตรงบอกว่าเป็นการเพิ่มโดยตรงของผู้คุมงบ');
 
   ok(ctrl.errs.length === 0, 'ไม่มี JS error ' + JSON.stringify(ctrl.errs));
   console.log(fail ? fail + ' FAILED' : 'WEB BUDGETADJUST OK (' + pass + ')');

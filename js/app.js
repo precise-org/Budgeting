@@ -61,14 +61,14 @@
   /** สิทธิ์ทั้งหมดของระบบ (ต้นแบบรอบใหม่ — ฐานข้อมูลจะปรับตามเมื่อยืนยันขั้นตอนแล้ว) */
   const PERMISSIONS = [
     { key: 'budget.view_all', group: 'การมองเห็น', label: 'ดูงบและเอกสารของทุกคน', hint: 'ถ้าไม่มี จะเห็นเฉพาะงบที่ตนสร้าง/เป็นเจ้าของ' },
-    { key: 'budget.create', group: 'Business', label: 'ขออนุมัติงบใหม่', hint: 'สร้างร่าง แนบมติที่ประชุม ส่งให้ผู้คุมงบเปิดใช้' },
+    { key: 'budget.create', group: 'Business', label: 'ขออนุมัติงบใหม่', hint: 'สร้างร่าง แนบมติ (CAPEX) / Memo ขออนุมัติที่เซ็นแล้ว (OPEX) ส่งให้ผู้คุมงบตรวจ' },
     { key: 'request.create', group: 'Business', label: 'ขอเบิกใช้งบ / ขอเพิ่มงบ', hint: 'เฉพาะงบที่ตนเป็นเจ้าของ' },
-    { key: 'business.proxy', group: 'Business', label: 'ทำเอกสารแทน Business (ธุรการ) — ยกเว้นเปิดใช้งบ', hint: 'ทำงบ คำขอเบิก ขอเพิ่มงบ Plan Cashflow Item ย่อยแทนเจ้าของงบในบริษัทที่มีสิทธิ์ · เปิดใช้งบครั้งแรกต้องเป็น Business เจ้าของงบเท่านั้น' },
+    { key: 'business.proxy', group: 'Business', label: 'ทำเอกสารแทน Business (ธุรการ) — ยกเว้นเปิดใช้งบ', hint: 'ทำคำขอเบิก ขอเพิ่มงบ Plan Cashflow Item ย่อย แทนเจ้าของงบ เฉพาะงบที่เปิดใช้แล้วของหน่วยงานที่ดูแล · สร้างงบ / เปิดใช้งบไม่ได้' },
     { key: 'budget.verify', group: 'ผู้คุมงบ', label: 'ตรวจอนุมัติงบ / ยืนยันเปิดใช้งบ / ยืนยันเพิ่มงบ', hint: 'ตรวจมติแล้วยืนยันหรือส่งกลับ' },
-    { key: 'budget.adjust', group: 'ผู้คุมงบ', label: 'โยกงบ / ลดงบ', hint: 'โยกข้ามรายการหรือโครงการได้ ต้องระบุเหตุผล' },
+    { key: 'budget.adjust', group: 'ผู้คุมงบ', label: 'ปรับปรุงงบ (โยก / เพิ่ม / ลดงบ)', hint: 'โยกได้เฉพาะบริษัทและประเภทงบเดียวกัน · เพิ่มงบได้ทันที · ต้องระบุเหตุผลทุกครั้ง' },
     { key: 'budget.manage', group: 'ผู้คุมงบ', label: 'ลงงบประจำปี (สร้าง / Import Excel)', hint: 'ลงงบให้ Business ขอดำเนินการใช้งบครั้งแรก · จัดการ Item ย่อย' },
     { key: 'request.decide', group: 'ผู้คุมงบ', label: 'ตรวจสอบ / อนุมัติการเบิกใช้งบ', hint: 'ขอเกินงบรายการต้องใส่ Note' },
-    { key: 'cut.record', group: 'ผู้คุมงบ', label: 'บันทึกการตัดงบและปิดยอด', hint: 'Advance · สำรองจ่าย · จ่ายตรง Supplier · ปิดยอดคืนส่วนต่าง (CAPEX และ OPEX)' },
+    { key: 'cut.record', group: 'ผู้คุมงบ', label: 'ตรวจหลักฐานเคลียร์เงินทดรอง', hint: 'ตรวจผ่าน = ตัดงบ + ปิดยอดอัตโนมัติ · สำรองจ่าย / จ่ายตรงตัดงบอัตโนมัติเมื่ออนุมัติ (CAPEX และ OPEX)' },
     { key: 'po.record', group: 'จัดซื้อ', label: 'บันทึก PR / PO', hint: 'ตัดงบ PR/PO ตามยอด PO' },
     { key: 'gl.manage', group: 'บัญชี', label: 'ใส่ / แก้ GL Code (OPEX)', hint: 'หน้าจัดการ GL — กรอก GL ของ Item ได้หลังผู้คุมงบยืนยัน Item และงบเปิดใช้แล้ว · ไม่ใช่ผู้คุมงบ' },
     { key: 'master.manage', group: 'ผู้ดูแลระบบ', label: 'จัดการข้อมูลหลัก', hint: 'บริษัท หน่วยงาน กลุ่มรายการ กลุ่ม Priority Supplier' },
@@ -1548,7 +1548,6 @@
     admin: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.3-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7"/><path d="M18 14.8c1.9.7 3.1 2.4 3.5 5.2"/>',
     export: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 12l6 6M15 12l-6 6"/>',
     report: '<path d="M4 20V4"/><path d="M4 20h16"/><rect x="7.5" y="11" width="3" height="6" rx=".8"/><rect x="12.5" y="7" width="3" height="10" rx=".8"/><rect x="17.5" y="13" width="2.5" height="4" rx=".8"/>',
-    assumptions: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1 1-1.1 1.8v.5"/><circle cx="12" cy="17" r=".9" fill="currentColor"/>'
   };
   const navIcon = (k) => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
     (NAV_ICONS[k] || NAV_ICONS.dashboard) + '</svg>';
@@ -1928,7 +1927,8 @@
     const finNames = uniq(USERS.filter((x) => permsOf(x).includes('budget.manage')).map((x) => x.name).concat(db.budgets.map((x) => x.financeOwner).filter(Boolean)).concat(v.financeOwner ? [v.financeOwner] : []));
     const introFor = (type) => (setup
       ? 'ผู้คุมงบสร้างงบให้ Business (หรือ Import Excel) — บันทึกแล้วงบรอ Business เจ้าของงบ เปิดใช้งบ' + (type === 'CAPEX' ? ' (ทำ Memo ให้ผู้บริหารเซ็น แล้วผู้คุมงบยืนยัน)' : '')
-      : 'เริ่มจากบันทึกร่าง แล้วพิมพ์แบบฟอร์มให้ผู้อนุมัติเซ็นนอกระบบ → แนบเอกสารส่งให้ผู้คุมงบตรวจ (อนุมัติ) → เปิดใช้งบ');
+      : type === 'CAPEX' ? 'บันทึกร่าง → ใช้สรุปรายการที่ขอ (PDF) ประกอบวาระที่ประชุม → แนบมติส่งให้ผู้คุมงบตรวจ → ทำ Memo ขอดำเนินการใช้งบ → เปิดใช้งบ'
+        : 'บันทึกร่าง → ทำ Memo ขออนุมัติงบ OPEX ให้ผู้อนุมัติเซ็น → แนบ Memo ที่เซ็นแล้วส่งให้ผู้คุมงบตรวจ → เปิดใช้งบ');
     const flow = setup ? FLOW_CTL : FLOW_BU;
     const stateText = b ? (b.incomplete ? 'ร่าง (ยังกรอกไม่ครบ)' : BUDGET_STATE[b.state] || '') : 'สร้างงบ';
     const title = b ? 'แก้ไขงบ ' + esc(b.code) : 'สร้างงบประมาณ';
@@ -2254,7 +2254,7 @@
       save();
       setFlash('success', mode === 'setup' ? 'บันทึกงบ ' + code + ' แล้ว — รอ ' + userName(target.ownerId) + ' ขอดำเนินการใช้งบ' + (type === 'CAPEX' ? ' (ทำ Memo ให้ผู้บริหารเซ็น)' : '')
         : asDraft ? 'บันทึกแบบร่าง ' + code + ' แล้ว' + (data.incomplete ? ' — ยังกรอกไม่ครบ กลับมาแก้ไขให้ครบแล้วกด "สร้างงบ" ก่อนส่งอนุมัติ' : '')
-        : 'สร้างงบ ' + code + ' แล้ว — พิมพ์แบบฟอร์ม' + (type === 'CBS' ? 'เสนอผู้บริหาร' : 'เข้าที่ประชุม') + 'ได้จากหน้ารายละเอียด เมื่อได้' + (type === 'CBS' ? 'เอกสารอนุมัติ' : 'มติ') + 'แล้วแนบหลักฐานและส่งให้ผู้คุมงบ');
+        : 'สร้างงบ ' + code + ' แล้ว — ' + (type === 'CBS' ? 'ทำ Memo ขออนุมัติงบ OPEX ในหน้างบ ให้ผู้อนุมัติเซ็น แล้วแนบและส่งให้ผู้คุมงบ' : 'ใช้สรุปรายการที่ขอ (PDF) จากหน้างบประกอบวาระที่ประชุม เมื่อได้มติแล้วแนบมติและส่งให้ผู้คุมงบ'));
       go('#/budget/' + target.id);
     });
   }
@@ -2410,7 +2410,9 @@
     if (canEditBudgetInfo(b)) actions.push('<a class="btn" href="#/budget/' + b.id + '/info">แก้ไขงบ</a>');
     // งบที่เปิดใช้แล้วไม่ต้องทำ Memo ขอดำเนินการใช้งบอีก (ไม่มีปุ่มที่หัวหน้า — Memo เดิมยังเปิดดูได้ในส่วน "ขอดำเนินการใช้งบครั้งแรก")
     if (!brief && !active && openFlow(b) && groupLead(b).openMemo && b.type === 'CAPEX' && (own || canViewAll() || actsFor(b))) actions.push('<a class="btn" href="#/budget/' + b.id + '/memo' + (canEditOpenMemo(groupLead(b)) ? '' : '?view=1') + '">Memo ขอดำเนินการใช้งบ</a>');
-    if (!brief && !b.setup && (own || canViewAll() || actsFor(b))) actions.push('<a class="btn" href="#/budget/' + b.id + '/form">' + (usesApprMemo(b) ? 'พิมพ์แบบฟอร์มขออนุมัติ' : 'สรุปรายการที่ขอ (PDF)') + '</a>');
+    // OPEX ที่ Business สร้างเอง ใช้ Memo ขออนุมัติงบแทนแบบฟอร์ม (ไม่มีปุ่มพิมพ์แบบฟอร์ม) · CAPEX = สรุปรายการที่ขอ (PDF)
+    if (!brief && !b.setup && !usesApprMemo(b) && (own || canViewAll() || actsFor(b))) actions.push('<a class="btn" href="#/budget/' + b.id + '/form">สรุปรายการที่ขอ (PDF)</a>');
+    if (!brief && usesApprMemo(b) && b.apprMemo && (own || canViewAll() || actsFor(b))) actions.push('<a class="btn" href="#/budget/' + b.id + '/memo' + (canEditApprMemo(b) ? '' : '?view=1') + '">Memo ขออนุมัติงบ</a>');
     if (manageSub) actions.push('<a class="btn" href="#/budget/' + b.id + '/items">จัดการ Item ย่อย</a>');
     if (canEditGl(b)) actions.push('<a class="btn" href="#/budget/' + b.id + '/gl">ใส่ GL Code</a>');
     if (canPlanCashflow(b)) actions.push('<a class="btn" href="#/budget/' + b.id + '/cashflow">' + (hasCashflow(b) ? 'แก้ไข Plan Cashflow' : 'วาง Plan Cashflow') + '</a>');
@@ -2425,13 +2427,14 @@
     if (!active) {
       const owner = ownerLabel(b);
       const msg = {
-        draft: acts ? (isCapex ? 'ร่างนี้ยังไม่ได้ส่ง — พิมพ์แบบฟอร์มเข้าที่ประชุม เมื่อผู้อนุมัติเซ็นแล้ว แนบมติและส่งให้ผู้คุมงบตรวจสอบด้านล่าง (ร่างค้างไว้ได้ไม่จำกัดเวลา)'
-          : 'ร่างนี้ยังไม่ได้ส่ง — พิมพ์แบบฟอร์มของระบบ หรือใช้เอกสารขออนุมัติของคุณเอง ให้ผู้อนุมัติเซ็น แล้วแนบเอกสารและส่งให้ผู้คุมงบตรวจสอบด้านล่าง (ร่างค้างไว้ได้ไม่จำกัดเวลา)')
+        draft: acts ? (isCapex ? 'ร่างนี้ยังไม่ได้ส่ง — ใช้สรุปรายการที่ขอ (PDF) ประกอบวาระที่ประชุม เมื่อที่ประชุมอนุมัติแล้ว แนบมติและส่งให้ผู้คุมงบตรวจสอบด้านล่าง (ร่างค้างไว้ได้ไม่จำกัดเวลา)'
+          : usesApprMemo(b) ? 'ร่างนี้ยังไม่ได้ส่ง — ทำ Memo ขออนุมัติงบ OPEX ให้ผู้อนุมัติเซ็น แล้วแนบ Memo ที่เซ็นแล้วและส่งให้ผู้คุมงบตรวจสอบด้านล่าง (ร่างค้างไว้ได้ไม่จำกัดเวลา)'
+            : 'ร่างนี้ยังไม่ได้ส่ง — แนบเอกสารอนุมัติผู้บริหาร แล้วส่งให้ผู้คุมงบตรวจสอบด้านล่าง (ร่างค้างไว้ได้ไม่จำกัดเวลา)')
           : 'ร่างนี้ยังไม่ได้ส่ง (' + owner + ' ยังกรอกอยู่)',
         returned: 'ผู้คุมงบส่งกลับให้แก้ไข: ' + (b.returnReason || ''),
-        review: 'ส่งแล้ว — รอผู้คุมงบตรวจ' + (isCapex ? 'มติ' : 'เอกสารอนุมัติ') + 'ว่าผ่านหรือส่งกลับ (ผู้อนุมัติเซ็นเอกสารนอกระบบ)',
+        review: 'ส่งแล้ว — รอผู้คุมงบตรวจ' + (isCapex ? 'มติ' : usesApprMemo(b) && b.apprMemo ? ' Memo ขออนุมัติงบ' : 'เอกสารอนุมัติ') + 'ว่าผ่านหรือส่งกลับ (ผู้อนุมัติเซ็นเอกสารนอกระบบ)',
         pending_open: own
-          ? (b.setup ? 'ผู้คุมงบสร้างงบนี้ให้คุณแล้ว — ' : 'ผู้คุมงบตรวจผ่านแล้ว — ') + (isCapex ? 'เปิดใช้งบโดยทำ Memo ให้ผู้บริหารเซ็น แนบไฟล์ที่เซ็นแล้ว และส่งให้ผู้คุมงบยืนยัน (ด้านล่าง)' : 'กด "ขอดำเนินการใช้งบ" ด้านล่างเพื่อเปิดใช้งบ')
+          ? (b.setup ? 'ผู้คุมงบสร้างงบนี้ให้คุณแล้ว — ' : 'ผู้คุมงบตรวจผ่านแล้ว — ') + (needsItems(b) ? 'ลงรายละเอียด Item ให้ครบวงเงินก่อน (ด้านล่าง)' + (isCapex ? ' แล้วทำ Memo ขอดำเนินการใช้งบ' : '') : isCapex ? 'เปิดใช้งบโดยทำ Memo ให้ผู้บริหารเซ็น แนบไฟล์ที่เซ็นแล้ว และส่งให้ผู้คุมงบยืนยัน (ด้านล่าง)' : opexConfirm(b) ? 'ตรวจ Item แล้วกด "ส่งให้ผู้คุมงบยืนยัน" ด้านล่าง' : 'กด "ขอดำเนินการใช้งบ" ด้านล่างเพื่อเปิดใช้งบ')
           : 'รอ ' + owner + ' เปิดใช้งบ' + (isCapex ? ' (ทำ Memo ให้ผู้บริหารเซ็น แล้วส่งให้ผู้คุมงบตรวจ)' : ''),
         open_review: b.type === 'CBS' ? 'ส่งรายการ Item แล้ว รอผู้คุมงบยืนยัน Item และเปิดใช้งบ' : 'แนบ Memo ที่ผู้บริหารเซ็นแล้ว รอผู้คุมงบตรวจ Memo และยืนยันเปิดใช้งบ',
         open_returned: b.type === 'CBS' ? 'ผู้คุมงบส่ง Item กลับให้แก้ไข: ' + (b.returnReason || '') : 'ผู้คุมงบส่ง Memo กลับให้แก้ไข: ' + (b.returnReason || ''),
@@ -2497,7 +2500,7 @@
     } else {
       items = '<h2>Item ของงบ (Item หลัก / Item ย่อย)</h2>' +
         '<p class="muted small-note">Item หลักกำหนดตอนตั้งงบ (ไม่มีจำนวน/หน่วย) · Item ย่อย 2 ระดับ (1.1 และ 1.1.1) เพิ่มได้เรื่อย ๆ หลังงบเปิดใช้แล้ว วงเงินรวมไม่เกิน Item หลัก และจะกำหนดวงเงินหรือไม่ก็ได้' +
-        (manageSub ? ' — <a href="#/budget/' + b.id + '/items">จัดการ Item ย่อย</a>' : '') + '</p>' +
+        (manageSub ? ' <a class="btn small" href="#/budget/' + b.id + '/items">จัดการ Item ย่อย</a>' : '') + '</p>' +
         '<div class="table-wrap"><table><thead><tr>' +
         '<th>รหัส</th><th style="min-width:14rem">รายการ</th><th>GL</th><th class="num">งบ (รวม VAT)</th>' + (active ? '<th class="num">ตัดงบแล้ว</th><th class="num">จองไว้</th><th class="num">คงเหลือ</th>' : '') +
         (canRequest ? '<th></th>' : '') + '</tr></thead><tbody>' +
@@ -2521,33 +2524,33 @@
     // ---- GL Code ที่ยังรอฝ่ายบัญชี (OPEX)
     if (missingGl(b).length) {
       items = '<div class="alert ' + (canEditGl(b) ? 'warn' : 'info') + '">ยังไม่มี GL Code ' + missingGl(b).length + ' Item หลัก (' + missingGl(b).map((x) => esc(x.code)).join(', ') + ') — ฝ่ายบัญชีใส่ทีหลังได้' +
-        (canEditGl(b) ? ' · <a href="#/budget/' + b.id + '/gl">ใส่ GL Code</a>' : '') + '</div>' + items;
+        (canEditGl(b) ? ' <a class="btn small" href="#/budget/' + b.id + '/gl">ใส่ GL Code</a>' : '') + '</div>' + items;
     }
 
     // ---- Plan Cashflow (CAPEX ตั้งแต่ผู้คุมงบลงให้ Business — ยังไม่เปิดใช้งบก็วางแผนได้)
     if (cfAssigned(b) && !brief) {
       const canCf = canPlanCashflow(b);
       items += '<h2>Plan Cashflow (แผนการใช้เงินรายเดือน — งบก้อนใหญ่)</h2>' + (hasCashflow(b)
-        ? (cashflowDue(b) && canCf ? '<div class="alert warn">ใช้จริง + แผนที่เหลือไม่เท่าวงเงินงบ (' + (cfNumbers(b).gap > 0 ? 'ยังไม่ได้วางแผน ' + money(cfNumbers(b).gap) : 'เกินวงเงิน ' + money(-cfNumbers(b).gap)) + ' บาท) — <a href="#/budget/' + b.id + '/cashflow">ปรับแผนเดือนนี้เป็นต้นไป</a></div>' : '') +
+        ? (cashflowDue(b) && canCf ? '<div class="alert warn">ใช้จริง + แผนที่เหลือไม่เท่าวงเงินงบ (' + (cfNumbers(b).gap > 0 ? 'ยังไม่ได้วางแผน ' + money(cfNumbers(b).gap) : 'เกินวงเงิน ' + money(-cfNumbers(b).gap)) + ' บาท) <a class="btn small" href="#/budget/' + b.id + '/cashflow">ปรับแผนเดือนนี้เป็นต้นไป</a></div>' : '') +
           '<section class="card">' + cashflowSummary(b) + '</section>'
         : '<div class="alert ' + (canCf && actsFor(b) ? 'warn' : 'info') + '">ยังไม่ได้วาง Plan Cashflow' +
-          (canCf ? ' — <a href="#/budget/' + b.id + '/cashflow">วางแผนการใช้เงินของงบทั้งก้อนรายเดือน</a> (ควรวางให้ครบวงเงินก่อนเริ่มใช้งบ · ไม่ต้องรอเปิดใช้งบ)' : '') + '</div>');
+          (canCf ? ' (' + (b.type === 'CAPEX' && !isActive(b) ? 'ต้องวางให้ครบวงเงินก่อนส่ง Memo ขอเปิดใช้งบ' : 'ควรวางให้ครบวงเงิน') + ' · ไม่ต้องรอเปิดใช้งบ) <a class="btn small" href="#/budget/' + b.id + '/cashflow">วางแผนการใช้เงินรายเดือน</a>' : '') + '</div>');
     }
 
     // ---- หลักฐานการอนุมัติ (CAPEX: มติที่ประชุม · CBS: เอกสารอนุมัติผู้บริหาร)
     const ap = apprOf(b.type);
     let evidence = '<h2>' + ap.title + ' / หลักฐานการอนุมัติ</h2><section class="card evidence-card">';
     if (editable && b.incomplete && b.copiedFrom) {
-      evidence += '<div class="alert warn">ร่างนี้คัดลอกมาจาก ' + esc(b.copiedFrom) + ' — <a href="#/budget/' + b.id + '/edit">แก้ไขร่าง</a> ตรวจรหัสโครงการ (ระบบเติม -COPY ไว้) ปีงบประมาณ ชื่อ และวงเงิน แล้วกด "บันทึกและสร้างงบ" ก่อน จึงจะแนบเอกสารอนุมัติและส่งให้ผู้คุมงบตรวจได้</div>';
+      evidence += '<div class="alert warn">ร่างนี้คัดลอกมาจาก ' + esc(b.copiedFrom) + ' <a class="btn small" href="#/budget/' + b.id + '/edit">แก้ไขร่าง</a> ตรวจรหัสโครงการ (ระบบเติม -COPY ไว้) ปีงบประมาณ ชื่อ และวงเงิน แล้วกด "บันทึกและสร้างงบ" ก่อน จึงจะแนบเอกสารอนุมัติและส่งให้ผู้คุมงบตรวจได้</div>';
     } else if (editable && b.incomplete) {
-      evidence += '<div class="alert warn">ร่างนี้ยังกรอกไม่ครบ — <a href="#/budget/' + b.id + '/edit">แก้ไขร่าง</a> ให้ครบแล้วกด "บันทึกและสร้างงบ" ก่อน จึงจะแนบหลักฐานและส่งอนุมัติได้</div>';
+      evidence += '<div class="alert warn">ร่างนี้ยังกรอกไม่ครบ <a class="btn small" href="#/budget/' + b.id + '/edit">แก้ไขร่าง</a> ให้ครบแล้วกด "บันทึกและสร้างงบ" ก่อน จึงจะแนบหลักฐานและส่งอนุมัติได้</div>';
     } else if (editable && usesApprMemo(b)) {
       // OPEX ที่ Business สร้างเอง: ทำ Memo → พิมพ์ให้ผู้อนุมัติเซ็น → แนบไฟล์ที่เซ็นแล้ว → ส่งผู้คุมงบตรวจ (แทนการกรอกเลขที่เอกสาร / ผู้อนุมัติเอง)
       const am = b.apprMemo;
       const afiles = b.attachments || [];
       evidence += '<form id="submitBudget" data-id="' + b.id + '" data-memo="' + (am ? esc(am.no) : '') + '"><ol class="open-steps">' +
-        '<li class="' + (am ? 'done' : 'current') + '"><strong>1. ทำ Memo ขออนุมัติงบ OPEX (ใส่รายละเอียด)</strong><span>' + (am ? 'เลขที่ ' + esc(am.no) + ' · ' : '') +
-          '<a href="#/budget/' + b.id + '/memo">' + (am ? 'แก้ไข Memo' : 'ทำ Memo') + '</a>' + (am ? ' · <a href="#/budget/' + b.id + '/memo?view=1">ฉบับพิมพ์ / บันทึก PDF</a>' : '') + '</span></li>' +
+        '<li class="' + (am ? 'done' : 'current') + '"><strong>1. ทำ Memo ขออนุมัติงบ OPEX (ใส่รายละเอียด)</strong>' + (am ? '<span>เลขที่ ' + esc(am.no) + '</span>' : '') +
+          '<div class="actions"><a class="btn small' + (am ? '' : ' primary') + '" href="#/budget/' + b.id + '/memo">' + (am ? 'แก้ไข Memo' : 'ทำ Memo') + '</a>' + (am ? '<a class="btn small" href="#/budget/' + b.id + '/memo?view=1">ฉบับพิมพ์ / บันทึก PDF</a>' : '') + '</div></li>' +
         '<li class="' + (am && !afiles.length ? 'current' : am ? 'done' : '') + '"><strong>2. พิมพ์ให้ผู้อนุมัติเซ็น แล้วแนบไฟล์ Memo ที่เซ็นแล้ว (PDF หรือรูปภาพ)</strong>' +
           (am ? '<div class="field">' + attachList(afiles, { del: true, empty: 'ยังไม่ได้แนบ Memo ที่เซ็นแล้ว' }) +
             '<label class="btn small file-btn">+ แนบ Memo ที่เซ็นแล้ว<input type="file" id="budgetFiles" accept="application/pdf,image/png,image/jpeg" multiple hidden></label></div>' : '') + '</li>' +
@@ -2569,7 +2572,7 @@
         '<label class="btn small file-btn">+ แนบไฟล์<input type="file" id="budgetFiles" accept="application/pdf,image/png,image/jpeg" multiple hidden></label></div>' +
         '<div class="actions"><button class="btn primary" type="submit">ส่งให้ผู้คุมงบตรวจสอบ</button><button class="btn" type="button" id="saveMeeting">บันทึกข้อมูล' + (ap.exec ? 'การอนุมัติ' : 'มติ') + 'ไว้ก่อน</button></div></form>';
     } else if (usesApprMemo(b) && b.apprMemo) {
-      evidence += '<p>Memo เลขที่ ' + esc(b.apprMemo.no) + apprMetaText(ap, b.meeting) + ' · <a href="#/budget/' + b.id + '/memo?view=1">เปิด Memo</a></p>' +
+      evidence += '<p>Memo เลขที่ ' + esc(b.apprMemo.no) + apprMetaText(ap, b.meeting) + ' <a class="btn small" href="#/budget/' + b.id + '/memo?view=1">เปิด Memo</a></p>' +
         attachList(b.attachments, { empty: 'ยังไม่ได้แนบ Memo ที่เซ็นแล้ว' });
     } else {
       evidence += (b.meeting && b.meeting.no
@@ -2615,7 +2618,7 @@
     }
     if (state === 'review' && can('budget.verify')) {
       side += '<div class="card decision"><h3 class="side-title">' + (usesApprMemo(b) && b.apprMemo ? 'ตรวจ Memo ขออนุมัติงบ' : ap.verify) + ' (อนุมัติงบ)</h3>' +
-        '<p class="muted small-note" style="margin:0 0 var(--s-3)">ตรวจว่า' + (ap.exec ? 'เอกสารอนุมัติของผู้บริหาร' : 'มติ') + 'ตรงกับวงเงินและรายการในคำขอ ผู้คุมงบแก้ตัวงบไม่ได้ ถ้าไม่ตรงให้ส่งกลับ</p>' +
+        '<p class="muted small-note" style="margin:0 0 var(--s-3)">ตรวจว่า' + (usesApprMemo(b) && b.apprMemo ? 'Memo ที่แนบมีผู้อนุมัติลงนามครบ และ' : ap.exec ? 'เอกสารอนุมัติของผู้บริหาร' : 'มติ') + 'ตรงกับวงเงินและรายการในคำขอ ผู้คุมงบแก้ตัวงบไม่ได้ ถ้าไม่ตรงให้ส่งกลับ</p>' +
         '<form id="verifyBudget" data-id="' + b.id + '"><label class="field"><span>หมายเหตุ (จำเป็นเมื่อส่งกลับ)</span><textarea name="comment" rows="3"></textarea></label>' +
         '<div class="actions"><button class="btn primary" type="submit" data-verify="active">' + (b.type === 'CBS' ? 'ตรวจผ่านและเปิดใช้งบ' : 'ตรวจผ่าน (อนุมัติ)') + '</button>' +
         '<button class="btn bad" type="submit" data-verify="returned">ส่งกลับให้แก้ไข</button></div></form></div>';
@@ -2874,8 +2877,8 @@
     if (canOpenBudget(b)) {
       const files = (m && m.files) || [];
       h += '<ol class="open-steps">' +
-        '<li class="' + (m ? 'done' : 'current') + '"><strong>1. กรอก Memo ขอดำเนินการใช้งบ</strong><span>' + (m ? 'เลขที่ ' + esc(m.no) + ' · ' : '') +
-          '<a href="#/budget/' + b.id + '/memo">' + (m ? 'แก้ไข Memo' : 'ทำ Memo') + '</a>' + (m ? ' · <a href="#/budget/' + b.id + '/memo?view=1">ฉบับพิมพ์</a>' : '') + '</span></li>' +
+        '<li class="' + (m ? 'done' : 'current') + '"><strong>1. กรอก Memo ขอดำเนินการใช้งบ</strong>' + (m ? '<span>เลขที่ ' + esc(m.no) + '</span>' : '') +
+          '<div class="actions"><a class="btn small' + (m ? '' : ' primary') + '" href="#/budget/' + b.id + '/memo">' + (m ? 'แก้ไข Memo' : 'ทำ Memo') + '</a>' + (m ? '<a class="btn small" href="#/budget/' + b.id + '/memo?view=1">ฉบับพิมพ์ / บันทึก PDF</a>' : '') + '</div></li>' +
         '<li class="' + (m && !files.length ? 'current' : m ? 'done' : '') + '"><strong>2. พิมพ์ให้ผู้บริหารเซ็น แล้วแนบไฟล์ที่เซ็นแล้ว</strong>' +
           (m ? '<div id="openMemoFiles" data-id="' + b.id + '">' + attachList(files, { del: true, empty: 'ยังไม่ได้แนบ Memo ที่เซ็นแล้ว' }) +
             '<label class="btn small file-btn">+ แนบ Memo ที่เซ็นแล้ว<input type="file" id="openMemoFile" accept="application/pdf,image/png,image/jpeg" multiple hidden></label></div>' : '') + '</li>' +
@@ -2883,10 +2886,10 @@
           (m ? '<div class="actions"><button type="button" class="btn primary" id="submitOpenMemo" data-id="' + b.id + '"' + (files.length && !cfNotReady(groupMembers(b)).length ? '' : ' disabled') + '>ส่ง Memo ให้ผู้คุมงบ</button>' +
             (files.length ? '' : '<span class="guard-hint">ต้องแนบ Memo ที่ผู้บริหารเซ็นแล้วก่อน</span>') + '</div>' : '') + '</li></ol>' +
         (cfNotReady(groupMembers(b)).length ? '<div class="alert warn">ต้องวาง Plan Cashflow ให้ครบวงเงินงบก่อนส่ง Memo ขอเปิดใช้งบ: ' +
-          cfNotReady(groupMembers(b)).map((x) => '<a href="#/budget/' + x.id + '/cashflow">' + esc(x.code) + '</a> (' + (cfOpenGap(x) > 0 ? 'ยังไม่ได้วางแผน ' + money(cfOpenGap(x)) : 'แผนเกินวงเงิน ' + money(-cfOpenGap(x))) + ' บาท)').join(' · ') + '</div>' : '');
+          cfNotReady(groupMembers(b)).map((x) => esc(x.code) + ' (' + (cfOpenGap(x) > 0 ? 'ยังไม่ได้วางแผน ' + money(cfOpenGap(x)) : 'แผนเกินวงเงิน ' + money(-cfOpenGap(x))) + ' บาท) <a class="btn small" href="#/budget/' + x.id + '/cashflow">วาง Plan Cashflow</a>').join(' · ') + '</div>' : '');
     } else if (m) {
       h += '<p>Memo เลขที่ ' + esc(m.no) + (m.signers ? ' · ผู้บริหารที่ลงนาม: ' + esc(m.signers) : '') +
-        (m.submittedAt ? ' · ส่งเมื่อ ' + fmtDate(m.submittedAt) : '') + ' · <a href="#/budget/' + b.id + '/memo?view=1">เปิด Memo</a></p>' +
+        (m.submittedAt ? ' · ส่งเมื่อ ' + fmtDate(m.submittedAt) : '') + ' <a class="btn small" href="#/budget/' + b.id + '/memo?view=1">เปิด Memo</a></p>' +
         attachList(m.files, { empty: 'ยังไม่ได้แนบ Memo ที่เซ็นแล้ว' }) +
         (b.state === 'active' ? '<p class="muted small-note">เปิดใช้งบแล้วโดย ' + esc(userName(b.activatedBy)) + ' · ' + fmtDate(b.activatedAt) + '</p>' : '');
     } else {
@@ -3030,9 +3033,10 @@
       ? '<td><div class="mf-row"><input class="mf" name="md_' + k + '" value="' + esc(x) + '" placeholder="ชื่อ / ตำแหน่ง" aria-label="ชื่อ / ตำแหน่ง">' +
         '<button type="button" class="btn small bad no-print" data-mf-del title="ลบแถว">×</button></div></td>'
       : '<td>' + esc(x) + '</td>') + '<td>' + (k === 'reviewers' ? '☐ เห็นชอบ &nbsp; ☐ ไม่เห็นชอบ' : '☐ อนุมัติ &nbsp; ☐ ไม่อนุมัติ') + '</td><td></td><td></td></tr>').join('');
-    const signTable = (k, title) => '<h2 class="memo-h">' + title + '</h2>' +
+    // หัวข้อ + ตารางลงนามอยู่หน้าเดียวกันเสมอตอนพิมพ์ / บันทึก PDF (.memo-sign-block ห้ามแยกหน้า)
+    const signTable = (k, title) => '<div class="memo-sign-block"><h2 class="memo-h">' + title + '</h2>' +
       '<table class="memo-sign"><thead><tr><th>ชื่อ / ตำแหน่ง</th><th style="width:11.5rem">ผลการพิจารณา</th><th style="width:11rem">ลงนามอนุมัติ</th><th style="width:6rem">วันที่</th></tr></thead>' +
-      '<tbody data-mf-list="' + k + '">' + signRows(k) + '</tbody></table>' +
+      '<tbody data-mf-list="' + k + '">' + signRows(k) + '</tbody></table></div>' +
       (edit ? '<button type="button" class="btn small no-print mf-add" data-mf-add="' + k + '">+ เพิ่มผู้ลงนาม</button>' : '');
     const rows = M.items.length ? M.items : [{ code: b.code, name: 'งบรวมทั้งโครงการ', amount: M.total }];
     return '<article class="doc memo-doc' + (edit ? ' memo-edit' : '') + '">' +
@@ -3087,7 +3091,7 @@
     if (!mem && !editable) return '<div class="alert info">ยังไม่มี ' + mTitle + '</div>';
     if (editable && !(params && params.get('view'))) {
       return '<div class="page-head no-print"><div><h1>' + mTitle + ' · ' + esc(b.code) + '</h1>' +
-        '<div class="page-sub">ขอดำเนินการใช้งบ CAPEX ครั้งแรกต้องมี Memo ที่ผู้บริหารเซ็น — กรอกในช่องตามโครงแบบฟอร์ม Memo ของบริษัท แล้วกด "บันทึกและดูฉบับพิมพ์"' +
+        '<div class="page-sub">' + (opex ? 'ขออนุมัติงบ OPEX ต้องมี Memo ที่ผู้อนุมัติเซ็น' : 'ขอดำเนินการใช้งบ CAPEX ครั้งแรกต้องมี Memo ที่ผู้บริหารเซ็น') + ' — กรอกในช่องตามโครงแบบฟอร์ม Memo ของบริษัท แล้วกด "บันทึกและดูฉบับพิมพ์"' +
         (mem ? '' : ' (ระบบออกเลขที่ Memo เมื่อบันทึกครั้งแรก)') + '</div></div></div>' +
         takeFlash() +
         '<form id="memoDocForm" data-kind="budget" data-id="' + b.id + '">' +
@@ -3194,7 +3198,7 @@
           '<td>' + badge(b.type, TYPE_SHORT[b.type]) + ' <a href="#/budget/' + b.id + '">' + esc(b.code) + '</a><div class="muted">' + esc(b.name) + '</div></td>' +
           '<td class="nowrap">' + esc(b.company) + ' · ' + esc(b.fiscalYear) + '</td><td class="num">' + money(budgetTotal(b)) + '</td>' +
           '<td>' + (b.state === 'open_returned' ? '<div class="neg">ผู้คุมงบส่งกลับ: ' + esc(b.returnReason || '') + '</div>' : '') +
-          (needsItems(b) ? '<a href="#/budget/' + b.id + '/breakdown">ต้องลงรายละเอียด Item ก่อน</a>' : reason ? '<span class="muted">' + reason + '</span>' : '') + '</td></tr>';
+          (needsItems(b) ? '<a class="btn small" href="#/budget/' + b.id + '/breakdown">ลงรายละเอียด Item ก่อน</a>' : reason ? '<span class="muted">' + reason + '</span>' : '') + '</td></tr>';
       }).join('') + '</tbody></table></div></div>';
   }
 
@@ -4770,8 +4774,8 @@
         '</td><td class="num">' + money(i.amount) + '</td><td class="num">' + money(i.vat || 0) + '</td><td class="num">' + money(itemTotal(i)) + '</td></tr>').join('');
     return '<div class="actions no-print" style="margin:0 0 1rem"><button class="btn primary" onclick="window.print()">ดาวน์โหลด / พิมพ์ (บันทึกเป็น PDF)</button>' +
       '<a class="btn" href="#/budget/' + b.id + '">กลับไปที่งบ</a></div>' +
-      '<div class="alert info no-print">กด "ดาวน์โหลด / พิมพ์" แล้วเลือก "บันทึกเป็น PDF" ในหน้าต่างพิมพ์ — นำไฟล์ไปแนบประกอบการขออนุมัติ' + (isCapex ? ' / วาระที่ประชุม' : '') + ' (รูปแบบเอกสารอาจปรับตามแบบฟอร์มจริงที่ทีมผู้ใช้ส่งมา)</div>' +
-      '<article class="doc"><header><div><h1>' + esc(companyMap()[b.company] || b.company) + '</h1><div class="doc-sub">' + (isCapex ? 'แบบขออนุมัติงบประมาณ ' : 'แบบขออนุมัติงบประมาณ (เสนอผู้บริหาร) ') +
+      '<div class="alert info no-print">กด "ดาวน์โหลด / พิมพ์" แล้วเลือก "บันทึกเป็น PDF" ในหน้าต่างพิมพ์ — นำไฟล์ไปแนบประกอบการขออนุมัติ' + (isCapex ? ' / วาระที่ประชุม' : '') + '</div>' +
+      '<article class="doc"><header><div><h1>' + esc(companyMap()[b.company] || b.company) + '</h1><div class="doc-sub">' + (isCapex ? 'สรุปรายการที่ขออนุมัติงบประมาณ ' : 'สรุปรายการที่ขออนุมัติงบประมาณ (เสนอผู้บริหาร) ') +
       (isCapex ? '(งบลงทุน CAPEX)' : '(งบดำเนินงาน OPEX)') + '</div></div><div class="docno">ปีงบประมาณ <strong>' + esc(b.fiscalYear) + '</strong><br>พิมพ์วันที่ ' + fmtDay(new Date().toISOString()) + '</div></header>' +
       '<div class="section"><table><tbody>' + tr('รหัสโครงการ', esc(b.code)) + tr('ชื่อโครงการ', esc(b.name)) + tr('หน่วยงาน', esc(deptLabel(b.department))) +
       tr('ผู้ขออนุมัติ (Business)', esc(ownerLabel(b))) + tr('ความจำเป็น / หมายเหตุ', esc(b.note || '-')) + '</tbody></table></div>' +
@@ -5796,7 +5800,7 @@
       (r.requestDate ? fact('วันที่เบิก', fmtDay(r.requestDate)) : '') +
       (isCapex && r.purpose ? fact('วัตถุประสงค์', esc(r.purpose), true) : '') +
       (r.memoBackground ? fact('เรื่องสืบเนื่อง / ความเป็นมา (Memo)', esc(r.memoBackground).replace(/\n/g, '<br>'), true) : '') +
-      (r.memo ? fact('Memo', esc(r.memo.no) + '<small><a href="#/request/' + r.id + '/memo' + (canEditMemo(r) ? '' : '?view=1') + '">' + (canEditMemo(r) ? 'กรอก / แก้ไข Memo' : 'เปิด Memo') + '</a></small>') : '') +
+      (r.memo ? fact('Memo', esc(r.memo.no) + '<small><a class="btn small" href="#/request/' + r.id + '/memo' + (canEditMemo(r) ? '' : '?view=1') + '">' + (canEditMemo(r) ? 'กรอก / แก้ไข Memo' : 'เปิด Memo') + '</a></small>') : '') +
       (isCapex && r.requesterReason ? fact('เหตุผลที่ขอเกินงบ (ผู้ขอ)', esc(r.requesterReason), true) : '') +
       '</div></section>';
 
@@ -6127,9 +6131,9 @@
           '<button type="button" class="btn small bad no-print" data-mf-del title="ลบแถว">×</button></div></td>'
         : '<td>' + esc(x) + '</td>') + '<td>☐ อนุมัติ &nbsp; ☐ ไม่อนุมัติ</td><td></td><td></td></tr>').join('');
     };
-    const signTable = (k, title) => '<h2 class="memo-h">' + title + '</h2>' +
+    const signTable = (k, title) => '<div class="memo-sign-block"><h2 class="memo-h">' + title + '</h2>' +
       '<table class="memo-sign"><thead><tr><th>ชื่อ / ตำแหน่ง</th><th style="width:9rem">ผลการพิจารณา</th><th style="width:11rem">ลงนามอนุมัติ</th><th style="width:6rem">วันที่</th></tr></thead>' +
-      '<tbody data-mf-list="' + k + '">' + signRows(k) + '</tbody></table>' +
+      '<tbody data-mf-list="' + k + '">' + signRows(k) + '</tbody></table></div>' +
       (edit ? '<button type="button" class="btn small no-print mf-add" data-mf-add="' + k + '">+ เพิ่มผู้ลงนาม</button>' : '');
     const toLines = String(d.to || '').split('\n');
     const g = M.groups;
@@ -6311,7 +6315,7 @@
     const info = '<div class="section"><table><tbody>' +
       tr('รหัสโครงการ (Project No.)', esc(b.code + ' ' + b.name)) +
       (isCapex && perItem ? tr('รหัสรายการย่อย (Item No.)', reqItems(b, r).map((x) => esc(x.code + ' ' + x.name)).join('<br>')) : '') +
-      tr('ประเภทการใช้งบ', esc((USE_TYPES[r.useType] || {}).label || '-') + '<br><small>' + esc((USE_TYPES[r.useType] || {}).cut || '') + '</small>') +
+      tr('ประเภทการใช้งบ', esc((USE_TYPES[r.useType] || {}).label || '-')) +   // เอกสารบอกแค่ประเภท ไม่ต้องอธิบายขั้นตอน
       tr('วันที่ขอใช้งบ', fmtDay(r.createdAt)) +
       tr('ชื่อผู้ขอใช้งบประมาณ', esc(userName(r.requesterId) + ' · ' + b.department)) +
       (r.deliveryDate ? tr('วันที่ส่งมอบ/วางบิล', fmtDay(r.deliveryDate)) : '') +
@@ -6364,16 +6368,12 @@
         ? approved.map((x) => ['อนุมัติ' + (x.label ? ' (' + esc(x.label) + ')' : ''), who(x.by), fmtDate(x.at)])
         : [['อนุมัติ (ผู้คุมงบตรวจสอบ)', '-', fmtDate(r.approvedAt)]]);
     const signs = '<div class="section approval-trail"><h2>การอนุมัติในระบบ</h2><table><thead><tr><th style="width:26%">ขั้นตอน</th><th>ผู้ดำเนินการ</th><th style="width:24%">วันที่ / เวลา</th></tr></thead><tbody>' +
-      trail.map((t) => '<tr><td>' + t[0] + '</td><td>' + t[1] + '</td><td>' + t[2] + '</td></tr>').join('') + '</tbody></table>' +
-      '<p class="note">เอกสารนี้ผ่านการตรวจสอบและอนุมัติในระบบแล้ว ไม่ต้องลงนาม · เลขที่ ' + esc(r.docNo) + ' · พิมพ์โดย ' + esc(me().name) + ' เมื่อ ' + fmtDate(new Date().toISOString()) + '</p></div>';
+      trail.map((t) => '<tr><td>' + t[0] + '</td><td>' + t[1] + '</td><td>' + t[2] + '</td></tr>').join('') + '</tbody></table></div>';   // ท้ายเอกสารไม่มีข้อความอธิบาย
 
     return '<div class="actions no-print" style="margin:0 0 1rem">' +
       '<button class="btn primary" onclick="window.print()">พิมพ์ / บันทึกเป็น PDF</button></div>' +
       '<article class="doc">' + head + info + detail + lines +
       signs +
-      '<p class="note">' + (r.useType !== 'prpo'
-        ? 'ใช้เลขที่ ' + esc(r.docNo) + ' อ้างอิงในเอกสารการจ่าย / เคลียร์เงิน · ' + esc((USE_TYPES[r.useType] || {}).cut || '')
-        : 'โปรดแนบเอกสารฉบับนี้ และระบุเลขที่ ' + esc(r.docNo) + ' ในใบขอซื้อ (PR) ที่เกี่ยวข้อง · ยอดขอซื้อรวมต้องไม่เกิน ' + money(r.amount) + ' บาท') + '</p>' +
       '</article>';
   }
 
@@ -6597,7 +6597,7 @@
       cols: [{ k: 'name', label: 'กลุ่มรายการ' }],
       inUse: (it) => db.budgets.some((b) => b.listGroup === it.name),
       rename: (from, to) => db.budgets.forEach((b) => { if (b.listGroup === from) b.listGroup = to; }) },
-    { key: 'suppliers', title: 'Supplier (เจ้าหนี้)', hint: 'ชื่อ Supplier / เจ้าหนี้ / คนงานที่เลือกได้ในแต่ละรายการตอนขอเบิกใช้งบ OPEX — Business พิมพ์ชื่อใหม่เองตอนขอเบิกได้ ชื่อใหม่จะถูกเพิ่มที่นี่ให้อัตโนมัติ (ตั้งว่างไว้ได้)', lock: false, optional: true,
+    { key: 'suppliers', title: 'Supplier (เจ้าหนี้)', hint: 'ชื่อ Supplier / เจ้าหนี้ / คนงานที่เลือกได้ในแต่ละรายการตอนขอเบิกใช้งบ (CAPEX / OPEX) — Business พิมพ์ชื่อใหม่เองตอนขอเบิกได้ ชื่อใหม่จะถูกเพิ่มที่นี่ให้อัตโนมัติ (ตั้งว่างไว้ได้)', lock: false, optional: true,
       cols: [{ k: 'name', label: 'ชื่อ Supplier' }],
       inUse: (it) => db.requests.some((r) => r.lines.some((l) => l.supplier === it.name)),
       rename: (from, to) => db.requests.forEach((r) => r.lines.forEach((l) => { if (l.supplier === from) l.supplier = to; })) },
@@ -7049,6 +7049,7 @@
       '<h1>' + esc(c.no) + ' ' + badge(CHANGE_STATE_BADGE[c.state], CHANGE_STATE[c.state]) + '</h1></div>' +
       (actions.length ? '<div class="head-actions">' + actions.join('') + '</div>' : '') + '</div>' + takeFlash();
     if (c.filedBy) html += '<div class="alert info">ผู้คุมงบ ' + esc(userName(c.filedBy)) + ' บันทึกแทนหน่วยงาน (หน่วยงานแจ้งผลที่อนุมัติแล้วมาทางผู้คุมงบ) — แนบหลักฐานการอนุมัติก่อนส่งยืนยัน</div>';
+    if (c.direct) html += '<div class="alert info">ผู้คุมงบ ' + esc(userName(c.createdBy)) + ' เพิ่มงบโดยตรงที่หน้าปรับปรุงงบ (ระบุเหตุผล ไม่ต้องแนบมติ / เอกสารอนุมัติ)</div>';
     if (c.state === 'returned') html += '<div class="alert error">ผู้คุมงบส่งกลับ: ' + esc(c.returnReason || '') + '</div>';
     const rows = c.lines.map((l) => {
       const it = l.itemId === 'new' ? null : itemById(b, l.itemId);
@@ -7059,8 +7060,8 @@
       '<div class="table-wrap"><table><thead><tr><th>รายการ</th><th class="num">งบปัจจุบัน</th><th class="num">ขอเพิ่ม</th></tr></thead><tbody>' + rows +
       '</tbody><tfoot><tr><td colspan="2" class="right"><strong>รวมขอเพิ่ม</strong></td><td class="num"><strong>+' + money(changeTotal(c)) + '</strong></td></tr></tfoot></table></div></section>';
     const ap = apprOf(b.type);
-    main += '<h2>' + ap.title + '</h2><section class="card">';
-    if (editable) {
+    if (!c.direct) main += '<h2>' + ap.title + '</h2><section class="card">';
+    if (c.direct) { /* เพิ่มงบโดยตรงของผู้คุมงบ — ไม่มีมติ / เอกสารอนุมัติ */ } else if (editable) {
       main += '<form id="submitChange" data-id="' + c.id + '"><div class="form-grid">' +
         '<label class="field"><span>' + ap.date + '</span><input name="meetingDate" type="date" value="' + esc(c.meeting.date || '') + '"></label>' +
         '<label class="field"><span>' + ap.no + '</span><input name="meetingNo" value="' + esc(c.meeting.no || '') + '"></label>' +
@@ -7072,7 +7073,7 @@
       main += (c.meeting.no ? '<p>' + esc(c.meeting.no) + apprMetaText(ap, c.meeting) + '</p>' : '<p class="muted">' + ap.none + '</p>') +
         attachList(c.attachments, { empty: ap.empty });
     }
-    main += '</section>';
+    if (!c.direct) main += '</section>';
     let side = '<div class="card total-card"><span class="muted">ขอเพิ่มงบ</span><div class="total-amount">+' + money(changeTotal(c)) + ' <small>บาท</small></div>' +
       '</div><div class="card"><h3 class="side-title">สรุปงบ <a href="#/budget/' + b.id + '">' + esc(b.code) + '</a></h3>' +
       budgetSummary(b, { total: round2(budgetTotal(b) - (c.state === 'approved' ? changeTotal(c) : 0)), totalAfter: round2(budgetTotal(b) + (c.state === 'approved' ? 0 : changeTotal(c))),
@@ -7156,6 +7157,7 @@
               adjustItem(itemById(b, l.itemId), l.amount);
             }
           });
+          c.lines.forEach((l) => { l.after = usage(b, l.itemId).remaining; });   // คงเหลือของรายการหลังเพิ่มงบ (แสดงในประวัติการเพิ่มงบ)
           addRevision(b, 'เพิ่มงบตามคำขอ ' + c.no + ' (' + (c.meeting.no || '') + ')' + (comment ? ' — ' + comment : ''));
           addHistory(b, 'เพิ่มงบตามคำขอ ' + c.no, '+' + money(changeTotal(c)) + ' บาท', 'งบ ' + b.code);
           Object.assign(c, { state: 'approved', approvedAt: new Date().toISOString(), approvedBy: me().id });
@@ -7179,130 +7181,240 @@
       }).join('') + '</optgroup>').join('');
   }
 
+  /** แท็บของหน้าปรับปรุงงบ: [รหัส, ชื่อ, คำอธิบาย, ชื่อการ์ดสรุป, ป้ายยอด] */
+  const ADJ_TABS = [
+    ['move', 'โยกงบ', 'ย้ายวงเงินระหว่างรายการหรือข้ามโครงการ ภายในบริษัทและประเภทงบเดียวกัน', 'สรุปวงเงินต้นทาง', 'จำนวนเงินที่โยก'],
+    ['inc', 'เพิ่มงบ', 'เพิ่มวงเงินให้รายการงบประมาณ พร้อมระบุเหตุผลในการปรับเพิ่ม', 'สรุปวงเงินรายการ', 'จำนวนเงินที่เพิ่มขึ้น'],
+    ['dec', 'ลดงบ', 'ลดวงเงินกรณีซื้อได้ถูกกว่างบ โครงการยกเลิกหรือเลื่อน หรือผู้บริหารสั่งตัดงบ', 'สรุปวงเงินรายการ', 'จำนวนเงินที่ลดลง']
+  ];
+  const adjLabel = (b, it) => b.code + (b.structure === 'project' || !it ? '' : ' / ' + it.code);
+  const adjItemName = (b, it) => (b.structure === 'project' || !it ? 'งบรวมทั้งโครงการ' : it.code + ' ' + it.name);
+
+  /**
+   * ประวัติการโยก / เพิ่ม / ลดงบ (ใหม่สุดก่อน) — ctx = งบที่เปิดดู (ไม่มี = ทุกงบที่ดูแล)
+   * แถว: { at, ref, href, title, sub, amount (มีเครื่องหมาย), amountSub, after, afterSub, reason, by, internal }
+   * รายการเก่าที่ไม่มีข้อมูลแยก (adj) อ่านจากข้อความรายละเอียด "เลขที่ · X บาท จาก A ไป B — เหตุผล"
+   */
+  function adjHistory(kind, ctx) {
+    const budgets = ctx ? [ctx] : db.budgets.filter((b) => budgetScoped(b) && (b.history || []).length);
+    const num = (t) => Number(String(t || '').replace(/,/g, '')) || 0;
+    const rows = [];
+    if (kind === 'inc') {
+      (db.changes || []).filter((c) => c.state === 'approved' && budgets.some((b) => b.id === c.budgetId)).forEach((c) => {
+        const b = budgetById(c.budgetId);
+        const its = c.lines.map((l) => itemById(b, l.itemId)).filter(Boolean);
+        const l0 = c.lines[0] || {};
+        rows.push({ at: c.approvedAt || c.createdAt, ref: c.no, href: '#/change/' + c.id, title: its.length ? its.map((it) => adjItemName(b, it)).join(', ') : b.code,
+          sub: (ctx ? '' : b.code + ' · ') + (c.direct ? 'ผู้คุมงบเพิ่มวงเงินรายการ' : 'ตามคำขอเพิ่มงบ'), amount: changeTotal(c), amountSub: 'บาท',
+          after: c.lines.length === 1 && l0.after != null ? l0.after : null, afterSub: c.lines.length === 1 && its[0] ? adjLabel(b, its[0]) : '',
+          reason: c.reason, by: c.approvedBy || c.createdBy });
+      });
+    } else {
+      budgets.forEach((b) => (b.history || []).forEach((h) => {
+        const a = h.adj || {};
+        if (kind === 'dec' && h.action === 'ลดงบ') {
+          const m = /· ([\d,.]+) บาท ที่ (.+?) — ([\s\S]*)$/.exec(h.note || '') || [];
+          const label = a.label || m[2] || b.code;
+          rows.push({ at: h.at, ref: h.ref, title: label, sub: (ctx ? '' : b.code + ' · ') + 'ปรับลดวงเงินรายการ', amount: -(a.amount != null ? a.amount : num(m[1])), amountSub: 'บาท',
+            after: a.after != null ? a.after : null, afterSub: label, reason: a.reason != null ? a.reason : (m[3] || h.note), by: h.by });
+        }
+        if (kind === 'move' && (h.action === 'โยกงบออก' || (ctx && h.action === 'รับงบที่โยกเข้า'))) {
+          const m = /· ([\d,.]+) บาท จาก (.+?) ไป (.+?) — ([\s\S]*)$/.exec(h.note || '') || [];
+          const from = a.from || m[2] || '', to = a.to || m[3] || '';
+          const out = h.action === 'โยกงบออก';
+          const internal = a.internal != null ? a.internal : (from.split(' / ')[0] === to.split(' / ')[0]);
+          const amt = a.amount != null ? a.amount : num(m[1]);
+          rows.push({ at: h.at, ref: h.ref, title: 'จาก ' + from, sub: 'ไป ' + to, amount: out ? -amt : amt, amountSub: (out ? 'โยกออกจาก ' + from : 'โยกเข้า ' + to),
+            after: out ? (a.srcAfter != null ? a.srcAfter : null) : (a.dstAfter != null ? a.dstAfter : null), afterSub: out ? from : to,
+            reason: a.reason != null ? a.reason : (m[4] || h.note), by: h.by, internal, out });
+        }
+      }));
+    }
+    return rows.sort((x, y) => String(y.at || '').localeCompare(String(x.at || '')));
+  }
+
+  function adjHistoryPanel(kind, ctx) {
+    const t = ADJ_TABS.find((x) => x[0] === kind);
+    const rows = adjHistory(kind, ctx);
+    const sum = (f) => round2(rows.filter(f).reduce((s, r) => s + Math.abs(r.amount), 0));
+    const total = kind === 'move'
+      ? (ctx ? '<span class="adj-total is-brand">โยกออก ' + money(sum((r) => r.amount < 0)) + ' · โยกเข้า ' + money(sum((r) => r.amount > 0)) + ' บาท</span>'
+        : '<span class="adj-total is-brand">โยกรวม ' + money(sum(() => true)) + ' บาท</span>')
+      : kind === 'inc' ? '<span class="adj-total is-brand">เพิ่มวงเงินรวม ' + money(sum(() => true)) + ' บาท</span>'
+        : '<span class="adj-total is-warn">ลดวงเงินรวม ' + money(sum(() => true)) + ' บาท</span>';
+    const cls = (r) => (r.amount > 0 ? 'is-ok' : kind === 'dec' ? 'is-warn' : '');
+    const table = rows.length ? '<div class="rr-table-scroll"><table class="rr-data-table adj-table"><thead><tr><th>วันที่ / เลขอ้างอิง</th><th>' + (kind === 'move' ? 'ต้นทาง / ปลายทาง' : 'รายการงบประมาณ') + '</th>' +
+      '<th class="num">จำนวนเงิน (รวม VAT)</th><th class="num">คงเหลือหลังรายการ</th><th>เหตุผล</th><th>ผู้ดำเนินการ</th><th>สถานะ</th></tr></thead><tbody>' +
+      rows.map((r) => '<tr><td class="nowrap"><strong>' + fmtDate(r.at) + '</strong><div class="muted">' + (r.href ? '<a href="' + r.href + '">' + esc(r.ref || '') + '</a>' : esc(r.ref || '')) + '</div></td>' +
+        '<td><strong>' + esc(r.title) + '</strong><div class="muted">' + esc(r.sub) + '</div></td>' +
+        '<td class="num"><strong class="adj-amt ' + cls(r) + '">' + (r.amount > 0 ? '+' : '-') + money(Math.abs(r.amount)) + '</strong><div class="muted">' + esc(r.amountSub) + '</div></td>' +
+        '<td class="num">' + (r.after != null ? '<strong>' + money(r.after) + '</strong><div class="muted">' + esc(r.afterSub) + '</div>' : '<span class="muted">—</span>') + '</td>' +
+        '<td>' + esc(r.reason || '') + '</td><td class="nowrap">' + esc(userName(r.by)) + '<div class="muted">' + esc(roleLabel(user(r.by))) + '</div></td>' +
+        '<td>' + badge('approved', 'บันทึกแล้ว') + '</td></tr>').join('') + '</tbody></table></div>'
+      : '<div class="empty">ยังไม่มีรายการ' + t[1] + (ctx ? 'ของงบนี้' : '') + '</div>';
+    let foot = 'แสดง ' + rows.length + ' รายการ · เรียงจากล่าสุด · ยอดคงเหลือแสดง ณ เวลาที่บันทึกแต่ละรายการ (รายการเก่าก่อนมีหน้านี้ไม่ได้เก็บไว้ แสดง —)';
+    if (ctx) {
+      const all = { inc: adjHistory('inc', ctx), dec: adjHistory('dec', ctx), move: adjHistory('move', ctx).filter((r) => !r.internal) };
+      const s = (l, f) => round2(l.filter(f || (() => true)).reduce((x, r) => x + Math.abs(r.amount), 0));
+      const inc = s(all.inc), dec = s(all.dec), mIn = s(all.move, (r) => r.amount > 0), mOut = s(all.move, (r) => r.amount < 0);
+      const now = budgetTotal(ctx);
+      foot += '<br>วงเงินตั้งต้น ' + money(round2(now - inc + dec - mIn + mOut)) + ' + เพิ่มงบ ' + money(inc) + ' − ลดงบ ' + money(dec) + ' + โยกเข้า ' + money(mIn) + ' − โยกออก ' + money(mOut) +
+        ' = วงเงินปัจจุบัน ' + money(now) + ' บาท (โยกระหว่างรายการในงบเดียวกันไม่เปลี่ยนวงเงินรวม)';
+    }
+    return '<section class="rr-panel adj-history"><div class="rr-panel-head"><div><h2 class="rr-panel-title">ประวัติการ' + t[1] + '</h2>' +
+      '<div class="muted section-hint">' + rows.length + ' รายการ · เรียงจากล่าสุด' + (ctx ? ' · โครงการ ' + esc(ctx.code) : ' · ทุกงบที่ดูแล') + '</div></div>' + total + '</div>' +
+      table + '<div class="rr-panel-foot adj-foot-note">' + foot + '</div></section>';
+  }
+
   function viewAdjust(params) {
-    if (!can('budget.adjust')) return '<div class="alert error">ไม่มีสิทธิ์โยก/ลดงบ</div>';
+    if (!can('budget.adjust')) return '<div class="alert error">ไม่มีสิทธิ์ปรับปรุงงบ</div>';
+    const tab = ADJ_TABS.some((x) => x[0] === params.get('tab')) ? params.get('tab') : 'move';
+    const t = ADJ_TABS.find((x) => x[0] === tab);
     const to = params.get('to') ? params.get('to') + '|' + (params.get('item') || '') : '';
-    const from = params.get('budget') ? params.get('budget') + '|' + ((ledgerItems(budgetById(params.get('budget')) || { items: [], type: 'CAPEX' })[0] || {}).id || '') : '';
+    const fromB = budgetById(params.get('budget'));
+    const from = fromB ? fromB.id + '|' + ((ledgerItems(fromB)[0] || {}).id || '') : '';
     const ctx0 = budgetById(params.get('budget') || params.get('to'));
     const ctx = budgetScoped(ctx0) ? ctx0 : undefined;
-    const recent = (db.log || []).filter((x) => /^(โยกงบ|ลดงบ)/.test(x.action) && (!ctx || x.ref.split(' → ').includes(ctx.code))).slice(-10).reverse();
-    return '<div class="page-head"><div><h1>ปรับปรุงงบ' + (ctx ? ' · ' + esc(ctx.code) : '') + '</h1><div class="page-sub">' + (ctx ? esc(ctx.name) + ' — ' : '') +
-      'โยกข้ามรายการหรือข้ามโครงการ (ภายในบริษัทเดียวกันและประเภทเดียวกัน — โยกข้ามบริษัท / ข้าม CAPEX ↔ OPEX ไม่ได้) ได้ตามดุลพินิจของผู้คุมงบ ทุกครั้งต้องระบุเหตุผลและเก็บเป็นประวัติการปรับงบ</div></div></div>' + takeFlash() +
-      '<div id="formError"></div><div class="form-main">' +
-      '<section class="card form-section"><div class="section-head"><h2 class="section-title"><span class="step">1</span>โยกงบ</h2></div>' +
-      '<form id="moveForm" class="form-grid"><label class="field"><span>โยกจาก</span><div class="select-wrap"><select name="from" required><option value="">— เลือก —</option>' + itemSelectOptions(from) + '</select></div></label>' +
-      '<label class="field"><span>ไปยัง</span><div class="select-wrap"><select name="to" required><option value="">— เลือก —</option>' + itemSelectOptions(to) + '</select></div></label>' +
-      '<label class="field"><span>จำนวนเงิน (รวม VAT)</span><input name="amount" type="number" min="0.01" step="0.01" class="right" required value="' + esc(params.get('amount') || '') + '"></label>' +
-      '<label class="field"><span>เหตุผล</span><input name="reason" required></label>' +
-      '<div class="field full"><button class="btn primary" type="submit">โยกงบ</button></div></form>' +
-      '<div id="mvSummary"></div></section>' +
-      '<section class="card form-section"><div class="section-head"><h2 class="section-title"><span class="step">2</span>ลดงบ</h2></div>' +
-      '<p class="muted small-note">เช่น ซื้อได้ถูกกว่างบ โครงการยกเลิก/เลื่อน หรือผู้บริหารสั่งตัดงบ — ลดได้ไม่เกินยอดคงเหลือ (ยอดที่ใช้/จองแล้วลดไม่ได้)</p>' +
-      '<form id="cutBudgetForm" class="form-grid"><label class="field"><span>รายการ</span><div class="select-wrap"><select name="target" required><option value="">— เลือก —</option>' + itemSelectOptions(from) + '</select></div></label>' +
-      '<label class="field"><span>ลดลง (รวม VAT)</span><input name="amount" type="number" min="0.01" step="0.01" class="right" required></label>' +
-      '<label class="field full"><span>เหตุผล</span><input name="reason" required></label>' +
-      '<div class="field full"><button class="btn bad" type="submit">ลดงบ</button></div></form>' +
-      '<div id="cutSummary"></div></section>' +
-      '<section class="card form-section"><div class="section-head"><h2 class="section-title">การโยก / ลดงบล่าสุด' + (ctx ? ' ของงบนี้' : '') + '</h2></div>' +
-      (recent.length ? '<div class="table-wrap"><table><thead><tr><th>เมื่อ</th><th>รายการ</th><th>รายละเอียด</th><th>โดย</th></tr></thead><tbody>' +
-        recent.map((x) => '<tr><td class="nowrap">' + fmtDate(x.at) + '</td><td>' + esc(x.action) + '</td><td>' + esc(x.detail) + '</td><td class="nowrap">' + esc(userName(x.by)) + '</td></tr>').join('') +
-        '</tbody></table></div>' : '<p class="muted">ยังไม่มี</p>') + '</section></div>';
+    const ctxQ = ctx ? (params.get('to') ? 'to=' + ctx.id : 'budget=' + ctx.id) : '';
+    const tabs = '<nav class="tabs adj-tabs">' + ADJ_TABS.map((x) => '<a href="#/adjust?' + [ctxQ, 'tab=' + x[0]].filter(Boolean).join('&') + '"' + (x[0] === tab ? ' class="active"' : '') + '>' + x[1] + '</a>').join('') + '</nav>';
+    const sel = (name, label, selected, ph) => '<label class="field req"><span>' + label + '</span><div class="select-wrap"><select name="' + name + '" required><option value="">' + ph + '</option>' + itemSelectOptions(selected) + '</select></div></label>';
+    const amountField = (label, hint, val) => '<label class="field req"><span>' + label + '</span><input name="amount" type="number" min="0.01" step="0.01" class="right" required placeholder="0.00" value="' + esc(val || '') + '"><small class="small-note" data-amount-hint>' + hint + '</small></label>';
+    const reasonField = '<label class="field full req"><span>เหตุผล</span><textarea name="reason" rows="4" required placeholder="ระบุเหตุผลในการ' + t[1] + ' เพื่อบันทึกประวัติการปรับงบ"></textarea><small class="small-note">ต้องระบุเหตุผลทุกครั้งที่มีการปรับงบ</small></label>';
+    let fields;
+    if (tab === 'move') {
+      fields = '<div class="form-grid">' + sel('from', 'โยกจาก', from, '— เลือกรายการต้นทาง —') + sel('to', 'ไปยัง', to, '— เลือกรายการปลายทาง —') + '</div>' +
+        '<div class="form-grid">' + '<label class="field full req"><span>จำนวนเงินที่โยก (บาท · รวม VAT)</span><input name="amount" type="number" min="0.01" step="0.01" class="right" required placeholder="0.00" value="' + esc(params.get('amount') || '') + '"><small class="small-note" data-amount-hint>จำนวนเงินต้องมากกว่า 0 และไม่เกินยอดคงเหลือของต้นทาง</small></label>' + reasonField + '</div>';
+    } else {
+      fields = '<div class="form-grid">' + sel('target', 'รายการ', from, '— เลือกรายการ —') +
+        amountField(tab === 'inc' ? 'เพิ่มขึ้น (บาท · รวม VAT)' : 'ลดลง (บาท · รวม VAT)', tab === 'inc' ? 'ระบุจำนวนเงินที่ต้องการเพิ่ม โดยรวม VAT แล้ว' : 'ต้องมากกว่า 0 และไม่เกินยอดคงเหลือของรายการ (ยอดที่ตัดงบ / จองแล้วลดไม่ได้)') + reasonField + '</div>';
+    }
+    const formId = tab === 'move' ? 'moveForm' : tab === 'inc' ? 'incBudgetForm' : 'cutBudgetForm';
+    const sumId = tab === 'move' ? 'mvSummary' : tab === 'inc' ? 'incSummary' : 'cutSummary';
+    return '<div class="crumb">งบประมาณ / ปรับปรุงงบ</div>' +
+      '<div class="page-head"><div><h1>ปรับปรุงงบ' + (ctx ? ' · ' + esc(ctx.code) : '') + '</h1><div class="page-sub">' + (ctx ? esc(ctx.name) : 'โยก / เพิ่ม / ลดวงเงินของงบที่เปิดใช้แล้ว') + '</div></div>' +
+      (ctx ? '<div class="head-actions"><a class="btn" href="#/budget/' + ctx.id + '">จัดการวงเงินงบประมาณ</a></div>' : '') + '</div>' + takeFlash() +
+      '<div id="formError"></div>' +
+      '<section class="card adj-card">' + tabs + '<div class="adj-body"><h2 class="section-title">' + t[1] + '</h2><p class="muted section-hint">' + t[2] + '</p>' +
+      '<form id="' + formId + '" class="adj-form" data-tab="' + tab + '"><div class="adj-grid"><div class="adj-fields">' + fields + '</div>' +
+      '<aside class="total-card adj-side" id="' + sumId + '"></aside></div>' +
+      '<div class="adj-actions"><button class="btn primary tall" type="submit">ยืนยันการ' + t[1] + '</button></div></form></div></section>' +
+      adjHistoryPanel(tab, ctx) +
+      '<p class="muted section-hint adj-notes">การปรับปรุงงบทุกครั้งต้องระบุเหตุผล และเก็บเป็นประวัติการปรับงบ<br>โยกงบได้ภายในบริษัทเดียวกันและประเภทงบเดียวกันเท่านั้น · ไม่สามารถโยกข้ามบริษัท หรือข้ามระหว่าง CAPEX กับ OPEX' +
+      '<br>เพิ่ม / ลด / โยกงบ CAPEX แล้ว Plan Cashflow ปรับให้ครบวงเงินใหม่อัตโนมัติ — Business เกลี่ยรายเดือนใหม่ได้</p>';
   }
 
   function bindAdjust() {
-    const mv = document.getElementById('moveForm');
-    if (!mv) return;
-    const pick = (v) => { const [bid, iid] = v.split('|'); const b = budgetById(bid); return { b, it: b && itemById(b, iid) }; };
-    const label = (x) => x.b.code + (x.b.structure === 'project' ? '' : ' / ' + x.it.code);
-    // โยกงบข้ามบริษัทไม่ได้: ปลายทางเลือกได้เฉพาะงบของบริษัทเดียวกับต้นทาง
+    const form = document.querySelector('.adj-form');
+    if (!form) return;
+    const tab = form.dataset.tab;
+    const t = ADJ_TABS.find((x) => x[0] === tab);
+    const pick = (v) => { const [bid, iid] = String(v || '').split('|'); const b = budgetById(bid); return { b, it: b && itemById(b, iid) }; };
+    const label = (x) => adjLabel(x.b, x.it);
+    const f = form.elements;
+    // โยกงบข้ามบริษัท / ข้ามประเภทไม่ได้: ปลายทางเลือกได้เฉพาะงบของบริษัทเดียวกัน + ประเภทเดียวกับต้นทาง
     const syncTo = () => {
-      const src = mv.elements.from.value ? pick(mv.elements.from.value) : null;
-      const sel = mv.elements.to;
-      Array.from(sel.querySelectorAll('optgroup')).forEach((g) => { g.disabled = !!(src && src.b && (g.dataset.company !== src.b.company || g.dataset.type !== src.b.type)); });
-      const cur = sel.options[sel.selectedIndex];
-      if (cur && cur.parentElement.disabled) sel.value = '';
+      if (tab !== 'move') return;
+      const src = f.from.value ? pick(f.from.value) : null;
+      Array.from(f.to.querySelectorAll('optgroup')).forEach((g) => { g.disabled = !!(src && src.b && (g.dataset.company !== src.b.company || g.dataset.type !== src.b.type)); });
+      const cur = f.to.options[f.to.selectedIndex];
+      if (cur && cur.parentElement.disabled) f.to.value = '';
     };
-    mv.elements.from.addEventListener('change', syncTo);
-    syncTo();
-    // สรุปงบของรายการต้นทาง / ปลายทาง (ตัวเลขสด: วงเงิน · ตัดแล้ว · จองไว้ · คงเหลือก่อน · ยอดโยก · คงเหลือหลังโยก)
-    const itemSummary = (x, signedAmount, label) => {
-      const u = usage(x.b, x.it.id), amt = round2(signedAmount);
-      return '<h3 class="side-title">' + esc(label) + ' ' + esc(x.b.code) + (x.b.structure === 'project' ? '' : ' / ' + esc(x.it.code)) + '</h3>' +
-        kvList([['วงเงินก่อนปรับ', moneyCell(u.approved)], ['ตัดงบแล้ว', moneyCell(u.used)], ['จองไว้ (ยังไม่ตัดงบ)', moneyCell(u.reserved)], ['คงเหลือก่อนปรับ', moneyCell(u.remaining)],
-          [amt < 0 ? 'โยกออก / ลดลง' : 'โยกเข้า', moneyCell(Math.abs(amt))], ['วงเงินหลังปรับ', moneyCell(round2(u.approved + amt))], ['คงเหลือหลังปรับ', moneyCell(round2(u.remaining + amt)), 'big']]);
+    if (tab === 'move') { f.from.addEventListener('change', syncTo); syncTo(); }
+    // สรุปวงเงิน (ตัวเลขสด): คงเหลือก่อน · วงเงินรายการ · ตัดแล้ว · จองไว้ · ยอดรายการ · คงเหลือหลัง (+ ปลายทางของการโยก)
+    const side = document.getElementById(tab === 'move' ? 'mvSummary' : tab === 'inc' ? 'incSummary' : 'cutSummary');
+    const hint = form.querySelector('[data-amount-hint]');
+    const dash = '<span class="muted">—</span>';
+    const live = () => {
+      const x = pick(tab === 'move' ? f.from.value : f.target.value);
+      const amt = round2(f.amount.value);
+      const sign = tab === 'inc' ? 1 : -1;
+      const verb = tab === 'move' ? 'โยกงบ' : tab === 'inc' ? 'เพิ่มงบ' : 'ลดงบ';
+      if (!x.it) { side.innerHTML = '<h3 class="side-title">' + t[3] + '</h3><p class="muted">เลือกรายการเพื่อดูวงเงิน</p>'; return; }
+      const u = usage(x.b, x.it.id);
+      if (hint && tab !== 'inc') hint.textContent = (tab === 'move' ? 'จำนวนเงินต้องมากกว่า 0 และไม่เกิน ' : 'ต้องมากกว่า 0 และไม่เกิน ') + money(u.remaining) + ' บาท';
+      const rows = [['วงเงินรายการ', moneyCell(u.approved)], ['ตัดงบแล้ว', moneyCell(u.used)], ['จองไว้ (ยังไม่ตัดงบ)', moneyCell(u.reserved)],
+        [t[4], amt > 0 ? (sign > 0 ? '+' : '-') + money(amt) : dash], ['คงเหลือหลัง' + verb, amt > 0 ? moneyCell(round2(u.remaining + sign * amt)) : dash, 'big']];
+      if (tab === 'move') {
+        const d = pick(f.to.value);
+        if (d.it) {
+          const du = usage(d.b, d.it.id);
+          rows.push(['ปลายทาง ' + label(d) + ' คงเหลือก่อนรับโยก', moneyCell(du.remaining)], ['คงเหลือหลังรับโยก', amt > 0 ? moneyCell(round2(du.remaining + amt)) : dash, 'big']);
+        }
+      }
+      side.innerHTML = '<h3 class="side-title">' + t[3] + '</h3><div class="muted">' + esc(x.b.code) + ' · ' + esc(adjItemName(x.b, x.it)) + '</div>' +
+        '<span class="muted">คงเหลือก่อน' + verb + '</span><div class="total-amount">' + moneyCell(u.remaining) + '</div><span class="muted">บาท · รวม VAT</span>' + kvList(rows);
     };
-    const mvBox = document.getElementById('mvSummary');
-    const liveMove = () => {
-      const f = mv.elements, amount = round2(f.amount.value);
-      const src = f.from.value ? pick(f.from.value) : null, dst = f.to.value ? pick(f.to.value) : null;
-      mvBox.innerHTML = [src && src.it ? '<div>' + itemSummary(src, -amount, 'ต้นทาง') + '</div>' : '', dst && dst.it ? '<div>' + itemSummary(dst, amount, 'ปลายทาง') + '</div>' : ''].join('');
-    };
-    ['input', 'change'].forEach((ev) => mv.addEventListener(ev, liveMove));
-    liveMove();
-    const ctForm = document.getElementById('cutBudgetForm');
-    const cutBox = document.getElementById('cutSummary');
-    const liveCut = () => {
-      const t = ctForm.elements.target.value ? pick(ctForm.elements.target.value) : null;
-      cutBox.innerHTML = t && t.it ? '<div>' + itemSummary(t, -round2(ctForm.elements.amount.value), 'รายการที่ลด') + '</div>' : '';
-    };
-    ['input', 'change'].forEach((ev) => ctForm.addEventListener(ev, liveCut));
-    liveCut();
-    mv.addEventListener('submit', (e) => {
+    ['input', 'change'].forEach((ev) => form.addEventListener(ev, live));
+    live();
+
+    form.addEventListener('submit', (e) => {
       e.preventDefault();
-      const f = mv.elements;
-      const src = pick(f.from.value);
-      const dst = pick(f.to.value);
       const amount = round2(f.amount.value);
       const reason = f.reason.value.trim();
       const errors = [];
-      if (!src.it || !dst.it) errors.push('กรุณาเลือกรายการต้นทางและปลายทาง');
-      else if (src.it === dst.it) errors.push('ต้นทางและปลายทางต้องไม่ใช่รายการเดียวกัน');
-      else if (src.b.company !== dst.b.company) errors.push('โยกงบข้ามบริษัทไม่ได้ (ต้นทาง ' + src.b.company + ' · ปลายทาง ' + dst.b.company + ')');
-      else if (src.b.type !== dst.b.type) errors.push('โยกงบข้ามประเภทไม่ได้ (ต้นทาง ' + (TYPE_SHORT[src.b.type] || src.b.type) + ' · ปลายทาง ' + (TYPE_SHORT[dst.b.type] || dst.b.type) + ')');
-      else if (round2(itemTotal(src.it) - amount) < allocatedOf(src.b, src.it) - 0.005) errors.push('โยกออกแล้วต่ำกว่าวงเงินที่จัดสรรให้ Item ย่อย (' + money(allocatedOf(src.b, src.it)) + ' บาท)');
-      else if (amount > usage(src.b, src.it.id).remaining + 0.005) errors.push('ต้นทางมีคงเหลือไม่พอ (คงเหลือ ' + money(usage(src.b, src.it.id).remaining) + ' บาท)');
+      const now = new Date().toISOString();
+      if (tab === 'move') {
+        const src = pick(f.from.value), dst = pick(f.to.value);
+        if (!src.it || !dst.it) errors.push('กรุณาเลือกรายการต้นทางและปลายทาง');
+        else if (src.it === dst.it) errors.push('ต้นทางและปลายทางต้องไม่ใช่รายการเดียวกัน');
+        else if (src.b.company !== dst.b.company) errors.push('โยกงบข้ามบริษัทไม่ได้ (ต้นทาง ' + src.b.company + ' · ปลายทาง ' + dst.b.company + ')');
+        else if (src.b.type !== dst.b.type) errors.push('โยกงบข้ามประเภทไม่ได้ (ต้นทาง ' + (TYPE_SHORT[src.b.type] || src.b.type) + ' · ปลายทาง ' + (TYPE_SHORT[dst.b.type] || dst.b.type) + ')');
+        else if (round2(itemTotal(src.it) - amount) < allocatedOf(src.b, src.it) - 0.005) errors.push('โยกออกแล้วต่ำกว่าวงเงินที่จัดสรรให้ Item ย่อย (' + money(allocatedOf(src.b, src.it)) + ' บาท)');
+        else if (amount > usage(src.b, src.it.id).remaining + 0.005) errors.push('ต้นทางมีคงเหลือไม่พอ (คงเหลือ ' + money(usage(src.b, src.it.id).remaining) + ' บาท)');
+        if (!(amount > 0)) errors.push('จำนวนเงินต้องมากกว่า 0');
+        if (!reason) errors.push('กรุณาระบุเหตุผล');
+        if (errors.length) { showErrors(errors); return; }
+        adjustItem(src.it, -amount);
+        adjustItem(dst.it, amount);
+        const no = nextNo(DOC_PREFIX.trf);
+        const detail = no + ' · ' + money(amount) + ' บาท จาก ' + label(src) + ' ไป ' + label(dst) + ' — ' + reason;
+        const internal = dst.b === src.b;
+        const adj = { amount, from: label(src), to: label(dst), internal, reason, srcAfter: usage(src.b, src.it.id).remaining, dstAfter: usage(dst.b, dst.it.id).remaining };
+        addRevision(src.b, 'โยกออก ' + money(amount) + ' ไป ' + label(dst) + ' — ' + reason);
+        if (!internal) addRevision(dst.b, 'โยกเข้า ' + money(amount) + ' จาก ' + label(src) + ' — ' + reason);
+        else src.b.revisions[src.b.revisions.length - 1].note = 'โยกภายในโครงการ ' + detail;
+        src.b.history.push({ at: now, by: me().id, action: 'โยกงบออก', note: detail, ref: no, adj });
+        if (!internal) dst.b.history.push({ at: now, by: me().id, action: 'รับงบที่โยกเข้า', note: detail, ref: no, adj });
+        logAction('โยกงบ', 'งบ ' + src.b.code, detail + (!internal ? ' (เข้างบ ' + dst.b.code + ')' : ''));
+        const cfn = [!internal ? cfRebalance(src.b) : '', !internal ? cfRebalance(dst.b) : ''].filter(Boolean).length;
+        save();
+        setFlash('success', 'โยกงบ ' + detail + (cfn ? ' · ปรับ Plan Cashflow ของงบที่วงเงินเปลี่ยนให้ครบวงเงินแล้ว' : ''));
+        go(location.hash);
+        return;
+      }
+      const x = pick(f.target.value);
+      if (!x.it) errors.push('กรุณาเลือกรายการ');
+      else if (tab === 'dec' && round2(itemTotal(x.it) - amount) < allocatedOf(x.b, x.it) - 0.005) errors.push('ลดแล้วต่ำกว่าวงเงินที่จัดสรรให้ Item ย่อย (' + money(allocatedOf(x.b, x.it)) + ' บาท)');
+      else if (tab === 'dec' && amount > usage(x.b, x.it.id).remaining + 0.005) errors.push('ลดได้ไม่เกินยอดคงเหลือ ' + money(usage(x.b, x.it.id).remaining) + ' บาท');
       if (!(amount > 0)) errors.push('จำนวนเงินต้องมากกว่า 0');
       if (!reason) errors.push('กรุณาระบุเหตุผล');
       if (errors.length) { showErrors(errors); return; }
-      adjustItem(src.it, -amount);
-      adjustItem(dst.it, amount);
-      const no = nextNo(DOC_PREFIX.trf);
-      const detail = no + ' · ' + money(amount) + ' บาท จาก ' + label(src) + ' ไป ' + label(dst) + ' — ' + reason;
-      addRevision(src.b, 'โยกออก ' + money(amount) + ' ไป ' + label(dst) + ' — ' + reason);
-      if (dst.b !== src.b) addRevision(dst.b, 'โยกเข้า ' + money(amount) + ' จาก ' + label(src) + ' — ' + reason);
-      else src.b.revisions[src.b.revisions.length - 1].note = 'โยกภายในโครงการ ' + detail;
-      src.b.history.push({ at: new Date().toISOString(), by: me().id, action: 'โยกงบออก', note: detail, ref: no });
-      if (dst.b !== src.b) dst.b.history.push({ at: new Date().toISOString(), by: me().id, action: 'รับงบที่โยกเข้า', note: detail, ref: no });
-      logAction('โยกงบ', 'งบ ' + src.b.code, detail + (dst.b !== src.b ? ' (เข้างบ ' + dst.b.code + ')' : ''));
-      const cfn = [dst.b !== src.b ? cfRebalance(src.b) : '', dst.b !== src.b ? cfRebalance(dst.b) : ''].filter(Boolean).length;
-      save();
-      setFlash('success', 'โยกงบ ' + detail + (cfn ? ' · ปรับ Plan Cashflow ของงบที่วงเงินเปลี่ยนให้ครบวงเงินแล้ว' : ''));
-      go('#/budget/' + (location.hash.indexOf('to=') >= 0 ? dst.b.id : src.b.id));
-    });
-    const cb = document.getElementById('cutBudgetForm');
-    cb.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const f = cb.elements;
-      const t = pick(f.target.value);
-      const amount = round2(f.amount.value);
-      const reason = f.reason.value.trim();
-      const errors = [];
-      if (!t.it) errors.push('กรุณาเลือกรายการ');
-      else if (round2(itemTotal(t.it) - amount) < allocatedOf(t.b, t.it) - 0.005) errors.push('ลดแล้วต่ำกว่าวงเงินที่จัดสรรให้ Item ย่อย (' + money(allocatedOf(t.b, t.it)) + ' บาท)');
-      else if (amount > usage(t.b, t.it.id).remaining + 0.005) errors.push('ลดได้ไม่เกินยอดคงเหลือ ' + money(usage(t.b, t.it.id).remaining) + ' บาท');
-      if (!(amount > 0)) errors.push('จำนวนเงินต้องมากกว่า 0');
-      if (!reason) errors.push('กรุณาระบุเหตุผล');
-      if (errors.length) { showErrors(errors); return; }
-      adjustItem(t.it, -amount);
+      if (tab === 'inc') {
+        // เพิ่มงบโดยตรงของผู้คุมงบ = คำขอเพิ่มงบ (INC) ที่เพิ่มงบแล้วทันที — ฐานข้อมูลยอมให้วงเงินเพิ่มเท่ายอดนี้ (v32)
+        adjustItem(x.it, amount);
+        const c = { id: nextId('g'), no: nextNo(DOC_PREFIX.inc), budgetId: x.b.id, state: 'approved', direct: true, reason,
+          lines: [{ itemId: x.it.id, amount, after: usage(x.b, x.it.id).remaining }], meeting: {}, attachments: [],
+          createdBy: me().id, createdAt: now, approvedAt: now, approvedBy: me().id, history: [] };
+        db.changes = (db.changes || []).concat(c);
+        addHistory(c, 'ผู้คุมงบเพิ่มงบโดยตรง', '+' + money(amount) + ' บาท ที่ ' + label(x) + ' — ' + reason, c.no);
+        addRevision(x.b, 'เพิ่มงบ ' + c.no + ' +' + money(amount) + ' ที่ ' + label(x) + ' — ' + reason);
+        addHistory(x.b, 'เพิ่มงบ ' + c.no, '+' + money(amount) + ' บาท ที่ ' + label(x) + ' — ' + reason, 'งบ ' + x.b.code);
+        const cfn = cfRebalance(x.b);
+        save();
+        setFlash('success', 'เพิ่มงบ ' + label(x) + ' +' + money(amount) + ' บาทแล้ว' + (cfn ? ' · ปรับ Plan Cashflow ให้ครบวงเงินใหม่แล้ว' : ''));
+        go(location.hash);
+        return;
+      }
+      adjustItem(x.it, -amount);
       const no = nextNo(DOC_PREFIX.dec);
-      const detail = no + ' · ' + money(amount) + ' บาท ที่ ' + label(t) + ' — ' + reason;
-      addRevision(t.b, 'ลดงบ ' + detail);
-      t.b.history.push({ at: new Date().toISOString(), by: me().id, action: 'ลดงบ', note: detail, ref: no });
-      logAction('ลดงบ', 'งบ ' + t.b.code, detail);
-      const cfn = cfRebalance(t.b);
+      const detail = no + ' · ' + money(amount) + ' บาท ที่ ' + label(x) + ' — ' + reason;
+      addRevision(x.b, 'ลดงบ ' + detail);
+      x.b.history.push({ at: now, by: me().id, action: 'ลดงบ', note: detail, ref: no, adj: { amount, label: label(x), reason, after: usage(x.b, x.it.id).remaining } });
+      logAction('ลดงบ', 'งบ ' + x.b.code, detail);
+      const cfn = cfRebalance(x.b);
       save();
       setFlash('success', 'ลดงบ ' + detail + (cfn ? ' · ปรับ Plan Cashflow ให้ครบวงเงินใหม่แล้ว' : ''));
-      go('#/budget/' + t.b.id);
+      go(location.hash);
     });
   }
 
@@ -7369,11 +7481,11 @@
         [sec('', glBudgets().filter((b) => missingGl(b).length), glTable)]);
     }
     if (has('budget.verify')) {
-      add('budgets', 'งบรออนุมัติ / ตรวจ Memo', true, 'Memo ขอดำเนินการใช้งบ CAPEX ที่ผู้บริหารเซ็นแล้ว · Item ของ OPEX งบรวมที่ Business ลงเอง และคำขอตั้งงบใหม่ของ Business (มติ / เอกสารอนุมัติผู้บริหาร) — ตรวจแล้วยืนยันเปิดใช้ หรือส่งกลับให้ Business แก้ไข',
+      add('budgets', 'งบรออนุมัติ / ตรวจ Memo', true, 'Memo ขอดำเนินการใช้งบ CAPEX ที่ผู้บริหารเซ็นแล้ว · Item ของ OPEX งบรวมที่ Business ลงเอง และคำขอตั้งงบใหม่ของ Business (CAPEX: มติที่ประชุม · OPEX: Memo ขออนุมัติงบที่เซ็นแล้ว) — ตรวจแล้วยืนยันเปิดใช้ หรือส่งกลับให้ Business แก้ไข',
         [sec('ขอดำเนินการใช้งบ (CAPEX: Memo · OPEX: Item ที่ Business ลง)', db.budgets.filter((b) => budgetScoped(b) && b.state === 'open_review'), budgetQueueTable),
           sec('คำขอตั้งงบใหม่ของ Business', db.budgets.filter((b) => budgetScoped(b) && b.state === 'review'), budgetQueueTable)]);
       if (has('budget.manage')) {
-        add('setup', 'งบที่ผ่านอนุมัติ / ลงไว้ ยังไม่เปิดใช้งบ', false, 'งบ CAPEX ประจำปีที่ผู้คุมงบลงไว้ (สร้าง / Import Excel) ที่ Business ยังไม่ได้ขอดำเนินการใช้งบ — แก้ไข / ยกเลิกได้จนกว่า Business ส่ง Memo หรือเปิดใช้',
+        add('setup', 'งบที่ผ่านอนุมัติ / ลงไว้ ยังไม่เปิดใช้งบ', false, 'งบ CAPEX / OPEX ที่ผู้คุมงบลงไว้ (สร้าง / Import Excel) หรือที่ตรวจผ่านอนุมัติแล้ว ยังไม่เปิดใช้งบ — งบที่ผู้คุมงบลงเองแก้ไข / ยกเลิกได้จนกว่า Business ส่ง Memo / ส่งยืนยัน Item หรือเปิดใช้',
           [sec('', db.budgets.filter((b) => budgetScoped(b) && openFlow(b) && waitingOpen(b)), myBudgetTable)]);
       }
       add('changes', 'คำขอเพิ่มงบ', true, 'ตรวจมติ / เอกสารอนุมัติผู้บริหารแล้วยืนยันเพิ่มงบ หรือส่งกลับ',
@@ -7406,7 +7518,7 @@
         sec('งบ', mineB.filter((b) => b.state === 'returned'), myBudgetTable),
         sec('คำขอเบิกใช้งบ', mineR.filter((r) => r.status === 'rejected'), (l) => requestTable(l, true)),
         sec('คำขอเพิ่มงบ', mineC.filter((c) => c.state === 'returned'), changeQueueTable)]);
-      add('drafts', 'ร่าง', false, 'ร่างที่ยังไม่ได้ส่ง — แนบมติที่ประชุม (CAPEX) หรือเอกสารอนุมัติผู้บริหาร (OPEX) แล้วส่งให้ผู้คุมงบ (ร่างค้างไว้ได้ไม่จำกัดเวลา)', [
+      add('drafts', 'ร่าง', false, 'ร่างที่ยังไม่ได้ส่ง — CAPEX แนบมติที่ประชุม · OPEX ทำ Memo ขออนุมัติงบแล้วแนบ Memo ที่เซ็นแล้ว จากนั้นส่งให้ผู้คุมงบ (ร่างค้างไว้ได้ไม่จำกัดเวลา)', [
         sec('งบ', mineB.filter((b) => b.state === 'draft'), myBudgetTable),
         sec('คำขอเพิ่มงบ', mineC.filter((c) => c.state === 'draft'), changeQueueTable)]);
       add('waiting', 'รอผู้คุมงบ', false, 'ส่งแล้ว รอผู้คุมงบตรวจสอบ', [
@@ -7418,7 +7530,7 @@
         [sec('', cashflowTodo(), cashflowTable)]);
       add('clear', 'รอเคลียร์เงินทดรอง', true, 'ผู้คุมงบอนุมัติ = จ่ายเงินทดรองแล้ว — Business / ธุรการส่งหลักฐานเคลียร์ (ใบเสร็จ) ให้ผู้คุมงบตรวจ · ถ้าผู้คุมงบส่งกลับ แก้แล้วส่งใหม่ — งบจะถูกตัดตามยอดที่เคลียร์',
         [sec('', mineR.filter(needsClear), (l) => cutQueueTable(l, false))]);
-      add('open', 'รอปิดยอด', false, 'ออกใบเบิกใช้งบแล้ว รอออก PO / เคลียร์เงินทดรอง และปิดยอด',
+      add('open', 'รอจัดซื้อออก PO', false, 'ใบเบิกแบบ PR/PO ที่อนุมัติแล้ว — ระบบตัดงบและปิดยอดเมื่อจัดซื้อบันทึก PO',
         [sec('', mineR.filter((r) => r.status === 'approved' && !needsClear(r) && !needsClearReview(r)), (l) => requestTable(l, true))]);
     }
     return tabs;
@@ -8018,62 +8130,6 @@
     });
   }
 
-  /** สมมติฐานที่ใช้ในต้นแบบรอบนี้ — รอทีมผู้ใช้ยืนยัน */
-  function viewAssumptions() {
-    const rows = [
-      ['ระบบ', 'กลุ่มงบประมาณและประเภทสินทรัพย์', 'ตัดออกจากระบบ (ข้อมูลหลัก ฟอร์ม Memo ขอเปิดใช้งบ ไฟล์ Import / Export รายงานสรุปตามกลุ่มงบ และหน้ารายละเอียดงบ) — ไม่มีช่องให้เลือกและไม่ได้ใช้ในการคุมงบ · ข้อมูลเดิมที่เคยมีค่านี้ถูกเมินเฉย · ไฟล์ Import รูปแบบรายการ Item ไม่มีคอลัมน์กลุ่มงบ / ประเภทสินทรัพย์แล้ว'],
-      ['ระบบ', 'ขอบเขตบริษัทของผู้คุมงบ', 'ผู้คุมงบ / จัดซื้อ เห็นเฉพาะงบ คำขอเบิก คำขอเพิ่มงบ และเอกสารของบริษัทที่บัญชีมีสิทธิ์ (ได้หลายบริษัท) แต่เห็นทุกงานของบริษัทนั้นแม้ไม่ใช่ผู้รับผิดชอบ · Admin กำหนดบริษัทที่ดูได้ให้แต่ละบัญชี · ยังไม่ตัดสิน: ผู้ที่ไม่ใช่ผู้รับผิดชอบ (เจ้าของฝ่ายการเงิน) กดตรวจ/ยืนยันได้หรือไม่ — ตอนนี้กดได้ทุกคนที่มีสิทธิ์ในบริษัท และ Log ผู้ทำจริง'],
-      ['ระบบ', 'DOA (อำนาจอนุมัติ)', 'ตัดออกจากระบบก่อน — ตรวจสอบกันเองแบบ Manual: CAPEX ผู้คุมงบนำงบที่ผ่านการอนุมัติแล้วมาลงให้ Business เปิดใช้ · OPEX Business ส่งผู้อนุมัติตามที่ตนรู้เซ็นเอง แล้วแนบเอกสารเปิดใช้งบ · ไม่มีหมวด DOA ใน Item, ไม่มีตาราง DOA ในใบเบิกใช้งบ, ไม่มีช่อง "อ้างอิงอำนาจอนุมัติ" ใน Memo, ไม่มีเมนู "ตารางอำนาจอนุมัติ" ในข้อมูลหลัก'],
-      ['ระบบ', 'Admin ทำอะไรได้', 'ดูแลข้อมูลหลัก ดู Log ทั้งระบบ และจัดการผู้ใช้/สิทธิ์ · ดูงบได้ทั้งหมดแต่ไม่ทำรายการ'],
-      ['ระบบ', 'ผู้ใช้ทั่วไปเห็นประวัติแค่ไหน', 'เห็น "ประวัติการทำรายการ" ที่ตนทำ และที่ผู้อื่นทำกับงบ/เอกสารของตน (ไม่เห็น Log ทั้งระบบ)'],
-      ['ตั้งงบ', 'Journey งบประจำปี', 'CAPEX: ผู้คุมงบลงงบของแต่ละปี (กดสร้าง หรือ Import Excel) → งบรอ Business เจ้าของงบเปิดใช้ครั้งแรก (เปิดทั้งงบทีเดียว) → Business ทำ Memo ขอดำเนินการใช้งบ ให้ผู้บริหารเซ็น แนบไฟล์ที่เซ็นแล้วส่ง → ผู้คุมงบตรวจ Memo แล้วยืนยัน (หรือส่งกลับให้แก้) · ผู้คุมงบแก้ / ยกเลิกงบที่ลงไว้ได้จนกว่า Business ส่ง Memo หรือขอดำเนินการใช้งบ · OPEX: Business เป็นผู้สร้างงบเอง (ผู้คุมงบลง / Import OPEX ไม่ได้) — ดูแถว "OPEX Business สร้างและส่งอนุมัติเอง"'],
-      ['ตั้งงบ', 'ช่องข้อมูลตามไฟล์ Capex / Opex Governance Framework', 'งบทุกประเภทมีช่อง: รหัส (Capex ID / Opex ID) · ชื่อโครงการ · หน่วยงานที่ขอ · กลุ่ม Priority · เหตุผลสนับสนุน Priority (ย่อ) · มูลค่ารวม · ปี (เฉลี่ยปีที่ลงทุน / ปีงบประมาณ) · Owner / เจ้าของ Action Plan · เจ้าของฝ่ายการเงิน (ติดตามร่วม) · สถานะอนุมัติ (คำนวณจากสถานะงบ) · กลุ่มรายการ · CAPEX เพิ่ม: กลุ่ม Priority การลงทุน (New) · ตัวเลือกกลุ่มต่าง ๆ ตั้งได้ที่ข้อมูลหลัก'],
-      ['ตั้งงบ', 'Import งบจาก Excel', 'ไฟล์ .xlsx หรือ .csv ตามไฟล์ตัวอย่าง: 1 แถว = 1 Item · รหัสโครงการเดียวกัน = งบเดียวกัน · Business เจ้าของงบใส่ชื่อหรือรหัสผู้ใช้ · ตรวจข้อมูลก่อนนำเข้า (บริษัท / หน่วยงานตามข้อมูลหลัก, รหัสซ้ำ, วงเงิน > 0) งบที่ผิดไม่ถูกนำเข้า · นำเข้าได้เฉพาะ CAPEX'],
-      ['ตั้งงบ', 'ขั้นตอนหลักของงบ (CAPEX / OPEX)', 'Business สร้าง: สร้างงบประมาณ (ร่าง) → อนุมัติ (ส่งแล้ว สถานะ "รออนุมัติ" — ผู้อนุมัติเซ็นเอกสารนอกระบบ ผู้คุมงบเป็นคนกดตรวจผ่าน / ส่งกลับในระบบ) → เปิดใช้ (CAPEX: ส่ง Memo ให้ผู้คุมงบยืนยัน · OPEX: Business กดขอดำเนินการใช้งบ) → จบเมื่อเปิดใช้งบ · ผู้คุมงบสร้าง / Import: สร้างงบประมาณ → เปิดใช้ (2 ขั้น)'],
-      ['ใช้งบ', 'วงเงินที่ขอเบิกได้', 'OPEX: เกินวงเงินต่อ Item (งบรวมทั้งโครงการ = เกินวงเงินรวม) ไม่ได้ ต้องขอเพิ่มงบ / โยกงบก่อน · CAPEX: เกินวงเงินรายการย่อยได้ (ผู้คุมงบใส่ Note) แต่ห้ามเกินงบรวมของโครงการ'],
-      ['ใช้งบ', 'Memo ทำครั้งเดียวตอนขอเปิดใช้งบ', 'ตัดสินแล้ว: Memo (CAPEX) ทำครั้งเดียวตอนขอดำเนินการใช้งบ (เปิดใช้งบ) · หลังเปิดใช้งบแล้ว การเบิกใช้แต่ละครั้งไม่ต้องทำ Memo — ผู้คุมงบตรวจและระบบคุมตามวงเงินที่เปิดใช้ (OPEX เกินวงเงินต่อ Item / งบรวมไม่ได้ · CAPEX เกินรายการได้แต่ห้ามเกินงบรวม)'],
-      ['ตั้งงบ', 'ใครกำหนดรหัสโครงการ/รหัสรายการย่อย', 'ผู้คุมงบกรอกตอนลงงบ / Import · Business กรอกเองเมื่อขอตั้งงบใหม่'],
-      ['ตั้งงบ', 'แบบฟอร์มขออนุมัติงบเข้าที่ประชุม', 'ใช้แบบฟอร์มชั่วคราว (รอแบบฟอร์มจริง)'],
-      ['ตั้งงบ', 'หลักฐานที่ต้องแนบ', 'ไฟล์มติที่ประชุมอย่างน้อย 1 ไฟล์ + เลขที่มติ'],
-      ['ปรับงบ', 'ผู้คุมงบลดงบได้ไหม', 'ได้ ต้องใส่เหตุผล ลดไม่ได้เกินยอดคงเหลือ'],
-      ['ปรับงบ', 'ผู้บริหารสั่งตัดงบต้องแนบเอกสารไหม', 'ยังไม่บังคับแนบ (ใส่เหตุผลอย่างเดียว)'],
-      ['ปรับงบ', 'ปิดปีงบ: งบเหลือหมดสิทธิ์หรือยกไป', 'ยกไปปีถัดไป — งบที่เปิดใช้แล้วใช้ต่อได้ข้ามปีจนกว่ายอดคงเหลือจะหมด (ไม่มีวันหมดอายุตามปีงบ) · รายการ / รายงานยังจัดอยู่ในปีงบเดิมของงบนั้น'],
-      ['ปรับงบ', 'มีงบกลาง/งบสำรองไหม', 'ไม่มี — โยกตรงจากรายการ/โครงการหนึ่งไปอีกที่'],
-      ['ปรับงบ', 'โยก/ลดงบแล้วแจ้งเจ้าของงบไหม', 'บันทึกในประวัติของงบทั้งสองฝั่ง (ยังไม่มีแจ้งเตือน)'],
-      ['ระบบ', 'ส่งออกข้อมูล (Excel)', 'เมนู "ส่งออกข้อมูล (Excel)" สำหรับผู้คุมงบและ Admin (สิทธิ์ data.export) · กรองปีงบ / บริษัท / ประเภทงบ · แผ่นงาน: งบประมาณ, Item, เบิกใช้งบ, รายการในใบ, ตัดงบ-จ่ายเงิน, ปรับงบ (INC/TRF/DEC), Plan Cashflow · ตัวเลขเป็นตัวเลขจริงใน Excel (รวม/กรองได้) · รอยืนยันกับฝ่ายบัญชีว่าต้องการคอลัมน์ / รูปแบบเพิ่มเติม (เช่น รูปแบบนำเข้าระบบบัญชี)'],
-      ['OPEX', 'GL Code', 'ไม่บังคับตอนตั้งงบ / เพิ่ม Item ย่อย — ฝ่ายบัญชี (ผู้คุมงบ) ใส่ทีหลังได้ทุกเมื่อที่ปุ่ม "ใส่ GL Code" ในหน้างบ · Item ย่อยที่เว้นว่างใช้ GL ของ Item แม่ · ใบเบิกใช้งบที่ยังไม่มี GL แสดง GL ล่าสุดของ Item (รวมถึงใน Excel) · หน้างบแจ้งเตือน Item หลักที่ยังไม่มี GL'],
-      ['CAPEX', 'Plan Cashflow', 'วางแผนการใช้เงินของ "งบทั้งก้อน" รายเดือน (ไม่แยก Item) — ทำได้ตั้งแต่ผู้คุมงบลงงบให้ Business ไม่ต้องรอเปิดใช้งบ (แยกจาก Flow ขอเปิดดำเนินการ) · ก่อนส่ง Memo ขอเปิดใช้งบ Business ต้องวางแผนให้ครบวงเงิน (ระบบบังคับ — ปุ่มส่ง Memo กดไม่ได้จนกว่าแผนรวมจะเท่าวงเงิน) · ผ่านเดือนไปแล้ว เดือนนั้นแสดงยอดใช้จริง (Actual) เทียบกับแผนเดิม (แผนไม่ถูกลบ) และแก้ของเดือนที่ผ่านมาไม่ได้ (ฐานข้อมูลบังคับ) · ถ้า Actual ไม่ตรงแผน ใช้จริง + แผนที่เหลือจะไม่เท่าวงเงิน Business ต้องปรับแผนเดือนปัจจุบัน / เดือนถัดไปให้ครบ ทำเรื่อยๆ จนงบหมด (งานนี้กลับมาที่ "งานทั้งหมด" เอง) · ใช้กับงบ CAPEX · ผู้คุมงบวางหรือปรับแทนได้'],
-      ['ใช้งบ', 'ใบเบิกใช้งบ 1 ใบใช้ได้หลาย Item ไหม', 'ได้ ทั้ง CAPEX และ OPEX — เลือก Item ทีละบรรทัด · ตรวจเกินงบทีละ Item และทั้งโครงการ · ตัดงบแบ่งตามสัดส่วนยอดของแต่ละ Item'],
-      ['ใช้งบ', 'ขอเกินงบรายการย่อยแต่ไม่เกินงบโครงการ', 'ขอได้ ระบบเตือน ผู้คุมงบต้องใส่ Note'],
-      ['ใช้งบ', 'ขอเกินงบโครงการ', 'อนุมัติไม่ได้จนกว่าผู้คุมงบโยกงบเข้า หรือส่งกลับให้ขอเพิ่มงบ'],
-      ['ใช้งบ', 'ผู้ขอต้องใส่เหตุผลที่ขอเกินไหม', 'ไม่บังคับ (มีช่องให้ใส่)'],
-      ['ใช้งบ', 'Note ผู้อนุมัติแสดงบนใบที่พิมพ์ไหม', 'แสดง'],
-      ['ใช้งบ', 'ยอดจริงมากกว่าที่ขอได้ไหม', 'ได้ ต้องใส่หมายเหตุ (ยังไม่ต้องอนุมัติซ้ำ)'],
-      ['ใช้งบ', 'คืนส่วนต่างเมื่อไร', 'เมื่อปิดยอด (Advance/สำรองจ่ายปิดอัตโนมัติเมื่อบันทึกใบเสร็จ)'],
-      ['ใช้งบ', 'ผู้ขอยกเลิกใบ CAPEX ที่ออกแล้วได้ไหม', 'ไม่ได้ (ยกเลิกได้เฉพาะตอนรอตรวจ/ถูกส่งกลับ)'],
-      ['ใช้งบ', 'จ่ายหลายงวด', 'ใช้ได้กับ PR/PO และจ่ายตรง — บันทึกจ่ายหลายครั้งแล้วปิดยอด'],
-      ['ตั้งงบ', 'แบบฟอร์ม Memo', 'ออกตามแบบฟอร์ม Memo จริงของบริษัท: เรียน/สำเนาถึง/เรื่อง/อ้างอิง → 1. เรื่องสืบเนื่อง → 2. เรื่องเพื่อพิจารณาลงนาม (ยอดเงินเป็นตัวอักษร) → ตารางสรุปงบ (กรอบงบ − เบิกไปแล้ว − ขอครั้งนี้ = คงเหลือ) → ตารางทบทวน/ผู้พิจารณาอนุมัติ · หัวกระดาษ: โลโก้ของบริษัท (ตั้งต้นใช้โลโก้กลุ่มบริษัท · อัปโหลดโลโก้เฉพาะบริษัทได้ที่ ข้อมูลหลัก > บริษัท) และคำว่า Memo ชิดขวา · ตารางหัว (เรียน/วันที่-เลขที่, เรื่อง, สำเนาถึง, อ้างอิง) กว้างกว่าเนื้อความ มีแต่เส้นแนวนอน · ยังไม่ทำเลขหน้าและแถบสีท้ายกระดาษ'],
-      ['ตั้งงบ', 'กรอก Memo ขอดำเนินการใช้งบอย่างไร', 'CAPEX: ในหน้างบที่ยังไม่เปิดใช้งบ กด "ทำ Memo" → ระบบออกเลขที่ Memo แล้วเปิดหน้า Memo ที่เป็นโครงแบบฟอร์มจริง มีช่องกรอกในตำแหน่งเดียวกับเอกสาร · ค่าเริ่มต้นดึงจากงบและ ข้อมูลหลัก > ผู้ลงนาม Memo · แนบฉบับที่เซ็นแล้วแล้วส่งให้ผู้คุมงบตรวจ/ยืนยัน · OPEX ไม่ต้องทำ Memo'],
-      ['ใช้งบ', 'ค่าเริ่มต้นของเรื่องสืบเนื่อง / อ้างอิง', 'เรื่องสืบเนื่อง = ข้อความอ้างอิงงบและกรอบวงเงิน (ผู้ขอแก้/เพิ่มย่อหน้าเองได้) · อ้างอิง = มติที่ประชุม (CAPEX) / เอกสารอนุมัติผู้บริหาร (OPEX) ของงบ · "ครั้งที่" นับจากคำขอก่อนหน้าของงบเดียวกัน'],
-      ['ใช้งบ', 'บริษัทที่ลงทุน', 'ไม่มีการใช้งบข้ามบริษัท — งบทั้งก้อนเป็นของบริษัทเจ้าของงบที่ตั้งไว้ตอนตั้งงบ · ตอนเบิกใช้งบไม่ต้องเลือกบริษัทที่ลงทุน (ทั้ง Item และงบรวมทั้งโครงการ) · ชีต "รายการในใบ" ใน Excel ยังมีคอลัมน์บริษัทที่ลงทุน (= บริษัทเจ้าของงบ)'],
-      ['ใช้งบ', 'รายการของงบรวมโครงการ', 'งบที่ไม่มี Item (CAPEX / OPEX) ตอนขอเบิกพิมพ์ชื่อรายการเอง ไม่ต้องเลือกหมวด · ถ้าชื่อตรงกับหมวดค่าใช้จ่ายในข้อมูลหลัก OPEX จะได้ GL ตั้งต้นของหมวดนั้น'],
-      ['OPEX', 'Item ของงบ OPEX', 'ต้องมี Item เสมอ (ไม่มีงบรวมทั้งโครงการ) · Item หลัก (1, 2, 3) กำหนดตอนตั้งงบพร้อมวงเงิน ไม่มีจำนวน/หน่วย · Item ย่อยได้ 3 ระดับ (1 → 1.1 → 1.1.1) เพิ่มได้เรื่อย ๆ หลังงบเปิดใช้แล้ว · รหัสโครงการและรหัส Item ผู้สร้างงบตั้งเอง โดย Business เจ้าของงบหรือผู้คุมงบ (ไม่ต้องอนุมัติซ้ำ ยอดงบรวมไม่เปลี่ยน)'],
-      ['OPEX', 'วงเงินของ Item ย่อย', 'เงื่อนไขเดียว: รวมกันต้องไม่เกินวงเงิน Item หลัก (ถ้า 1.1 กำหนดวงเงินไว้ 1.1.x ต้องรวมไม่เกิน 1.1 ด้วย เพื่อให้ยอดคงเหลือสอดคล้องกัน) · จะกำหนดหรือไม่กำหนดวงเงินของ Item ย่อยก็ได้ (ไม่กำหนด = ใช้วงเงินของ Item แม่) · จำนวน/หน่วย กรอกที่ Item ย่อย · Item ย่อยที่กำหนดวงเงินถูกตรวจทั้งวงเงินตัวเองและวงเงิน Item หลัก · Item ย่อยที่มีการขอใช้แล้ว แก้รหัส/ลบไม่ได้'],
-      ['ตั้งงบ', 'คัดลอกงบอื่น', 'หน้าสร้างงบมีปุ่ม "คัดลอกงบอื่น" (และปุ่ม "คัดลอกเป็นงบใหม่" ในหน้างบ) — Business คัดลอกได้จากงบของตนเองทั้ง CAPEX และ OPEX · ผู้คุมงบคัดลอกได้จากทุกงบ · ดึงประเภท บริษัท หน่วยงาน ข้อมูล Priority ชื่อ และรายการหลักพร้อมวงเงิน · รหัสโครงการต้องกรอกใหม่ · ไม่คัดลอก Item ย่อย / ข้อมูลอนุมัติ / ไฟล์แนบ · OPEX ของ Business: คัดลอกทุกอย่าง (Item หลัก + Item ย่อย + วงเงิน + GL + ปีงบ / ชื่อ / Priority) เป็นงบร่างทันที รหัสโครงการเติม -COPY — แก้ในฟอร์มแล้วกด "บันทึกและสร้างงบ" ก่อนส่ง (ไม่ติดหลักฐานอนุมัติ / ไฟล์แนบ / Plan Cashflow)'],
-      ['OPEX', 'ขั้นตอนการใช้งบ OPEX', 'เหมือน CAPEX ทุกขั้น: ขอเบิกใช้งบ (4 ประเภท) → ผู้คุมงบตรวจสอบ → ตัดงบตามประเภท → ปิดยอดคืนส่วนต่าง · ขอเกินงบรายการต้องมี Note · ไม่ใช้ Memo'],
-      ['OPEX', 'การอนุมัติงบ OPEX (ตั้งงบ / เพิ่มงบ)', 'ไม่เข้าบอร์ด — ให้ผู้บริหารอนุมัติ: แนบเอกสารอนุมัติ + เลขที่เอกสาร + ชื่อผู้บริหารที่อนุมัติ แล้วผู้คุมงบตรวจสอบและยืนยัน (ต้นแบบนี้ผู้บริหารอนุมัตินอกระบบ แล้วแนบหลักฐาน)'],
-      ['OPEX', 'ผู้บริหารที่อนุมัติ ต้องเป็นผู้ใช้ในระบบไหม', 'ไม่ — พิมพ์ชื่อ/ตำแหน่งและแนบหลักฐาน (ถ้าต้องการให้ผู้บริหารกดอนุมัติในระบบ จะเพิ่มบทบาท "ผู้บริหาร" ภายหลัง)'],
-      ['OPEX', 'ใบ OPEX ที่ใช้หลายรายการต้นทุน ตัดงบอย่างไร', 'แบ่งยอดที่ตัดตามสัดส่วนยอดของแต่ละรายการต้นทุนในใบ'],
-      ['OPEX', 'Asset / Expenses และขั้นตอนบัญชีแยกของ OPEX', 'ไม่มี — ใช้ GL Code ที่ติดมากับรายการต้นทุน (ขั้นตอนบัญชี OPEX เดิมถูกแทนด้วยการตัดงบแบบเดียวกับ CAPEX)'],
-      ['ระบบ', 'เลขที่เอกสารที่ระบบออกให้', 'รูปแบบ ตัวย่อเอกสาร-ปี ค.ศ.-ลำดับ 4 หลัก เริ่มนับใหม่ทุกปี: REQ คำขอเบิกใช้งบ · CAPEX / OPEX ใบเบิกใช้งบ · MEMO บันทึกข้อความ · INC คำขอเพิ่มงบ · TRF โยกงบ · DEC ลดงบ (เช่น CAPEX-2026-0001) · เอกสารที่ออกไปแล้วคงเลขเดิม · เลขที่ฝ่ายอื่นเป็นคนออก (รหัสโครงการ / Item No. / PR / PO / เลขที่มติ / เลขที่ใบเสร็จ) ผู้ใช้กรอกเอง'],
-      ['ไฟล์แนบ', 'จุดแนบและชนิดเอกสาร', 'มติ (ตั้งงบ/เพิ่มงบ) · เอกสารประกอบคำขอ · PO · ใบเสร็จ/หลักฐานจ่าย — โหมดทดลองจำกัด 400 KB ต่อไฟล์'],
-      ['ระบบ', 'ฐานข้อมูล Supabase', 'ต้นแบบนี้ยังไม่เชื่อม — จะปรับฐานข้อมูลเมื่อยืนยันขั้นตอนแล้ว (เวอร์ชันเดิมอยู่ที่ /v1/)']
-    ];
-    return '<div class="page-head"><div><h1>สิ่งที่รอยืนยัน</h1><div class="page-sub">ต้นแบบรอบนี้ใช้ค่าตั้งต้นด้านล่างแทนข้อที่ยังไม่ได้ตอบ — ถ้าไม่ตรงกับงานจริง แจ้งได้เลย</div></div></div>' +
-      '<div class="table-wrap"><table><thead><tr><th>หมวด</th><th>คำถาม</th><th>ต้นแบบนี้ใช้</th></tr></thead><tbody>' +
-      rows.map((x) => '<tr><td class="nowrap">' + esc(x[0]) + '</td><td>' + esc(x[1]) + '</td><td>' + esc(x[2]) + '</td></tr>').join('') + '</tbody></table></div>';
-  }
-
   // ---------------------------------------------------------------- ช่องที่ต้องกรอก (*) และปิดปุ่มจนกว่าเงื่อนไขครบ
 
   /** ใส่ * สีแดงให้ช่องที่ต้องกรอก (ตามชื่อช่อง) — ช่องที่มี required อยู่แล้วได้ * จาก CSS อัตโนมัติ */
@@ -8331,7 +8387,7 @@
   }
   const previousPage = () => (navStack.length > 1 ? navStack[navStack.length - 2] : null);
 
-  const LIST_PAGES = ['export', 'dashboard', 'master', 'admin', 'adjust', 'tasks', 'history', 'po', 'cuts', 'log', 'gl', 'assumptions', 'budgets', 'my-budgets', 'requests', 'approvals', 'accounting', 'payments'];
+  const LIST_PAGES = ['export', 'dashboard', 'master', 'admin', 'adjust', 'tasks', 'history', 'po', 'cuts', 'log', 'gl', 'budgets', 'my-budgets', 'requests', 'approvals', 'accounting', 'payments'];
   let lastBudgetList = null; // หน้ารายการงบล่าสุด (จำแท็บ/ตัวกรอง)
   let lastRequestParent = null; // หน้าที่เปิดคำขอมาล่าสุด: รายการคำขอ / รอตรวจสอบ / งวดจ่าย / หน้ารายละเอียดงบ
 
@@ -8356,7 +8412,7 @@
       budgets: can('budget.manage') ? 'จัดการงบประมาณ' : 'งบประมาณ', 'my-budgets': 'งบประมาณ',
       requests: 'รายการเบิกใช้งบ',
       tasks: 'งานทั้งหมด', approvals: 'งานทั้งหมด', accounting: 'งานทั้งหมด', payments: 'งานทั้งหมด', po: 'งานทั้งหมด', cuts: 'งานทั้งหมด',
-      history: 'ประวัติการทำรายการ', adjust: 'ปรับปรุงงบ', log: 'Log การทำงาน', assumptions: 'สิ่งที่รอยืนยัน'
+      history: 'ประวัติการทำรายการ', adjust: 'ปรับปรุงงบ', log: 'Log การทำงาน'
     };
     if (p[0] === 'change') {
       const c = changeById(p[1]);
@@ -8456,7 +8512,6 @@
     else if (parts[0] === 'history') html = viewHistory(params);
     else if (parts[0] === 'log') html = viewLog(params);
     else if (parts[0] === 'gl') html = viewGlQueue();
-    else if (parts[0] === 'assumptions') html = viewAssumptions();
     else if (parts[0] === 'export') html = viewExport();
     else if (parts[0] === 'doc') html = viewDocument(parts[1]);
     else html = notFound();
@@ -8676,7 +8731,7 @@
   // ข้อมูลหลัก (db.master) ไม่อยู่ในชั้นนี้ — เก็บแยกที่ v2_master (loadRemoteMaster / bindMaster)
   // แอปแก้ข้อมูลใน db แล้วเรียก save() ตามเดิม → save() ตั้งเวลาให้ syncPush() ส่งเฉพาะเอกสารที่เปลี่ยน (เทียบกับ snapshot ล่าสุดที่ตรงกับเซิร์ฟเวอร์)
   // เลขเวอร์ชันสคีมาที่เว็บนี้ต้องการ — ต้องเท่ากับ v2_schema_version() ใน supabase/schema_v2b.sql (ตรวจด้วย supabase/tests/check_schema.js)
-  const SCHEMA_VERSION = 31;
+  const SCHEMA_VERSION = 32;
   let schemaStale = false; // ฐานข้อมูลยังไม่ได้รันสคีมาล่าสุด → แสดงแถบเตือน
   async function checkSchemaVersion() {
     try {

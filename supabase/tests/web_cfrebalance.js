@@ -64,7 +64,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   const p = ctrl.p;
 
   // ลดงบ ta 5,000 → แผนเหลือ 45,000 (ตัดจากเดือนปลายแผน: 30,000 → 25,000)
-  await ctrl.go('#/adjust');
+  await ctrl.go('#/adjust?tab=dec');
   await p.selectOption('#cutBudgetForm [name=target]', 'ta|tai');
   await p.fill('#cutBudgetForm [name=amount]', '5000'); await p.fill('#cutBudgetForm [name=reason]', 'ลดตามแผน');
   await p.click('#cutBudgetForm button[type=submit]'); await p.waitForTimeout(1800);
@@ -72,7 +72,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok((await total('ta')) === 45000 && cfSum(c) === 45000 && Number(c[END]) === 25000 && Number(c[CUR]) === 20000, 'ลดงบ 5,000 → วงเงิน 45,000 และ Plan Cashflow ตัดที่เดือนปลายแผนเหลือรวม 45,000 ' + JSON.stringify(c));
 
   // ลดงบมากกว่าเดือนปลายแผน → ตัดย้อนขึ้นมาเดือนก่อนหน้า (ลด 30,000: 25,000 หมด + ตัดเดือนนี้ 5,000)
-  await ctrl.go('#/adjust');
+  await ctrl.go('#/adjust?tab=dec');
   await p.selectOption('#cutBudgetForm [name=target]', 'ta|tai');
   await p.fill('#cutBudgetForm [name=amount]', '30000'); await p.fill('#cutBudgetForm [name=reason]', 'ลดมาก');
   await p.click('#cutBudgetForm button[type=submit]'); await p.waitForTimeout(1800);

@@ -739,7 +739,10 @@ th.req::after, .section-title.req::after, legend.req::after { content: " *"; col
 .memo-doc table.memo-sum, .memo-doc table.memo-sign { width: 100%; border-collapse: collapse; margin: var(--s-3) 0; }
 .memo-doc .memo-signoff { margin: var(--s-4) 0 var(--s-5) auto; width: 18rem; text-align: center; }
 .memo-doc .memo-sig-line { border-bottom: 1px dotted #000; height: 44px; margin: var(--s-2) 0; }
-@media print { .memo-doc table, .memo-doc .memo-signoff { page-break-inside: avoid; } }
+@media print {
+  .memo-doc table, .memo-doc .memo-signoff, .memo-doc .memo-sign-block { page-break-inside: avoid; break-inside: avoid; }
+  .memo-doc .memo-h { page-break-after: avoid; break-after: avoid; }
+}
 @media (max-width: 600px) { .memo-doc .memo-signoff { width: 100%; } }
 
 /* ---- ผู้รับและผู้ลงนามใน Memo (ส่วนพับได้ในฟอร์มคำขอ) */
@@ -1181,6 +1184,38 @@ button.link { color: var(--brand); }
   .type-pct { font-size: 28px; }
   .type-vals { grid-template-columns: minmax(0, 1fr); }
   .rp-table tr.dept-row td:first-child { padding-left: var(--s-6); }
+}
+
+/* ---- หน้าปรับปรุงงบ (#/adjust): การ์ดแท็บ โยก / เพิ่ม / ลดงบ + การ์ดสรุปด้านขวา + แผงประวัติ */
+.adj-card { padding: 0; overflow: hidden; margin-bottom: var(--s-5); }
+.adj-tabs { margin: 0; padding: 0 28px; gap: 0; }
+.adj-tabs a { min-width: 180px; text-align: center; padding: 18px var(--s-4) 14px; font-size: var(--fs-md); }
+.adj-body { padding: var(--s-6) 28px; }
+.adj-body > .section-title { margin: 0; }
+.adj-body > .section-hint { margin: var(--s-1) 0 var(--s-5); }
+.adj-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--s-6); align-items: start; }
+.adj-fields .form-grid + .form-grid { margin-top: var(--s-4); }
+.adj-fields textarea { min-height: 104px; }
+.adj-fields .field > .small-note { margin: 2px 0 0; }
+.adj-side { background: var(--surface-2); border-radius: 12px; padding: var(--s-5) var(--s-6); }
+.adj-side .total-amount { margin-top: var(--s-2); }
+.adj-side .kv { margin-top: var(--s-4); padding-top: var(--s-4); border-top: 1px solid var(--line); }
+.adj-actions { display: flex; justify-content: flex-end; margin-top: var(--s-6); padding-top: var(--s-5); border-top: 1px solid var(--line); }
+.adj-total { font-weight: 600; }
+.adj-total.is-brand { color: var(--brand); }
+.adj-total.is-warn, .adj-amt.is-warn { color: var(--warn); }
+.adj-amt.is-ok { color: var(--ok); }
+.adj-table td { vertical-align: middle; }
+.adj-history > .empty { margin: 0 28px var(--s-5); }
+.adj-foot-note { font-size: var(--fs-xs); color: var(--muted); line-height: 1.8; }
+.adj-notes { font-size: var(--fs-xs); line-height: 1.8; }
+@media (max-width: 1100px) { .adj-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  .adj-tabs { padding: 0 var(--s-2); }
+  .adj-tabs a { min-width: 0; flex: 1; padding-left: var(--s-2); padding-right: var(--s-2); }
+  .adj-body { padding: var(--s-4); }
+  .adj-side { padding: var(--s-4); }
+  .adj-history > .empty { margin: 0 var(--s-4) var(--s-4); }
 }
 
 .budget-table td:nth-child(5) { min-width: 7.5rem; }
