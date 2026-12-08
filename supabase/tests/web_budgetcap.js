@@ -111,6 +111,8 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   await bp.fill('#requestForm [name=lnAmount]', '5000'); await bp.waitForTimeout(600);
   if (process.env.DBG) console.log(await hint(bp), await bp.$eval('#requestForm', (f) => f.dataset.remaining + '|' + document.querySelector('#sumTotal').textContent));
   ok(!(await submitDisabled(bp)), 'ขอ 5,000 พอดีคงเหลือ + แนบไฟล์ → ส่งได้');
+  const kv = await bp.$$eval('.total-card .kv dt', (dts) => Object.fromEntries(dts.map((d) => [d.textContent.trim(), d.nextElementSibling.textContent.replace(/\s+/g, ' ').trim()])));
+  ok(kv['วงเงินงบทั้งหมด'] === '30,000.00' && kv['ตัดงบแล้ว'] === '0.00' && kv['จองไว้ (คำขออื่นที่ยังไม่ตัดงบ)'] === '25,000.00' && kv['งบคงเหลือก่อนขอ'] === '5,000.00' && kv['ยอดที่ขอเบิกครั้งนี้'] === '5,000.00' && kv['ประมาณการคงเหลือหลังตัดงบสำเร็จ'] === '0.00', 'การ์ดสรุปคำขอเบิก: วงเงินทั้งหมด / ตัดแล้ว / จองไว้ / คงเหลือก่อนขอ / ยอดที่ขอ / ประมาณการคงเหลือหลังตัดสำเร็จ ถูกต้อง ' + JSON.stringify(kv));
   await bp.click('#requestForm button[type=submit]'); await bp.waitForTimeout(2000);
   const created = (await sql("select id, data from public.v2_docs where kind = 'request' and id not in ('rq1','rq2')"))[0];
   ok(!!created && created.data.status === 'pending' && created.data.amount === 5000 && (created.data.attachments || []).length === 1, 'ส่งสำเร็จ — ใบใหม่ 5,000 มีไฟล์แนบ 1 ไฟล์ในฐานข้อมูล');
