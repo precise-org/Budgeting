@@ -321,6 +321,7 @@ end $$;
 /**
  * v28: วงเงินรวมของงบที่เปิดใช้แล้ว "เพิ่ม" ได้เฉพาะ 2 ทาง (ตรวจรวมทั้งชุดที่บันทึกพร้อมกัน แยกตามบริษัท):
  *   (ก) คำขอเพิ่มงบที่ผู้คุมงบยืนยันในชุดเดียวกัน (รอตรวจ → เพิ่มงบแล้ว) ตามยอดของคำขอ
+ *       v32: หรือผู้คุมงบ (budget.adjust) เพิ่มงบโดยตรงที่หน้าปรับปรุงงบ = คำขอเพิ่มงบใหม่ direct = true สถานะเพิ่มงบแล้วในชุดเดียวกัน
  *   (ข) โยกมาจากงบอื่น "ของบริษัทเดียวกัน + ประเภทเดียวกัน (CAPEX / OPEX)" ในชุดเดียวกัน (วงเงินของงบต้นทางลดลงเท่ากัน)
  * → โยกงบข้ามบริษัท / ข้ามประเภทไม่ได้ · เพิ่มวงเงินลอยๆ โดยไม่มีคำขอรองรับไม่ได้ (ลดงบทำได้ตามปกติ — ยอดไม่ต่ำกว่าที่จอง/ตัดงบตรวจแยกใน _v2_budget_shrink_check)
  */
@@ -339,9 +340,11 @@ begin
                    and coalesce(e.data ->> 'state', 'active') = 'active' and coalesce(d.data ->> 'state', 'active') = 'active'),
          inc as (select b.company, coalesce(b.data ->> 'type', '') as typ,
                         coalesce((select sum(public._v2_num(l ->> 'amount')) from jsonb_array_elements(case when jsonb_typeof(d.data -> 'lines') = 'array' then d.data -> 'lines' else '[]'::jsonb end) l), 0) as amt
-                   from d join public.v2_docs e on e.kind = 'change' and e.id = d.id and not e.deleted
+                   from d left join public.v2_docs e on e.kind = 'change' and e.id = d.id and not e.deleted
                    join public.v2_docs b on b.kind = 'budget' and b.id = coalesce(d.data ->> 'budgetId', e.budget_id) and not b.deleted
-                  where d.kind = 'change' and not d.del and coalesce(e.data ->> 'state', '') <> 'approved' and coalesce(d.data ->> 'state', '') = 'approved'),
+                  -- v32: รวมการเพิ่มงบโดยตรงของผู้คุมงบ (คำขอใหม่ที่สร้างเป็น "เพิ่มงบแล้ว" ทันที direct = true — ตรวจสิทธิ์ที่ _v2_check_doc)
+                  where d.kind = 'change' and not d.del and coalesce(e.data ->> 'state', '') <> 'approved' and coalesce(d.data ->> 'state', '') = 'approved'
+                    and (e.id is not null or coalesce(d.data ->> 'direct', '') = 'true')),
          co as (select company, typ from bd union select company, typ from inc)
     select co.company, co.typ,
            coalesce((select sum(delta) from bd where bd.company = co.company and bd.typ = co.typ and delta > 0.005), 0) as pos,
@@ -800,13 +803,21 @@ begin
   if p_kind = 'change' then
     st_n := coalesce(p_new ->> 'state', '');
     if is_new then
-      if st_n not in ('draft', 'review') then
+      -- v32: ผู้คุมงบ (budget.adjust) เพิ่มงบโดยตรงที่หน้าปรับปรุงงบ — สร้างเป็น "เพิ่มงบแล้ว" ทันที (direct = true · ระบุเหตุผล)
+      if st_n = 'approved' and coalesce(p_new ->> 'direct', '') = 'true' then
+        if not can_adjust then
+          raise exception 'เพิ่มงบโดยตรงได้เฉพาะผู้คุมงบ (สิทธิ์ปรับปรุงงบ)' using errcode = '42501';
+        end if;
+        if btrim(coalesce(p_new ->> 'reason', '')) = '' then
+          raise exception 'เพิ่มงบต้องระบุเหตุผล' using errcode = '42501';
+        end if;
+      elsif st_n not in ('draft', 'review') then
         raise exception 'สร้างคำขอเพิ่มงบด้วยสถานะ "%" ไม่ได้', st_n using errcode = '42501';
       end if;
       if coalesce(p_budget ->> 'state', 'active') <> 'active' then
         raise exception 'ขอเพิ่มงบได้เฉพาะงบที่เปิดใช้แล้ว' using errcode = '42501';
       end if;
-      if not (req_ok or can_verify) then   -- v29: ผู้คุมงบบันทึกแทนหน่วยงานได้ (หน่วยงานแจ้งผลที่อนุมัติแล้วมาทางผู้คุมงบ)
+      if not (req_ok or can_verify or (st_n = 'approved' and can_adjust)) then   -- v29: ผู้คุมงบบันทึกแทนหน่วยงานได้ (หน่วยงานแจ้งผลที่อนุมัติแล้วมาทางผู้คุมงบ)
         raise exception 'ขอเพิ่มงบได้เฉพาะเจ้าของงบ ธุรการที่ดูแลหน่วยงานของงบนั้น หรือผู้คุมงบ' using errcode = '42501';
       end if;
       return;
@@ -1107,6 +1118,6 @@ grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(time
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 31 $$;
+language sql immutable set search_path = public as $$ select 32 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;

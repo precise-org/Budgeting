@@ -36,8 +36,10 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok(/สร้างคำขอ/.test(t) && /สมชาย ใจดี/.test(t) && /ทำแทนโดย พิมพ์ ธุรการ/.test(t), 'creator + proxy shown');
   ok(/อนุมัติ \(ผู้คุมงบตรวจสอบ\)/.test(t) && /มาลี เงินดี/.test(t) && /ผู้คุมงบ/.test(t), 'approver shown with title');
   ok(/19 ต\.ค\. 2569/.test(t) && /20 ต\.ค\. 2569/.test(t), 'dates shown');
-  ok(/ไม่ต้องลงนาม/.test(t) && /OPEX-2026-0001/.test(t) && /พิมพ์โดย มาลี เงินดี/.test(t), 'footer note with doc no and printer');
+  ok(!/ไม่ต้องลงนาม|พิมพ์โดย|อ้างอิงในเอกสารการจ่าย|โปรดแนบเอกสารฉบับนี้/.test(await p.textContent('.doc')) && !(await p.$('.doc p.note')), 'ท้ายเอกสารไม่มีข้อความบอก / อธิบาย');
   ok(!(await p.$('.doc .signs')), 'no signature lines');
+  const docTxt = (await p.textContent('.doc')).replace(/\s+/g, ' ');
+  ok(!/ตัดงบทันที|ตัดงบเมื่อ|ผู้คุมงบอนุมัติ =|ส่งหลักฐานเคลียร์/.test(docTxt), 'เอกสารบอกแค่ประเภทการใช้งบ ไม่อธิบายขั้นตอนการทำงาน');
   await p.emulateMedia({ media: 'print' });
   await p.screenshot({ path: require('os').tmpdir() + '/trail.png', fullPage: true });
   console.log('pass', pass, 'fail', fail);

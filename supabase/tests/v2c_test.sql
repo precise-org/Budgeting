@@ -659,6 +659,29 @@ select pg_temp.ok(pg_temp.save2(jsonb_build_array(
   jsonb_build_object('kind','change','id','tg1','version',1,'data','{"budgetId":"tc","state":"approved","reason":"x","lines":[{"itemId":"i1","amount":5000}],"meeting":{"no":"1"},"attachments":[{"id":"f","name":"a.pdf"}],"history":[]}'::jsonb),
   jsonb_build_object('kind','budget','id','tc','version',2,'data',pg_temp.tb('tc','OTH',50000)))) = 'OK', 'ยืนยันคำขอเพิ่มงบ 5,000 พร้อมเพิ่มวงเงินงบ 5,000 ได้');
 reset role;
+-- v32: ผู้คุมงบเพิ่มงบโดยตรงที่หน้าปรับปรุงงบ (คำขอใหม่ direct = true สถานะเพิ่มงบแล้ว) — ต้องมีเหตุผล · ยอดต้องตรง · Business ทำไม่ได้
+set role authenticated;
+select pg_temp.as_user(11);
+create or replace function pg_temp.dinc(p_id text, p_bud text, p_amt int, p_extra jsonb) returns jsonb language sql as $$
+  select jsonb_build_object('kind','change','id',p_id,'version',0,'data',
+    jsonb_build_object('budgetId',p_bud,'state','approved','direct',true,'reason','เพิ่มตามดุลพินิจ','lines',jsonb_build_array(jsonb_build_object('itemId','i1','amount',p_amt)),'history','[]'::jsonb) || p_extra)
+$$;
+grant execute on function pg_temp.dinc(text, text, int, jsonb) to public;
+select pg_temp.ok(pg_temp.save2(jsonb_build_array(pg_temp.dinc('tg2','tc',7000,'{}'),
+  jsonb_build_object('kind','budget','id','tc','version',3,'data',pg_temp.tb('tc','OTH',57000)))) = 'OK', 'v32: ผู้คุมงบเพิ่มงบโดยตรง 7,000 พร้อมเพิ่มวงเงินงบ 7,000 ได้');
+select pg_temp.ok(pg_temp.save2(jsonb_build_array(pg_temp.dinc('tg3','tc',1000,'{}'),
+  jsonb_build_object('kind','budget','id','tc','version',4,'data',pg_temp.tb('tc','OTH',60000)))) like '%ต้องมาจากคำขอเพิ่มงบ%', 'v32: เพิ่มงบโดยตรง 1,000 แต่เพิ่มวงเงินงบ 3,000 ไม่ได้');
+select pg_temp.ok(pg_temp.save2(jsonb_build_array(pg_temp.dinc('tg3','tc',1000,'{"reason":" "}'),
+  jsonb_build_object('kind','budget','id','tc','version',4,'data',pg_temp.tb('tc','OTH',58000)))) like '%ต้องระบุเหตุผล%', 'v32: เพิ่มงบโดยตรงต้องระบุเหตุผล');
+select pg_temp.ok(pg_temp.save2(jsonb_build_array(pg_temp.dinc('tg3','tc',1000,'{"direct":false}'),
+  jsonb_build_object('kind','budget','id','tc','version',4,'data',pg_temp.tb('tc','OTH',58000)))) <> 'OK', 'v32: สร้างคำขอเพิ่มงบเป็นเพิ่มงบแล้วทันทีโดยไม่ใช่การเพิ่มโดยตรง ไม่ได้');
+reset role;
+select pg_temp.ok((select (data ->> 'direct') = 'true' and data ->> 'state' = 'approved' from public.v2_docs where kind = 'change' and id = 'tg2'), 'v32: บันทึกการเพิ่มงบโดยตรงเป็นคำขอเพิ่มงบสถานะเพิ่มงบแล้ว');
+set role authenticated;
+select pg_temp.as_user(5);
+select pg_temp.ok(pg_temp.save2(jsonb_build_array(pg_temp.dinc('tg4','tb',1000,'{}'),
+  jsonb_build_object('kind','budget','id','tb','version',2,'data',pg_temp.tb('tb','PBI',61000)))) like '%ผู้คุมงบ%', 'v32: Business เพิ่มงบโดยตรงไม่ได้');
+reset role;
 
 -- ================================================================ v31: รหัสโครงการต้องไม่ซ้ำกันทั้งระบบ (ทุกบริษัท)
 reset role;

@@ -59,7 +59,8 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
     const { p, go } = biz;
     await go('#/budget/od');
     ok(!(await p.$('#submitBudget [name=meetingNo]')) && !(await p.$('#submitBudget [name=meetingBy]')), 'OPEX: ไม่มีช่องกรอกเลขที่เอกสารอนุมัติ / ผู้อนุมัติเอง (ใช้ Memo แทน)');
-    ok(!!(await p.$('a[href="#/budget/od/memo"]')) && !(await p.$('#submitBudget button[type=submit]')), 'OPEX: มีลิงก์ทำ Memo · ยังไม่มีปุ่มส่งจนกว่าจะทำ Memo');
+    ok(!!(await p.$('#submitBudget a.btn[href="#/budget/od/memo"]')) && !(await p.$('#submitBudget button[type=submit]')), 'OPEX: มีลิงก์ทำ Memo · ยังไม่มีปุ่มส่งจนกว่าจะทำ Memo');
+    ok(!(await p.$('.head-actions a[href="#/budget/od/form"]')) && !/พิมพ์แบบฟอร์ม/.test(await txt(p, '#app')), 'OPEX: ไม่มีปุ่ม / ข้อความพิมพ์แบบฟอร์มขออนุมัติ (ใช้ Memo แทน)');
     await go('#/budget/od/memo');
     ok(!!(await p.$('#memoDocForm')) && /ขออนุมัติงบประมาณดำเนินงาน/.test(await p.inputValue('[name=md_subject]')), 'OPEX: หน้า Memo แก้ไขได้ · เรื่องเติมให้จากงบ');
     ok(/รายการทดสอบ/.test(await txt(p, '.memo-sum')) && /107,000/.test(await txt(p, '.memo-sum')), 'OPEX: Memo แสดงรายการ + ยอดรวม VAT จากงบ');
@@ -77,6 +78,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
     const mt = await txt(p, '.memo-doc');
     ok(/ฉบับที่ 44/.test(mt) && /ข้อ 2\.4\.3\.3 \(2\)/.test(mt) && /เห็นชอบโดย VP-FIN และ อนุมัติโดย VP-FIN/.test(mt) && /รวมภาษีมูลค่าเพิ่ม 7% แล้ว/.test(mt) && /☐ เห็นชอบ/.test(mt), 'Memo ใหม่: ฉบับพิมพ์แสดง DOA / เห็นชอบโดย-อนุมัติโดย / ยอดรวม VAT / ช่องเห็นชอบของผู้ทบทวน');
     await go('#/budget/od');
+    ok(!!(await p.$('.head-actions a[href="#/budget/od/memo"]')), 'OPEX: ทำ Memo แล้ว หัวหน้ามีปุ่ม Memo ขออนุมัติงบ');
     ok(await p.$eval('#submitBudget button[type=submit]', (e) => e.disabled), 'OPEX: ทำ Memo แล้วแต่ยังไม่แนบไฟล์ที่เซ็น → ส่งไม่ได้');
     await p.setInputFiles('#budgetFiles', PDF); await p.waitForTimeout(1500);
     ok((await doc('od')).data.attachments.length === 1, 'OPEX: แนบไฟล์ Memo ที่เซ็นแล้ว');

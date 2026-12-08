@@ -55,7 +55,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
     if (who[0] === 'biz') {
       // งบที่ยังไม่เปิดใช้: ทำ Memo → เลขที่ MEMO-CA-ปี-ลำดับ
       await go('#/budget/cwt');
-      ok(!!(await p.$('#app a[href="#/budget/cwt/memo"]')), 'biz: งบรอเปิดใช้มีลิงก์ทำ Memo');
+      ok(!!(await p.$('#app .open-steps a.btn[href="#/budget/cwt/memo"]')), 'biz: งบรอเปิดใช้มีลิงก์ทำ Memo');
       await go('#/budget/cwt/memo');
       await p.fill('#memoDocForm [name="md_approvers"] >> nth=0', 'ผู้บริหารทดสอบ');
       await p.waitForTimeout(300);
