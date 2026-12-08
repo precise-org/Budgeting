@@ -116,3 +116,5 @@ psql -v ON_ERROR_STOP=1 -d sp -f tests/shim.sql -f schema_v2.sql -f schema_v2b.s
 # ฐานข้อมูลใหม่อีกฐานสำหรับ v2b_test.sql: ... -f schema_v2.sql -f schema_v2b.sql -f tests/v2b_test.sql
 ```
 PGDATABASE=sp node web_master.js   # ในโฟลเดอร์ tests (ต้อง npm install และมี Playwright) ทดสอบเฟส 2 ทั้งระบบ
+
+- **ส่งออก Excel (สคีมาเวอร์ชัน 33)**: ทุกบทบาทที่เปิดสิทธิ์ `data.export` ส่งออกข้อมูลเต็มเหมือนผู้คุมงบ (ใบเบิกเต็ม + คำขอเพิ่มงบ + ครบ 8 ชีต) — โหลดจากฟังก์ชัน `v2_export_load` เฉพาะตอนเปิดหน้าส่งออก (ขอบเขต = บริษัทที่มีสิทธิ์ · งบร่างที่ยังไม่ส่งไม่รวม) · การเปิดดูในเว็บยังตามสิทธิ์เดิม
