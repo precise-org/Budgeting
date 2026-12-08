@@ -26,10 +26,18 @@ create or replace function pg_temp.ok(c boolean, label text) returns void langua
 begin if not c then raise exception 'FAIL: %', label; end if; raise notice 'PASS: %', label; end $$;
 grant execute on function pg_temp.ok(boolean, text) to public;
 
+/** v31: รหัสโครงการต้องไม่ซ้ำ — งบทดสอบที่ใช้รหัสเริ่มต้น 'X' ใช้รหัสเดิมของใบที่มีอยู่ ถ้าเป็นใบใหม่ใช้ 'K-<id>' */
+create or replace function pg_temp.uc(p_kind text, p_id text, p_data jsonb) returns jsonb language sql security definer as $$
+  select case when p_kind = 'budget' and p_data ->> 'code' = 'X'
+    then p_data || jsonb_build_object('code', coalesce((select x.data ->> 'code' from public.v2_docs x where x.kind = 'budget' and x.id = p_id and not x.deleted), 'K-' || p_id))
+    else p_data end
+$$;
+grant execute on function pg_temp.uc(text, text, jsonb) to public;
+
 /** บันทึกเอกสารหนึ่งฉบับ — คืน 'OK' หรือข้อความ error */
 create or replace function pg_temp.try_save(p_kind text, p_id text, p_ver int, p_data jsonb, p_deleted boolean default false) returns text language plpgsql as $$
 begin
-  perform public.v2_save_docs(jsonb_build_array(jsonb_build_object('kind', p_kind, 'id', p_id, 'version', p_ver, 'data', p_data, 'deleted', p_deleted)));
+  perform public.v2_save_docs(jsonb_build_array(jsonb_build_object('kind', p_kind, 'id', p_id, 'version', p_ver, 'data', pg_temp.uc(p_kind, p_id, p_data), 'deleted', p_deleted)));
   return 'OK';
 exception when others then return sqlerrm;
 end $$;

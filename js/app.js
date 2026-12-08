@@ -1184,6 +1184,8 @@
   /** เลือกเป็น Business เจ้าของงบได้: ต้องขอเบิกได้ และไม่ใช่ธุรการ (ธุรการเปิดใช้งบไม่ได้) */
   const canRequestUser = (x) => (x.canRequest !== undefined ? x.canRequest : permsOf(x).includes('request.create')) && !permsOf(x).includes('business.proxy');
   const budgetById = (id) => db.budgets.find((b) => b.id === id);
+  /** รหัสโครงการซ้ำกับงบอื่นหรือไม่ — ต้องไม่ซ้ำกันทั้งระบบ (ทุกบริษัท · ไม่สนตัวพิมพ์ / ช่องว่างหัวท้าย · งบที่ยกเลิกไม่นับ) — ฐานข้อมูลตรวจซ้ำอีกชั้น */
+  const codeTaken = (code, exceptId) => { const k = String(code || '').trim().toLowerCase(); return !!k && db.budgets.some((x) => x.id !== exceptId && x.state !== 'cancelled' && String(x.code || '').trim().toLowerCase() === k); };
   const requestById = (id) => db.requests.find((r) => r.id === id);
   const itemById = (b, id) => (b ? b.items.find((i) => i.id === id) : null);
   const uniq = (arr) => Array.from(new Set(arr));
@@ -2030,7 +2032,7 @@
   const copiesAsDraft = (src) => !!src && src.type === 'CBS' && budgetFormMode(null) === 'draft';
   function copyOpexAsDraft(src) {
     if (!copiesAsDraft(src)) return;
-    const taken = (c) => db.budgets.some((x) => x.code === c && x.state !== 'cancelled');
+    const taken = (c) => codeTaken(c);
     let code = src.code + '-COPY';
     for (let n = 2; taken(code); n++) code = src.code + '-COPY' + n;
     if (!confirm('คัดลอก ' + src.code + ' เป็นงบร่างใหม่ (รหัส ' + code + ') ?')) return;
@@ -2143,7 +2145,7 @@
       const code = f.code.value.trim();
       if (!code) errors.push('กรุณาระบุรหัสโครงการ');
       if (!f.name.value.trim()) errors.push('กรุณาระบุชื่อโครงการ');
-      if (db.budgets.some((b) => b.code === code && b.id !== id && b.state !== 'cancelled')) errors.push('รหัส "' + code + '" มีอยู่แล้ว');
+      if (codeTaken(code, id)) errors.push('รหัส "' + code + '" มีอยู่แล้วในระบบ (รหัสโครงการต้องไม่ซ้ำกันทั้งระบบ ทุกบริษัท)');
       const missing = budgetFormMissing(form);
 
       const rows = structure === 'project' ? [] : Array.from(form.querySelectorAll('#itemRows tr'));
@@ -3384,7 +3386,7 @@
       if (!dept) errors.push('ไม่ได้ระบุหน่วยงาน');
       else if (findDept(dept)) { const re = ownerRightsError(owner, findDept(dept).code, company); if (re) errors.push(re); }
       if (!g.code) errors.push('ไม่ได้ระบุรหัสโครงการ');
-      else if (db.budgets.some((b) => b.code === g.code && b.state !== 'cancelled')) errors.push('รหัสโครงการ "' + g.code + '" มีอยู่แล้วในระบบ');
+      else if (codeTaken(g.code)) errors.push('รหัสโครงการ "' + g.code + '" มีอยู่แล้วในระบบ');
       if (!get(r0, 'name')) errors.push('ไม่ได้ระบุชื่อโครงการ');
       const items = g.rows.map(({ line, r }) => {
         const amount = round2(num(get(r, 'amount')));
@@ -3551,7 +3553,7 @@
       syncPick();
     }
     if (goBtn) goBtn.addEventListener('click', () => {
-      const ok = importPreview.budgets.filter((x, i) => importPick.has(i) && !x.errors.length && !db.budgets.some((b) => b.code === x.data.code && b.state !== 'cancelled'));
+      const ok = importPreview.budgets.filter((x, i) => importPick.has(i) && !x.errors.length && !codeTaken(x.data.code));
       if (!ok.length || !confirm('นำเข้า ' + ok.length + ' งบ ?')) return;
       const at = new Date().toISOString();
       ok.forEach((x) => {
@@ -3841,6 +3843,38 @@
   const cashflowDue = (b) => { if (!cfAssigned(b)) return false; const n = cfNumbers(b); return Math.abs(n.gap) > 0.005 && n.months.some((ym) => ym >= n.cur); };
   /** งบที่ผู้ใช้ต้องวาง / ปรับ Plan Cashflow (เจ้าของงบ / ธุรการ) */
   const cashflowTodo = () => db.budgets.filter((b) => actsFor(b) && can('request.create') && canPlanCashflow(b) && cashflowDue(b));
+  /**
+   * วงเงินงบเปลี่ยน (เพิ่มงบ / โยกเข้า-ออก / ลดงบ) → ปรับ Plan Cashflow ให้ยอดครบวงเงินใหม่เอง (เฉพาะ CAPEX ที่วางแผนไว้แล้ว · แตะเฉพาะเดือนนี้เป็นต้นไป)
+   *  ขาด → เติมที่เดือนสุดท้ายที่มีแผน (ไม่มีแผนเหลือ → เดือนนี้) · เกิน → ตัดจากเดือนท้ายสุดย้อนขึ้นมา
+   *  คืนข้อความสรุปสำหรับแจ้งผู้ใช้ (ว่าง = ไม่มีการปรับ) — Business เกลี่ยแผนรายเดือนใหม่ได้ที่หน้า Plan Cashflow
+   */
+  function cfRebalance(b) {
+    if (!cfAssigned(b) || !hasCashflow(b)) return '';
+    const n = cfNumbers(b);
+    let gap = n.gap;
+    if (Math.abs(gap) <= 0.005) return '';
+    const plan = {};
+    Object.keys(n.plan).forEach((ym) => { plan[ym] = n.plan[ym]; });
+    const future = Object.keys(plan).filter((ym) => ym >= n.cur).sort();
+    if (gap > 0) {
+      const ym = future.length ? future[future.length - 1] : n.cur;
+      plan[ym] = round2((plan[ym] || 0) + gap);
+    } else {
+      for (let i = future.length - 1; i >= 0 && gap < -0.005; i--) {
+        const cut = Math.min(plan[future[i]], -gap);
+        plan[future[i]] = round2(plan[future[i]] - cut);
+        if (plan[future[i]] <= 0) delete plan[future[i]];
+        gap = round2(gap + cut);
+      }
+    }
+    b.cashflow = plan;
+    b.cashflowAt = new Date().toISOString();
+    b.cashflowBy = me().id;
+    const left = cfNumbers(b).gap;
+    const note = 'ระบบปรับ Plan Cashflow ตามวงเงินงบที่เปลี่ยน ' + (n.gap > 0 ? '(เติม ' : '(ลด ') + money(Math.abs(n.gap) - Math.abs(left)) + ' บาท ที่เดือนปลายแผน)' + (Math.abs(left) > 0.005 ? ' · ยังไม่ครบ ' + money(Math.abs(left)) + ' บาท — ให้ Business ปรับแผน' : '');
+    addHistory(b, 'ปรับ Plan Cashflow อัตโนมัติ', note, 'งบ ' + b.code);
+    return b.code + ': ' + note;
+  }
   function cashflowTable(list) {
     if (!list.length) return '<div class="card empty">ไม่มีรายการ</div>';
     return '<div class="table-wrap"><table><thead><tr><th>งบ</th><th>บริษัท / ปี</th><th>สถานะงบ</th><th class="num">วงเงิน</th><th class="num">ส่วนต่างจากวงเงิน</th><th></th></tr></thead><tbody>' +
@@ -4321,7 +4355,7 @@
         if (!(amount > 0)) errors.push('มูลค่าต้องมากกว่า 0 (ถ้าเป็นสูตร ให้เปิดไฟล์ใน Excel แล้วบันทึกอีกครั้ง เพื่อให้มีค่าที่คำนวณแล้ว)');
         if (code) {
           seen.add(code);
-          if (db.budgets.some((b) => b.code === code && b.state !== 'cancelled')) errors.push('ID "' + code + '" มีอยู่แล้วในระบบ');
+          if (codeTaken(code)) errors.push('ID "' + code + '" มีอยู่แล้วในระบบ');
         }
         const dept = get(r, 'dept');
         if (!dept) warnings.push('ไม่ได้ระบุหน่วยงานที่ขอ');
@@ -4625,7 +4659,7 @@
       const code = f.code.value.trim();
       const fy = Number(f.fiscalYear.value);
       if (!code) errs.push('กรุณาระบุรหัสโครงการ');
-      else if (db.budgets.some((x) => x.code === code && x.id !== b.id && x.state !== 'cancelled')) errs.push('รหัส "' + code + '" มีอยู่แล้ว');
+      else if (codeTaken(code, b.id)) errs.push('รหัส "' + code + '" มีอยู่แล้วในระบบ (รหัสโครงการต้องไม่ซ้ำกันทั้งระบบ ทุกบริษัท)');
       if (!f.name.value.trim()) errs.push('กรุณาระบุชื่องบ');
       if (!f.company.value) errs.push('เลือกบริษัท');
       if (!(fy > 0)) errs.push('กรุณาระบุ' + (b.type === 'CAPEX' ? 'ปีที่ลงทุน' : 'ปีงบประมาณ'));
@@ -7098,6 +7132,7 @@
         const c = changeById(ver.dataset.id);
         const b = budgetById(c.budgetId);
         const comment = ver.elements.comment.value.trim();
+        let cfNote = '';
         if (decision === 'returned') {
           if (!comment) { alert('กรุณาระบุเหตุผลที่ส่งกลับ'); return; }
           Object.assign(c, { state: 'returned', returnReason: comment });
@@ -7116,9 +7151,10 @@
           addHistory(b, 'เพิ่มงบตามคำขอ ' + c.no, '+' + money(changeTotal(c)) + ' บาท', 'งบ ' + b.code);
           Object.assign(c, { state: 'approved', approvedAt: new Date().toISOString(), approvedBy: me().id });
           addHistory(c, 'ยืนยันเพิ่มงบ', comment, c.no);
+          cfNote = cfRebalance(b);
         }
         save();
-        setFlash(decision === 'approved' ? 'success' : 'info', decision === 'approved' ? 'เพิ่มงบ ' + b.code + ' +' + money(changeTotal(c)) + ' บาทแล้ว' : 'ส่งคำขอ ' + c.no + ' กลับแล้ว');
+        setFlash(decision === 'approved' ? 'success' : 'info', decision === 'approved' ? 'เพิ่มงบ ' + b.code + ' +' + money(changeTotal(c)) + ' บาทแล้ว' + (cfNote ? ' · Plan Cashflow ปรับให้ครบวงเงินใหม่แล้ว (เติมที่เดือนปลายแผน) — Business เกลี่ยรายเดือนใหม่ได้' : '') : 'ส่งคำขอ ' + c.no + ' กลับแล้ว');
         go('#/change/' + c.id);
       });
     }
@@ -7204,8 +7240,9 @@
       src.b.history.push({ at: new Date().toISOString(), by: me().id, action: 'โยกงบออก', note: detail, ref: no });
       if (dst.b !== src.b) dst.b.history.push({ at: new Date().toISOString(), by: me().id, action: 'รับงบที่โยกเข้า', note: detail, ref: no });
       logAction('โยกงบ', 'งบ ' + src.b.code, detail + (dst.b !== src.b ? ' (เข้างบ ' + dst.b.code + ')' : ''));
+      const cfn = [dst.b !== src.b ? cfRebalance(src.b) : '', dst.b !== src.b ? cfRebalance(dst.b) : ''].filter(Boolean).length;
       save();
-      setFlash('success', 'โยกงบ ' + detail);
+      setFlash('success', 'โยกงบ ' + detail + (cfn ? ' · ปรับ Plan Cashflow ของงบที่วงเงินเปลี่ยนให้ครบวงเงินแล้ว' : ''));
       go('#/budget/' + (location.hash.indexOf('to=') >= 0 ? dst.b.id : src.b.id));
     });
     const cb = document.getElementById('cutBudgetForm');
@@ -7228,8 +7265,9 @@
       addRevision(t.b, 'ลดงบ ' + detail);
       t.b.history.push({ at: new Date().toISOString(), by: me().id, action: 'ลดงบ', note: detail, ref: no });
       logAction('ลดงบ', 'งบ ' + t.b.code, detail);
+      const cfn = cfRebalance(t.b);
       save();
-      setFlash('success', 'ลดงบ ' + detail);
+      setFlash('success', 'ลดงบ ' + detail + (cfn ? ' · ปรับ Plan Cashflow ให้ครบวงเงินใหม่แล้ว' : ''));
       go('#/budget/' + t.b.id);
     });
   }
@@ -8602,7 +8640,7 @@
   // ข้อมูลหลัก (db.master) ไม่อยู่ในชั้นนี้ — เก็บแยกที่ v2_master (loadRemoteMaster / bindMaster)
   // แอปแก้ข้อมูลใน db แล้วเรียก save() ตามเดิม → save() ตั้งเวลาให้ syncPush() ส่งเฉพาะเอกสารที่เปลี่ยน (เทียบกับ snapshot ล่าสุดที่ตรงกับเซิร์ฟเวอร์)
   // เลขเวอร์ชันสคีมาที่เว็บนี้ต้องการ — ต้องเท่ากับ v2_schema_version() ใน supabase/schema_v2b.sql (ตรวจด้วย supabase/tests/check_schema.js)
-  const SCHEMA_VERSION = 30;
+  const SCHEMA_VERSION = 31;
   let schemaStale = false; // ฐานข้อมูลยังไม่ได้รันสคีมาล่าสุด → แสดงแถบเตือน
   async function checkSchemaVersion() {
     try {

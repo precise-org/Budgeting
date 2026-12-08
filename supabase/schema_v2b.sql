@@ -356,6 +356,29 @@ begin
   end loop;
 end $$;
 
+/**
+ * v31: รหัสโครงการ (code) ของงบต้องไม่ซ้ำกันทั้งระบบ — ไม่ว่าบริษัทเดียวกันหรือคนละบริษัท (ไม่สนตัวพิมพ์ / ช่องว่างหัวท้าย)
+ *   ตรวจเมื่อ: สร้างงบใหม่ · เปลี่ยนรหัส · ฟื้นงบที่ยกเลิก (ข้อมูลเก่าที่ซ้ำอยู่แล้วไม่ถูกย้อนตรวจ) · งบที่ยกเลิกแล้วไม่นับ
+ *   p_id = id ของงบ (คอลัมน์ id) · ล็อกตามรหัสกันสองคนสร้างรหัสเดียวกันพร้อมกัน
+ */
+create or replace function public._v2_budget_code_check(p_id text, p_old jsonb, p_new jsonb) returns void
+language plpgsql volatile security definer set search_path = public as $$
+declare c text := lower(btrim(coalesce(p_new ->> 'code', ''))); hit text;
+begin
+  if c = '' or coalesce(p_new ->> 'state', 'active') = 'cancelled' then return; end if;
+  if p_old is not null and coalesce(p_old ->> 'state', 'active') <> 'cancelled'
+     and lower(btrim(coalesce(p_old ->> 'code', ''))) = c then return; end if;
+  perform pg_advisory_xact_lock(hashtext('v2budgetcode:' || c));
+  select x.data ->> 'code' into hit from public.v2_docs x
+   where x.kind = 'budget' and not x.deleted and x.id <> p_id
+     and coalesce(x.data ->> 'state', 'active') <> 'cancelled'
+     and lower(btrim(coalesce(x.data ->> 'code', ''))) = c
+   limit 1;
+  if hit is not null then
+    raise exception 'รหัสโครงการ "%" มีอยู่แล้วในระบบ — รหัสต้องไม่ซ้ำกันทั้งระบบ (ทุกบริษัท) ใช้รหัสอื่น', btrim(p_new ->> 'code') using errcode = '42501';
+  end if;
+end $$;
+
 /** รายการ Item โดยไม่รวม GL (GL ตรวจแยกต่างหาก — ใส่ได้หลังงบเปิดใช้เท่านั้น) */
 create or replace function public._v2_items_nogl(p_items jsonb) returns jsonb
 language sql immutable set search_path = public as $$
@@ -953,6 +976,10 @@ begin
       if v_kind = 'budget' and not is_del and ex.id is not null and not ex.deleted then
         perform public._v2_budget_shrink_check(v_id, ex.data, d -> 'data');
       end if;
+      -- v31: รหัสโครงการไม่ซ้ำกันทั้งระบบ
+      if v_kind = 'budget' and not is_del then
+        perform public._v2_budget_code_check(v_id, case when ex.id is null or ex.deleted then null else ex.data end, d -> 'data');
+      end if;
     end if;
 
     ver := expected + 1;
@@ -1073,13 +1100,13 @@ select public._v2_migrate_cut_rule();
 revoke all on function public._v2_sees_all(text[]), public._v2_company_ok(public.v2_profiles, text),
   public._v2_doc_visible(public.v2_profiles, text, text, text, text, text), public._v2_doc_readable(public.v2_profiles, text, text, text, text, text, jsonb), public._v2_summary_viewer(public.v2_profiles), public._v2_redact_request(jsonb), public._v2_can_write(text[], text),
   public._v2_log_visible(public.v2_profiles, uuid, text), public._v2_enforce(), public._v2_num(text), public._v2_ledger_total(jsonb), public._v2_items_nogl(jsonb), public._v2_cashflow_past_changed(jsonb, jsonb), public._v2_cashflow_sum(jsonb),
-  public._v2_check_doc(public.v2_profiles, text, jsonb, jsonb, jsonb), public._v2_req_committed(jsonb), public._v2_budget_cap_check(jsonb, jsonb, jsonb), public._v2_budget_shrink_check(text, jsonb, jsonb), public._v2_budget_flow_check(jsonb), public._v2_migrate_cut_rule() from public, anon, authenticated;
+  public._v2_check_doc(public.v2_profiles, text, jsonb, jsonb, jsonb), public._v2_req_committed(jsonb), public._v2_budget_cap_check(jsonb, jsonb, jsonb), public._v2_budget_shrink_check(text, jsonb, jsonb), public._v2_budget_flow_check(jsonb), public._v2_budget_code_check(text, jsonb, jsonb), public._v2_migrate_cut_rule() from public, anon, authenticated;
 revoke all on function public.v2_save_docs(jsonb, jsonb), public.v2_load(timestamptz) from public, anon, authenticated;
 grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(timestamptz) to authenticated;
 
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 30 $$;
+language sql immutable set search_path = public as $$ select 31 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;

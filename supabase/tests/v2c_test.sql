@@ -26,10 +26,18 @@ create or replace function pg_temp.ok(c boolean, label text) returns void langua
 begin if not c then raise exception 'FAIL: %', label; end if; raise notice 'PASS: %', label; end $$;
 grant execute on function pg_temp.ok(boolean, text) to public;
 
+/** v31: รหัสโครงการต้องไม่ซ้ำ — งบทดสอบที่ใช้รหัสเริ่มต้น 'X' ใช้รหัสเดิมของใบที่มีอยู่ ถ้าเป็นใบใหม่ใช้ 'K-<id>' */
+create or replace function pg_temp.uc(p_kind text, p_id text, p_data jsonb) returns jsonb language sql security definer as $$
+  select case when p_kind = 'budget' and p_data ->> 'code' = 'X'
+    then p_data || jsonb_build_object('code', coalesce((select x.data ->> 'code' from public.v2_docs x where x.kind = 'budget' and x.id = p_id and not x.deleted), 'K-' || p_id))
+    else p_data end
+$$;
+grant execute on function pg_temp.uc(text, text, jsonb) to public;
+
 /** บันทึกเอกสารหนึ่งฉบับ — คืน 'OK' หรือข้อความ error */
 create or replace function pg_temp.try_save(p_kind text, p_id text, p_ver int, p_data jsonb, p_deleted boolean default false) returns text language plpgsql as $$
 begin
-  perform public.v2_save_docs(jsonb_build_array(jsonb_build_object('kind', p_kind, 'id', p_id, 'version', p_ver, 'data', p_data, 'deleted', p_deleted)));
+  perform public.v2_save_docs(jsonb_build_array(jsonb_build_object('kind', p_kind, 'id', p_id, 'version', p_ver, 'data', pg_temp.uc(p_kind, p_id, p_data), 'deleted', p_deleted)));
   return 'OK';
 exception when others then return sqlerrm;
 end $$;
@@ -615,7 +623,7 @@ insert into public.v2_docs (kind, id, company, owner_id, budget_id, department, 
 set role authenticated;
 select pg_temp.as_user(11);
 create or replace function pg_temp.save2(p jsonb) returns text language plpgsql as $$
-begin perform public.v2_save_docs(p); return 'OK'; exception when others then return sqlerrm; end $$;
+begin perform public.v2_save_docs((select jsonb_agg(case when e ->> 'kind' = 'budget' then e || jsonb_build_object('data', pg_temp.uc('budget', e ->> 'id', e -> 'data')) else e end) from jsonb_array_elements(p) e)); return 'OK'; exception when others then return sqlerrm; end $$;
 grant execute on function pg_temp.save2(jsonb) to public;
 create or replace function pg_temp.tb(p_id text, p_co text, p_amt int) returns jsonb language sql as $$
   select pg_temp.bud('CAPEX', 'active', 5, jsonb_build_object('setup', true, 'company', p_co, 'items', jsonb_build_array(jsonb_build_object('id','i1','code','C-01','amount',p_amt,'vat',0))))
@@ -650,6 +658,34 @@ select pg_temp.ok(pg_temp.save2(jsonb_build_array(
 select pg_temp.ok(pg_temp.save2(jsonb_build_array(
   jsonb_build_object('kind','change','id','tg1','version',1,'data','{"budgetId":"tc","state":"approved","reason":"x","lines":[{"itemId":"i1","amount":5000}],"meeting":{"no":"1"},"attachments":[{"id":"f","name":"a.pdf"}],"history":[]}'::jsonb),
   jsonb_build_object('kind','budget','id','tc','version',2,'data',pg_temp.tb('tc','OTH',50000)))) = 'OK', 'ยืนยันคำขอเพิ่มงบ 5,000 พร้อมเพิ่มวงเงินงบ 5,000 ได้');
+reset role;
+
+-- ================================================================ v31: รหัสโครงการต้องไม่ซ้ำกันทั้งระบบ (ทุกบริษัท)
+reset role;
+delete from public.v2_docs where id in ('dc1','dc2','dc3','dc4','dc5');
+set role authenticated;
+select pg_temp.as_user(11);
+create or replace function pg_temp.dcb(p_co text, p_code text, p_state text default 'draft') returns jsonb language sql as $$
+  select pg_temp.bud('CAPEX', p_state, 5, jsonb_build_object('company', p_co, 'code', p_code)) - 'items' || '{"items":[{"id":"i1","code":"C-01","amount":1000,"vat":0}]}'::jsonb
+$$;
+grant execute on function pg_temp.dcb(text, text, text) to public;
+select pg_temp.as_user(5);
+select pg_temp.ok(pg_temp.try_save('budget', 'dc1', 0, pg_temp.dcb('PBI', 'DUP-001')) = 'OK', 'สร้างงบรหัส DUP-001 ได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'dc2', 0, pg_temp.dcb('PBI', 'DUP-001')) like '%มีอยู่แล้วในระบบ%', 'สร้างงบรหัสซ้ำในบริษัทเดียวกันไม่ได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'dc2', 0, pg_temp.dcb('PBI', '  dup-001 ')) like '%มีอยู่แล้วในระบบ%', 'รหัสซ้ำแม้ตัวพิมพ์ / ช่องว่างหัวท้ายต่างกันก็ไม่ได้');
+select pg_temp.as_user(11);
+select pg_temp.ok(pg_temp.try_save('budget', 'dc3', 0, pg_temp.dcb('OTH', 'DUP-001') || '{"ownerId":"00000000-0000-0000-0000-000000000011"}'::jsonb) like '%มีอยู่แล้วในระบบ%', 'รหัสซ้ำข้ามบริษัทไม่ได้ (รหัสไม่ซ้ำกันทั้งระบบ)');
+select pg_temp.as_user(5);
+select pg_temp.ok(pg_temp.try_save('budget', 'dc2', 0, pg_temp.dcb('PBI', 'DUP-002')) = 'OK', 'รหัสไม่ซ้ำสร้างได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'dc2', 1, pg_temp.dcb('PBI', 'DUP-001')) like '%มีอยู่แล้วในระบบ%', 'แก้รหัสงบเดิมไปซ้ำกับงบอื่นไม่ได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'dc1', 1, pg_temp.dcb('PBI', 'DUP-001') || '{"name":"แก้ชื่อ"}') = 'OK', 'แก้งบเดิมที่รหัสไม่เปลี่ยนได้ตามปกติ');
+-- งบที่ยกเลิกไม่นับ: ยกเลิก dc2 แล้วรหัส DUP-002 ใช้ซ้ำกับงบอื่นได้ (ฟื้นงบที่ยกเลิกไม่ได้อยู่แล้ว)
+select pg_temp.ok(pg_temp.try_save('budget', 'dc2', 1, pg_temp.dcb('PBI', 'DUP-002', 'cancelled')) = 'OK', 'ยกเลิกงบร่างได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'dc4', 0, pg_temp.dcb('PBI', 'DUP-002')) = 'OK', 'งบที่ยกเลิกแล้วไม่นับ — ใช้รหัสซ้ำกับงบอื่นได้');
+-- ชุดเดียวกันมีสองงบรหัสเดียวกันไม่ได้
+select pg_temp.ok(pg_temp.save2(jsonb_build_array(
+  jsonb_build_object('kind','budget','id','dc5','version',0,'data',pg_temp.dcb('PBI', 'DUP-005')),
+  jsonb_build_object('kind','budget','id','dc6','version',0,'data',pg_temp.dcb('PBI', 'DUP-005')))) like '%มีอยู่แล้วในระบบ%', 'สร้างสองงบรหัสเดียวกันในชุดเดียวไม่ได้');
 reset role;
 
 \echo ALL V2C TESTS PASSED
