@@ -31,13 +31,13 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
 
   const now = new Date().toISOString();
   const FY = new Date().getFullYear();
-  const mkBud = (id, co) => ({
-    id, type: 'CAPEX', code: 'CPX-' + id.toUpperCase(), name: 'งบทดสอบ ' + id, company: co, fiscalYear: FY, department: 'ฝ่าย', ownerId: ids.biz, structure: 'items', state: 'active',
+  const mkBud = (id, co, type) => ({
+    id, type: type || 'CAPEX', code: 'CPX-' + id.toUpperCase(), name: 'งบทดสอบ ' + id, company: co, fiscalYear: FY, department: 'ฝ่าย', ownerId: ids.biz, structure: 'items', state: 'active',
     items: [{ id: id + 'i', code: 'C-01', name: 'รายการ', qty: '1', unit: 'งาน', amount: 50000, vat: 0 }], history: [], attachments: [], meeting: {}, createdBy: ids.ctrl, createdAt: now,
     submittedAt: now, setup: true, revisions: [{ no: 0, at: now, by: ids.ctrl, note: '', total: 50000, items: [] }], activatedAt: now, activatedBy: ids.ctrl, cashflow: { [now.slice(0, 7)]: 50000 }
   });
-  for (const [id, co] of [['ta', 'PBI'], ['tb', 'PBI'], ['tc', 'OTH']]) {
-    await sql("insert into public.v2_docs (kind,id,company,owner_id,requester_id,budget_id,department,data,version,deleted,updated_by) values ('budget',$1,$2,$3::text,'','','ฝ่าย',$4::jsonb,1,false,$3::uuid)", [id, co, ids.biz, JSON.stringify(mkBud(id, co))]);
+  for (const [id, co, type] of [['ta', 'PBI'], ['tb', 'PBI'], ['tc', 'OTH'], ['td', 'PBI', 'CBS']]) {
+    await sql("insert into public.v2_docs (kind,id,company,owner_id,requester_id,budget_id,department,data,version,deleted,updated_by) values ('budget',$1,$2,$3::text,'','','ฝ่าย',$4::jsonb,1,false,$3::uuid)", [id, co, ids.biz, JSON.stringify(mkBud(id, co, type))]);
   }
   const total = async (id) => { const d = (await sql("select data from public.v2_docs where kind='budget' and id=$1", [id]))[0].data; return d.items.reduce((s, i) => s + Number(i.amount) + Number(i.vat || 0), 0); };
 
@@ -65,7 +65,8 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   await p.selectOption('#moveForm [name=from]', 'ta|tai');
   await p.waitForTimeout(300);
   ok(await p.$eval('#moveForm [name=to] optgroup[data-company="OTH"]', (g) => g.disabled), 'โยกงบ: เลือกต้นทางบริษัท PBI → งบบริษัท OTH ในช่อง "ไปยัง" เลือกไม่ได้ (disabled)');
-  ok(!(await p.$eval('#moveForm [name=to] optgroup[data-company="PBI"]', (g) => g.disabled)), 'โยกงบ: งบบริษัทเดียวกัน (PBI) เลือกเป็นปลายทางได้');
+  ok(!(await p.$eval('#moveForm [name=to] optgroup[data-company="PBI"][data-type="CAPEX"]', (g) => g.disabled)), 'โยกงบ: งบบริษัทเดียวกัน + ประเภทเดียวกัน (PBI / CAPEX) เลือกเป็นปลายทางได้');
+  ok(await p.$eval('#moveForm [name=to] optgroup[data-type="CBS"]', (g) => g.disabled), 'โยกงบ: ต้นทาง CAPEX → งบ OPEX (คนละประเภท แม้บริษัทเดียวกัน) เลือกไม่ได้ (disabled)');
   ok(/ภายในบริษัทเดียวกัน/.test(await p.textContent('.page-sub')), 'หน้าปรับปรุงงบบอกว่าโยกข้ามบริษัทไม่ได้');
 
   // โยกภายในบริษัทเดียวกัน ได้ ฐานข้อมูลบันทึก
@@ -81,6 +82,14 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   await p.fill('#moveForm [name=amount]', '5000'); await p.fill('#moveForm [name=reason]', 'ลองข้ามบริษัท');
   await p.click('#moveForm button[type=submit]'); await p.waitForTimeout(1200);
   ok(/โยกงบข้ามบริษัทไม่ได้/.test(await txt(p, '#formError')) && (await total('ta')) === 40000 && (await total('tc')) === 50000, 'บังคับเลือกปลายทางข้ามบริษัท → หน้าเว็บปฏิเสธ ยอดไม่เปลี่ยน');
+
+  // บังคับเลือกปลายทางข้ามประเภท (CAPEX → OPEX) → หน้าเว็บปฏิเสธ
+  await ctrl.go('#/adjust');
+  await p.selectOption('#moveForm [name=from]', 'ta|tai');
+  await p.evaluate(() => { const g = document.querySelector('#moveForm [name=to] optgroup[data-type="CBS"]'); g.disabled = false; document.querySelector('#moveForm [name=to]').value = 'td|tdi'; });
+  await p.fill('#moveForm [name=amount]', '5000'); await p.fill('#moveForm [name=reason]', 'ลองข้ามประเภท');
+  await p.click('#moveForm button[type=submit]'); await p.waitForTimeout(1200);
+  ok(/โยกงบข้ามประเภทไม่ได้/.test(await txt(p, '#formError')) && (await total('ta')) === 40000 && (await total('td')) === 50000, 'บังคับเลือกปลายทางข้ามประเภท → หน้าเว็บปฏิเสธ ยอดไม่เปลี่ยน');
 
   // ลดงบ (DEC) ในบริษัทใดก็ได้ที่มีสิทธิ์ ทำได้
   await ctrl.go('#/adjust');
