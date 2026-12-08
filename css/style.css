@@ -134,6 +134,12 @@ strong { font-weight: 600; }
 .user-dropdown button small { color: var(--muted); font-size: var(--fs-xs); }
 .user-dropdown hr { border: 0; border-top: 1px solid var(--border); margin: var(--s-2) 0; }
 .user-dropdown .danger { color: var(--bad); flex-direction: row; }
+/* เมนูจุดสามจุดท้ายแถวตาราง (เช่น หน้าผู้ใช้) — ใช้หน้าตา .user-dropdown เดิม เปลี่ยนเฉพาะการวางตำแหน่ง (fixed ตามปุ่ม · ไม่ถูกตัดโดย .table-wrap) */
+.row-menu { position: fixed; right: auto; top: 0; left: 0; z-index: 950; min-width: 180px; }
+.row-menu button:disabled { color: var(--muted); cursor: not-allowed; }
+.row-menu button:disabled:hover { background: none; }
+.icon-btn { padding: 0 var(--s-2); }
+td.row-actions { width: 1%; white-space: nowrap; text-align: right; }
 
 /* ---------- layout ---------- */
 .layout { display: flex; min-height: calc(100vh - var(--topbar-h)); }

@@ -57,8 +57,33 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok(await a.$eval('.master-form tbody tr:has(input[data-k=code][value="DEP-X"]) input[data-k=code]', (e) => e.readOnly), 'department code is locked after it is saved');
 
   // ---- ผู้ใช้: Business = บริษัทสังกัด (ไม่บังคับ) + บริษัทที่มีสิทธิ์ (หลายอัน) + หน่วยงานที่มีสิทธิ์ (หลายอัน)
+  const openUser = async (pg, id) => { await pg.click('tr[data-uid="' + id + '"] [data-row-menu]'); await pg.click('#rowMenu [data-user-edit]'); };
   await go(a, '#/admin');
-  await a.click('tr[data-uid="' + bizId + '"] [data-user-edit]');
+  // ---- ท้ายแถว = ปุ่มจุดสามจุด → เมนู แก้ไข / รีเซ็ตรหัสผ่าน / ปิดใช้งาน (เมนูลอย ไม่ถูกตัดโดยกรอบตาราง)
+  ok(!(await a.$('#userTable [data-user-edit], #userTable [data-user-reset], #userTable [data-user-toggle]')) && (await a.$$('#userTable [data-row-menu]')).length === 4, 'row actions collapsed into one dots button per row');
+  const adminRow = await a.$eval('#userTable tbody tr[data-uid]', (tr) => tr.dataset.uid);
+  ok(await a.$eval('#rowMenu', (e) => e.hidden), 'menu closed by default');
+  await a.click('#userTable tr[data-uid="' + bizId + '"] [data-row-menu]');
+  const menuItems = await a.$$eval('#rowMenu button', (e) => e.map((x) => x.textContent.trim() + (x.disabled ? '(off)' : '')));
+  ok(JSON.stringify(menuItems) === '["แก้ไข","รีเซ็ตรหัสผ่าน","ปิดใช้งาน"]', 'menu items: ' + menuItems.join(' | '));
+  const box = await a.$eval('#rowMenu', (e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; });
+  ok(box, 'menu stays inside the window');
+  await a.keyboard.press('Escape');
+  ok(await a.$eval('#rowMenu', (e) => e.hidden), 'Esc closes the menu');
+  await a.click('#userTable tr[data-uid="' + bizId + '"] [data-row-menu]');
+  await a.click('h1, .page-head'); await a.waitForTimeout(100);
+  ok(await a.$eval('#rowMenu', (e) => e.hidden), 'clicking outside closes the menu');
+  // บัญชีตัวเอง: ปิดใช้งานไม่ได้
+  await a.click('#userTable tr[data-uid="' + (await a.$$eval('#userTable tbody tr[data-uid]', (r) => r.map((x) => x.dataset.uid)))[0] + '"] [data-row-menu]');
+  const selfRow = await a.$$eval('#userTable tbody tr[data-uid]', (r) => r.find((x) => /\(คุณ\)/.test(x.innerText)).dataset.uid);
+  await a.keyboard.press('Escape');
+  await a.click('#userTable tr[data-uid="' + selfRow + '"] [data-row-menu]');
+  ok(await a.$eval('#rowMenu [data-user-toggle]', (e) => e.disabled), 'cannot deactivate your own account (menu item disabled)');
+  await a.keyboard.press('Escape');
+  // ชื่อกับอีเมลไม่ตัดขึ้นบรรทัดใหม่
+  const oneLine = await a.$$eval('#userTable tbody tr[data-uid] td:nth-child(-n+2)', (tds) => tds.every((t) => getComputedStyle(t).whiteSpace === 'nowrap'));
+  ok(oneLine, 'name and email stay on one line');
+  await openUser(a, bizId);
   const shown = async (sel) => a.$eval(sel, e => e.style.display !== 'none' && !e.hidden);
   ok(await shown('#deptField') && await shown('#coField') && await shown('#deptAllRow'), 'business: permitted companies + permitted departments (multi, with "all")');
   ok(await a.isVisible('#userForm [name=company]') && !(await a.$('[name=department]')), 'company affiliation select in section 01; departments are checkboxes');
@@ -88,7 +113,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   const bz = (await sql('select company, departments, companies from public.v2_profiles where id=$1', [bizId]))[0];
   ok(bz.company === '' && JSON.stringify(bz.departments) === '["PBI101","PBI103"]' && JSON.stringify(bz.companies) === '["PBI","PCC"]', 'business saved without affiliation, 2 companies + 2 departments: ' + JSON.stringify(bz));
   // บริษัทสังกัด (ข้อมูล) กับบริษัทที่มีสิทธิ์ แยกกัน
-  await a.click('tr[data-uid="' + bizId + '"] [data-user-edit]');
+  await openUser(a, bizId);
   await a.selectOption('#userForm [name=company]', 'PBI');
   await a.uncheck('#userForm [name=companies][value=PBI]');
   await a.click('#userForm button[type=submit]'); await a.waitForTimeout(900);
@@ -99,7 +124,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   await sql("update public.v2_profiles set companies = '{PBI,PCC}' where id = $1", [bizId]);
 
   // ---- ธุรการ: หลายหน่วยงาน + บริษัทที่รับผิดชอบ
-  await a.click('tr[data-uid="' + astId + '"] [data-user-edit]');
+  await openUser(a, astId);
   ok(await shown('#deptField') && await shown('#deptAllRow') && !(await shown('#coField')) && !(await a.$('#proxyField')), 'assistant: multi-department list with "all" row (no companies, no pick-a-person field)');
   const rows = await a.$$eval('#userForm [data-dept-row]', (e) => e.map((x) => x.innerText.replace(/\s+/g, ' ').trim()));
   ok(rows.length >= 6 && rows.some((t) => /DEP-X/.test(t) && /หน่วยงานเอ็กซ์/.test(t)), 'assistant departments: one flat list (code + full name): ' + rows.join(' | '));
@@ -118,7 +143,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok(JSON.stringify(as.departments) === '["PBI101","PBI104"]', 'assistant multi dept: ' + JSON.stringify(as));
 
   // ---- ผู้คุมงบ: บริษัทที่รับผิดชอบเท่านั้น
-  await a.click('tr[data-uid="' + ctlId + '"] [data-user-edit]');
+  await openUser(a, ctlId);
   ok(await shown('#coField') && !(await shown('#deptField')), 'controller: responsible companies only (company affiliation optional), no department');
   await a.uncheck('#userForm [name=companies][value=PBI]');
   await a.click('#userForm button[type=submit]'); await a.waitForTimeout(400);

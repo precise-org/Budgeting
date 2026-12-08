@@ -1654,6 +1654,7 @@
   const budgetFilter = { q: '', dept: '', year: '', state: '', type: '', company: '', page: 1, sort: '', dir: 1 };
   const BUDGET_PAGE = 50;
 
+  const ICON_DOTS = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/></svg>';
   const ICON_SEARCH = '<svg class="lead" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
   const ICON_CAL = '<svg class="trail" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
 
@@ -7774,13 +7775,11 @@
       const st = accountState(u);
       const self = u.id === me().id;
       return '<tr data-uid="' + esc(u.id) + '" data-search="' + esc([u.email, u.name, u.title, deptsOf(u).join(' '), u.company, (u.companies || []).join(' ')].join(' ').toLowerCase()) + '" data-role="' + esc(rolesOf(u).join(' ')) + '" data-state="' + st.key + '">' +
-        '<td>' + esc(u.name) + (self ? ' <span class="muted">(คุณ)</span>' : '') + '</td><td>' + esc(u.email) + '</td><td>' + esc(u.title || '–') + '</td>' +
+        '<td class="nowrap">' + esc(u.name) + (self ? ' <span class="muted">(คุณ)</span>' : '') + '</td><td class="nowrap">' + esc(u.email) + '</td><td>' + esc(u.title || '–') + '</td>' +
         '<td>' + userScopeCell(u) + '</td>' +
         '<td>' + esc(roleLabel(u)) + '</td><td><span class="badge ' + ACCOUNT_BADGE[st.key] + '">' + esc(st.label) + '</span></td>' +
         '<td class="nowrap">' + (u.lastLoginAt ? fmtDate(u.lastLoginAt) : '–') + '</td>' +
-        '<td class="nowrap"><button type="button" class="btn small" data-user-edit>แก้ไข</button> ' +
-        '<button type="button" class="btn small" data-user-reset' + (u.active === false ? ' disabled' : '') + '>รีเซ็ตรหัสผ่าน</button> ' +
-        '<button type="button" class="btn small' + (u.active === false ? '' : ' bad') + '" data-user-toggle' + (self ? ' disabled title="ปิดบัญชีของตัวเองไม่ได้"' : '') + '>' + (u.active === false ? 'เปิดใช้งาน' : 'ปิดใช้งาน') + '</button></td></tr>';
+        '<td class="row-actions"><button type="button" class="btn small icon-btn" data-row-menu aria-haspopup="menu" aria-expanded="false" aria-label="จัดการผู้ใช้ ' + esc(u.name) + '" title="จัดการ">' + ICON_DOTS + '</button></td></tr>';
     }).join('');
     const staleN = USERS.filter((u) => userStaleScope(u).length).length;
     return (staleN ? '<div class="alert warn" id="staleScopeAlert">มี ' + staleN + ' บัญชีที่มีข้อมูลหน่วยงาน / บริษัทที่รับผิดชอบค้างจากบทบาทเดิม แต่บทบาทปัจจุบันไม่ใช้ (ป้าย "มีข้อมูลเก่าที่บทบาทไม่ใช้") — ข้อมูลนี้ไม่มีผลต่อสิทธิ์ แต่ทำให้สับสน <button type="button" class="btn small" data-stale-clean>ล้างข้อมูลที่ไม่ใช้ทั้งหมด</button></div>' : '') +
@@ -7789,6 +7788,7 @@
       '<div class="admin-filters"><label class="input-wrap search">' + ICON_SEARCH + '<input id="userQ" type="search" placeholder="ค้นหาชื่อ อีเมล ตำแหน่ง หน่วยงาน" aria-label="ค้นหาผู้ใช้"></label>' +
       '<div class="select-wrap"><select id="userRoleF" aria-label="กรองบทบาท">' + opt('', 'บทบาท: ทั้งหมด', '') + roleKeys().map((k) => opt(k, ROLE_LABEL[k] || k, '')).join('') + '</select></div>' +
       '<div class="select-wrap"><select id="userStateF" aria-label="กรองสถานะ">' + opt('', 'สถานะ: ทั้งหมด', '') + ACCOUNT_STATES.map(([k, t]) => opt(k, t, '')).join('') + '</select></div></div>' +
+      '<div class="user-dropdown row-menu" id="rowMenu" role="menu" hidden></div>' +
       '<div class="table-wrap"><table id="userTable"><thead><tr><th>ชื่อ</th><th>อีเมล</th><th>ตำแหน่ง</th><th>สังกัด / รับผิดชอบ</th><th>บทบาท</th><th>สถานะ</th><th>เข้าใช้ล่าสุด</th><th></th></tr></thead><tbody>' + rows +
       '<tr id="userEmpty" hidden><td colspan="8" class="empty">ไม่พบผู้ใช้</td></tr></tbody></table></div>';
   }
@@ -8087,12 +8087,42 @@
       closeForm();
       back();
     });
-    table.addEventListener('click', async (e) => {
-      const btn = e.target.closest('button');
+    // เมนูจุดสามจุดท้ายแถว: เมนูลอยอันเดียว วางตามปุ่มที่กด (position: fixed — ไม่ถูกตัดโดยกรอบตาราง)
+    const menu = document.getElementById('rowMenu');
+    let menuBtn = null;
+    const closeMenu = () => { menu.hidden = true; if (menuBtn) menuBtn.setAttribute('aria-expanded', 'false'); menuBtn = null; };
+    const openMenu = (btn, u) => {
+      const self = u.id === me().id;
+      menu.dataset.uid = u.id;
+      menu.innerHTML = '<button type="button" role="menuitem" data-user-edit>แก้ไข</button>' +
+        '<button type="button" role="menuitem" data-user-reset' + (u.active === false ? ' disabled' : '') + '>รีเซ็ตรหัสผ่าน</button><hr>' +
+        '<button type="button" role="menuitem" data-user-toggle' + (u.active === false ? '' : ' class="danger"') + (self ? ' disabled title="ปิดบัญชีของตัวเองไม่ได้"' : '') + '>' + (u.active === false ? 'เปิดใช้งาน' : 'ปิดใช้งาน') + '</button>';
+      menu.hidden = false;
+      const r = btn.getBoundingClientRect(), w = menu.offsetWidth, h = menu.offsetHeight;
+      menu.style.left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + 'px';
+      menu.style.top = (r.bottom + h + 8 > innerHeight && r.top - h - 4 > 0 ? r.top - h - 4 : r.bottom + 4) + 'px';
+      menuBtn = btn; btn.setAttribute('aria-expanded', 'true');
+      (menu.querySelector('button:not([disabled])') || menu).focus();
+    };
+    document.addEventListener('click', (e) => { if (!menu.hidden && !e.target.closest('#rowMenu, [data-row-menu]')) closeMenu(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden) { const b = menuBtn; closeMenu(); if (b) b.focus(); } });
+    window.addEventListener('scroll', () => { if (!menu.hidden) closeMenu(); }, true);
+    window.addEventListener('resize', () => { if (!menu.hidden) closeMenu(); });
+    table.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-row-menu]');
       const tr = e.target.closest('tr[data-uid]');
-      if (!btn || !tr || btn.disabled) return;
+      if (!btn || !tr) return;
       const u = user(tr.dataset.uid);
       if (!u) return;
+      if (btn === menuBtn && !menu.hidden) { closeMenu(); return; }
+      closeMenu();
+      openMenu(btn, u);
+    });
+    menu.addEventListener('click', async (e) => {
+      const btn = e.target.closest('button');
+      const u = user(menu.dataset.uid);
+      if (!btn || btn.disabled || !u) return;
+      closeMenu();
       if (btn.matches('[data-user-edit]')) openForm(u);
       else if (btn.matches('[data-user-reset]')) {
         const first = AUTH_REMOTE ? 'เปิดใช้ครั้งแรก' : 'ตั้งรหัสผ่าน';
