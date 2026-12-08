@@ -1388,7 +1388,7 @@ button.link { color: var(--brand); }
 .pw-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 
 /* ไอคอนเส้น SVG ชุดเดียวกับเมนู (แทนตัวอักษร ⌄ ▲ ▼ ‹ › × ✓) */
-.ico { flex: none; vertical-align: -3px; }
+.ico { flex: none; vertical-align: -3px; pointer-events: none; }
 .btn .ico { vertical-align: middle; }
 .btn.small:has(> .ico) { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
 .rp-toggle { padding: 0 var(--s-2); }
