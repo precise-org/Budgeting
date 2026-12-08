@@ -1178,6 +1178,8 @@
   /** ธุรการล้วน (ไม่ได้ดูงานทั้งบริษัทด้วยบทบาทอื่น): สร้างงบเองไม่ได้ — ให้ Business เจ้าของงบสร้างและเปิดใช้งบเอง */
   const proxyOnly = () => isProxy() && !canViewAll();
   const actsFor = (b) => !!b && (b.ownerId === me().id || proxyOf(b));
+  /** ผู้คุมงบ (ตรวจ / ยืนยันงบได้) ในบริษัทที่มีสิทธิ์ของงบที่เปิดใช้แล้ว — ช่วยบันทึก "เพิ่มงบ" แทนหน่วยงานได้ เมื่อหน่วยงานแจ้งผลที่อนุมัติแล้วมาทางผู้คุมงบ */
+  const controllerOf = (b) => !!b && isActive(b) && can('budget.verify') && budgetScoped(b);
   const roleLabel = (u) => (u && (u.roleName || rolesOf(u).map((k) => ROLE_LABEL[k] || k).join(', '))) || '';
   /** เลือกเป็น Business เจ้าของงบได้: ต้องขอเบิกได้ และไม่ใช่ธุรการ (ธุรการเปิดใช้งบไม่ได้) */
   const canRequestUser = (x) => (x.canRequest !== undefined ? x.canRequest : permsOf(x).includes('request.create')) && !permsOf(x).includes('business.proxy');
@@ -2367,6 +2369,8 @@
     if (canRequest) {
       actions.push('<a class="btn primary" href="#/request/new/' + b.id + '">ขอเบิกใช้งบ</a>');
       actions.push('<a class="btn" href="#/change/new/' + b.id + '">ขอเพิ่มงบ</a>');
+    } else if (active && controllerOf(b)) {
+      actions.push('<a class="btn" href="#/change/new/' + b.id + '">เพิ่มงบ (หน่วยงานแจ้งผ่านผู้คุมงบ)</a>');
     }
     if (editable) actions.push('<a class="btn" href="#/budget/' + b.id + '/edit">แก้ไขร่าง</a>');
     // คัดลอกเป็นงบใหม่: Business เจ้าของงบ (ทุกประเภท) · ผู้คุมงบ (ทุกงบ — ลงให้ Business)
@@ -6908,7 +6912,7 @@
     if (changeId && !c) return notFound();
     const b = budgetById(c ? c.budgetId : budgetId);
     if (!b) return notFound();
-    if (!actsFor(b) || !can('request.create')) return '<div class="alert error">ขอเพิ่มงบได้เฉพาะ Business เจ้าของงบนี้หรือธุรการ</div>';
+    if (!((actsFor(b) && can('request.create')) || controllerOf(b))) return '<div class="alert error">ขอเพิ่มงบได้เฉพาะ Business เจ้าของงบนี้ ธุรการ หรือผู้คุมงบ</div>';
     if (!isActive(b)) return '<div class="alert error">งบนี้ยังไม่เปิดใช้งบ</div>';
     if (c && !['draft', 'returned'].includes(c.state)) return '<div class="alert error">แก้ไขได้เฉพาะร่างหรือคำขอที่ถูกส่งกลับ</div>';
     const isProject = b.structure === 'project';
@@ -6978,7 +6982,8 @@
       } else {
         c = { id: nextId('g'), no: nextNo(DOC_PREFIX.inc), budgetId: b.id, state: 'draft', reason, lines,
           meeting: {}, attachments: [], createdBy: b.ownerId || me().id, createdAt: new Date().toISOString(), history: [] };
-        if (isProxy() && b.ownerId !== me().id) c.proxyBy = me().id;
+        if (controllerOf(b) && b.ownerId !== me().id) c.filedBy = me().id; // ผู้คุมงบบันทึกแทนหน่วยงาน (หน่วยงานแจ้งผลที่อนุมัติแล้วมาทางผู้คุมงบ)
+        else if (isProxy() && b.ownerId !== me().id) c.proxyBy = me().id;
         db.changes = (db.changes || []).concat(c);
         addHistory(c, 'สร้างคำขอเพิ่มงบ', money(changeTotal(c)) + ' บาท', c.no);
       }
@@ -6992,7 +6997,7 @@
     const c = changeById(id);
     if (!c) return notFound();
     const b = budgetById(c.budgetId);
-    const own = c.createdBy === me().id || proxyOf(budgetById(c.budgetId));
+    const own = c.createdBy === me().id || proxyOf(budgetById(c.budgetId)) || controllerOf(budgetById(c.budgetId));
     const editable = own && ['draft', 'returned'].includes(c.state);
     const actions = [];
     if (editable) {
@@ -7002,6 +7007,7 @@
     let html = '<div class="page-head detail-head"><div><div class="eyebrow">คำขอเพิ่มงบ · ' + badge(b.type, TYPE_SHORT[b.type]) + ' <a href="#/budget/' + b.id + '">' + esc(b.code) + '</a> ' + esc(b.name) + '</div>' +
       '<h1>' + esc(c.no) + ' ' + badge(CHANGE_STATE_BADGE[c.state], CHANGE_STATE[c.state]) + '</h1></div>' +
       (actions.length ? '<div class="head-actions">' + actions.join('') + '</div>' : '') + '</div>' + takeFlash();
+    if (c.filedBy) html += '<div class="alert info">ผู้คุมงบ ' + esc(userName(c.filedBy)) + ' บันทึกแทนหน่วยงาน (หน่วยงานแจ้งผลที่อนุมัติแล้วมาทางผู้คุมงบ) — แนบหลักฐานการอนุมัติก่อนส่งยืนยัน</div>';
     if (c.state === 'returned') html += '<div class="alert error">ผู้คุมงบส่งกลับ: ' + esc(c.returnReason || '') + '</div>';
     const rows = c.lines.map((l) => {
       const it = l.itemId === 'new' ? null : itemById(b, l.itemId);
@@ -8595,7 +8601,7 @@
   // ข้อมูลหลัก (db.master) ไม่อยู่ในชั้นนี้ — เก็บแยกที่ v2_master (loadRemoteMaster / bindMaster)
   // แอปแก้ข้อมูลใน db แล้วเรียก save() ตามเดิม → save() ตั้งเวลาให้ syncPush() ส่งเฉพาะเอกสารที่เปลี่ยน (เทียบกับ snapshot ล่าสุดที่ตรงกับเซิร์ฟเวอร์)
   // เลขเวอร์ชันสคีมาที่เว็บนี้ต้องการ — ต้องเท่ากับ v2_schema_version() ใน supabase/schema_v2b.sql (ตรวจด้วย supabase/tests/check_schema.js)
-  const SCHEMA_VERSION = 28;
+  const SCHEMA_VERSION = 29;
   let schemaStale = false; // ฐานข้อมูลยังไม่ได้รันสคีมาล่าสุด → แสดงแถบเตือน
   async function checkSchemaVersion() {
     try {

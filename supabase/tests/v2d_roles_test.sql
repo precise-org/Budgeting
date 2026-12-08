@@ -430,7 +430,7 @@ select pg_temp.chk('ผู้คุมงบ','ยืนยันคำขอเ
 reset role;
 set role authenticated;
 select pg_temp.as_user(2);
-select pg_temp.chk('ผู้คุมงบ','สร้างคำขอเพิ่มงบเอง','no',pg_temp.try_save('change','newc_21',0,jsonb_build_object('budgetId','rb','state','draft','createdBy','00000000-0000-0000-0000-000000000002','lines','[]'::jsonb)));
+select pg_temp.chk('ผู้คุมงบ','สร้างคำขอเพิ่มงบแทนหน่วยงาน (หน่วยงานแจ้งผลที่อนุมัติแล้ว)','ok',pg_temp.try_save('change','newc_21',0,jsonb_build_object('budgetId','rb','state','draft','createdBy','00000000-0000-0000-0000-000000000002','lines','[]'::jsonb)));
 reset role;
 set role authenticated;
 select pg_temp.as_user(2);

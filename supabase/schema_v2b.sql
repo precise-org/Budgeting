@@ -783,8 +783,8 @@ begin
       if coalesce(p_budget ->> 'state', 'active') <> 'active' then
         raise exception 'ขอเพิ่มงบได้เฉพาะงบที่เปิดใช้แล้ว' using errcode = '42501';
       end if;
-      if not req_ok then
-        raise exception 'ขอเพิ่มงบได้เฉพาะเจ้าของงบ หรือธุรการที่ดูแลหน่วยงานของงบนั้น' using errcode = '42501';
+      if not (req_ok or can_verify) then   -- v29: ผู้คุมงบบันทึกแทนหน่วยงานได้ (หน่วยงานแจ้งผลที่อนุมัติแล้วมาทางผู้คุมงบ)
+        raise exception 'ขอเพิ่มงบได้เฉพาะเจ้าของงบ ธุรการที่ดูแลหน่วยงานของงบนั้น หรือผู้คุมงบ' using errcode = '42501';
       end if;
       return;
     end if;
@@ -794,9 +794,9 @@ begin
     end if;
     if st_o is distinct from st_n and st_o in ('draft', 'review', 'returned', 'approved', 'cancelled') then
       if not (
-        (st_o in ('draft', 'returned') and st_n = 'review' and req_ok)
+        (st_o in ('draft', 'returned') and st_n = 'review' and (req_ok or can_verify))
         or (st_o = 'review' and st_n in ('approved', 'returned') and can_verify)
-        or (st_o in ('draft', 'returned') and st_n = 'cancelled' and req_ok)   -- ยกเลิกได้เฉพาะร่าง / ส่งกลับ (ตอนรอตรวจ ผู้คุมงบใช้ "ส่งกลับ")
+        or (st_o in ('draft', 'returned') and st_n = 'cancelled' and (req_ok or can_verify))   -- ยกเลิกได้เฉพาะร่าง / ส่งกลับ (ตอนรอตรวจ ผู้คุมงบใช้ "ส่งกลับ")
       ) then
         raise exception 'เปลี่ยนสถานะคำขอเพิ่มงบจาก "%" เป็น "%" ไม่ได้ — ไม่ถูกขั้นตอน หรือไม่มีสิทธิ์', st_o, st_n using errcode = '42501';
       end if;
@@ -1080,6 +1080,6 @@ grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(time
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 28 $$;
+language sql immutable set search_path = public as $$ select 29 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;

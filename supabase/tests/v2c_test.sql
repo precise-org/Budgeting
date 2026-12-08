@@ -235,6 +235,13 @@ select pg_temp.ok(pg_temp.try_save('change', 'g1', 2, jsonb_build_object('budget
 select pg_temp.ok(pg_temp.try_save('change', 'g1', 3, jsonb_build_object('budgetId', 'cx', 'state', 'approved', 'lines', '[{"itemId":"i1","amount":999999}]'::jsonb)) like '%ยืนยันแล้วแก้ไม่ได้%', 'คำขอเพิ่มงบที่ยืนยันแล้วแก้ไม่ได้');
 select pg_temp.as_user(9);
 select pg_temp.ok(pg_temp.try_save('change', 'g2', 0, jsonb_build_object('budgetId', 'cx', 'state', 'draft', 'lines', '[]'::jsonb)) = 'OK', 'ธุรการขอเพิ่มงบแทน Business ได้');
+-- v29: ผู้คุมงบบันทึกเพิ่มงบแทนหน่วยงานได้ (หน่วยงานแจ้งผลที่อนุมัติแล้วมาทางผู้คุมงบ) · บัญชี / จัดซื้อยังทำไม่ได้
+select pg_temp.as_user(2);
+select pg_temp.ok(pg_temp.try_save('change', 'g3', 0, jsonb_build_object('budgetId', 'cx', 'state', 'draft', 'filedBy', '00000000-0000-0000-0000-000000000002', 'lines', '[{"itemId":"i1","amount":3000}]'::jsonb)) = 'OK', 'ผู้คุมงบบันทึกคำขอเพิ่มงบแทนหน่วยงานได้');
+select pg_temp.ok(pg_temp.try_save('change', 'g3', 1, jsonb_build_object('budgetId', 'cx', 'state', 'review', 'filedBy', '00000000-0000-0000-0000-000000000002', 'lines', '[{"itemId":"i1","amount":3000}]'::jsonb)) = 'OK', 'ผู้คุมงบแนบหลักฐานแล้วส่งยืนยัน (draft → review) ได้');
+select pg_temp.ok(pg_temp.try_save('change', 'g3', 2, jsonb_build_object('budgetId', 'cx', 'state', 'approved', 'filedBy', '00000000-0000-0000-0000-000000000002', 'lines', '[{"itemId":"i1","amount":3000}]'::jsonb)) = 'OK', 'ผู้คุมงบยืนยันเพิ่มงบที่บันทึกแทนหน่วยงานได้');
+select pg_temp.as_user(10);
+select pg_temp.ok(pg_temp.try_save('change', 'g4', 0, jsonb_build_object('budgetId', 'cx', 'state', 'draft', 'lines', '[{"itemId":"i1","amount":3000}]'::jsonb)) like '%ไม่มีสิทธิ์บันทึกเอกสารชนิดนี้%', 'บัญชีบันทึกคำขอเพิ่มงบไม่ได้');
 
 -- ================================================================ สวิตช์ปิดฉุกเฉิน
 reset role;
