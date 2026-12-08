@@ -67,8 +67,8 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
     ok(cells.every(([h, f]) => f === -1 || h === f), 'หน้าใบเบิก: ช่องท้ายตาราง (รวม) ตรงกับจำนวนคอลัมน์ — ' + JSON.stringify(cells));
     // รายงาน: ไม่มีแท็บบริษัทที่ลงทุน · ลิงก์เก่า by=investor → สรุปตามบริษัท
     await go('#/dashboard?year=all&by=investor');
-    const seg = await p.$$eval('#app .seg a', (a) => a.map((x) => x.textContent.trim()));
-    ok(!seg.includes('บริษัทที่ลงทุน') && seg.includes('บริษัท') && /บริษัทเจ้าของงบ/.test(await p.textContent('#app')), 'รายงาน: ไม่มีแท็บบริษัทที่ลงทุน (by=investor → ตามบริษัท) — ' + seg.join(' · '));
+    const rtxt = await p.textContent('#app');
+    ok(!/บริษัทที่ลงทุน/.test(rtxt) && /สรุปงบตามบริษัท/.test(rtxt), 'รายงาน: ไม่มีบริษัทที่ลงทุน · ลิงก์เก่า by=investor ยังเปิดหน้ารายงาน (สรุปงบตามบริษัท)');
     ok(errs.length === 0, 'biz: ไม่มี JS error ' + errs.join('|'));
     await ctx.close();
   }

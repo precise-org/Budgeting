@@ -57,6 +57,12 @@ const ROLES = [
   { key: 'Admin', email: 'admin@example.com',
     nav: ['งบประมาณ', 'ส่งออกข้อมูล (Excel)', 'รายงาน', 'ผู้ใช้', 'บทบาทและสิทธิ์', 'ข้อมูลหลัก', 'Log การทำงาน'], brief: true, sheets: 3,
     can: only('admin', 'master', 'export'),
+    sees: ['OPX-ACTIVE', 'OPX-REVIEW', 'CPX-ACTIVE', 'CPX-WAIT'] },
+  // บทบาทกำหนดเอง "ดูอย่างเดียว" (มีแค่ budget.view_all) — เห็นงบทุกใบในบริษัทที่ได้รับ + รายงาน แต่ทำอะไรไม่ได้เลย
+  // (เป็นผู้ดูแบบสรุป: หน้างบไม่แสดงประวัติ / ใบเบิกรายใบ · ไม่มีเมนูรายการเบิกใช้งบ)
+  { key: 'ดูอย่างเดียว', email: 'view@example.com',
+    nav: ['งบประมาณ', 'รายงาน'],
+    can: only(), brief: true,
     sees: ['OPX-ACTIVE', 'OPX-REVIEW', 'CPX-ACTIVE', 'CPX-WAIT'] }
 ];
 const ALL_CODES = ['OPX-ACTIVE', 'OPX-REVIEW', 'OPX-DRAFT', 'CPX-ACTIVE', 'CPX-WAIT'];
@@ -78,6 +84,8 @@ const ALL_CODES = ['OPX-ACTIVE', 'OPX-REVIEW', 'OPX-DRAFT', 'CPX-ACTIVE', 'CPX-W
   await mk('ctrl', 'ctrl@example.com', 'คุมงบ', 'controller');
   await mk('pur', 'pur@example.com', 'จัดซื้อ', 'purchasing');
   await mk('acc', 'acc@example.com', 'บัญชี', 'accountant');
+  await sql("insert into public.v2_roles (key, name, description, permissions, is_system) values ('viewer', 'ดูอย่างเดียว', '', array['budget.view_all'], false) on conflict (key) do update set permissions = excluded.permissions");
+  await mk('view', 'view@example.com', 'ผู้ดู', 'viewer');
   await sql("update public.v2_profiles set departments = $1, department = $2 where id = any($3::uuid[])", [['ฝ่าย'], 'ฝ่าย', [ids.biz, ids.ast]]);
 
   const now = new Date().toISOString(); const year = new Date().getFullYear();

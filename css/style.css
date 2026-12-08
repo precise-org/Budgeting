@@ -1125,6 +1125,64 @@ button.link { color: var(--brand); }
   .rr-panel-filters .input-wrap { min-width: 0; flex: 1 1 8rem; }
 }
 
+/* ---- หน้ารายงานการใช้งบประมาณ (#/dashboard) และแผนเทียบใช้จริงรายเดือน (#/dashboard/cashflow) — ใช้ .stat-tiles / .rr-panel + ส่วนเสริมด้านล่าง (token เท่านั้น) */
+.crumb { margin-bottom: var(--s-1); font-size: var(--fs-xs); color: var(--ink-soft); }
+.rp-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); padding: var(--s-4) var(--s-5); margin-bottom: var(--s-5); }
+.rp-filters .field { margin: 0; }
+.rp-filters.is-panel { padding: 0 28px 20px; margin: 0; }
+.rp-sec { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: var(--s-2) var(--s-4); margin: 0 0 var(--s-3); }
+.rp-sec h2 { margin: 0; font-size: var(--fs-h2); }
+.rp-sec .muted { font-size: var(--fs-xs); }
+.stat-tiles.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.stat-tile.is-warn { background: var(--warn-bg); }
+.stat-tile.is-ok { background: var(--ok-bg); }
+.stat-value.is-accent { color: var(--app-accent); }
+.stat-value.is-warn { color: var(--warn); }
+.stat-value.is-ok { color: var(--ok); }
+.stat-foot { width: 100%; margin-top: var(--s-1); padding-top: var(--s-2); border-top: 1px solid var(--line); font-size: var(--fs-xs); color: var(--ink-soft); }
+.type-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-5); margin-bottom: var(--s-5); }
+.type-cards.is-single { grid-template-columns: minmax(0, 1fr); }
+.type-card { padding: var(--s-5) var(--s-6); }
+.type-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2) var(--s-4); }
+.type-pct { font-family: var(--font-head); font-size: 36px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.type-card.is-CAPEX .type-pct, .type-card.is-CAPEX .lbl.is-used { color: var(--capex); }
+.type-card.is-CBS .type-pct, .type-card.is-CBS .lbl.is-used { color: var(--cbs); }
+.type-card.is-CAPEX .bar .used { background: var(--capex); }
+.type-card.is-CBS .bar .used { background: var(--cbs); }
+.type-card .bar { height: 14px; border-radius: 7px; margin: var(--s-5) 0 var(--s-4); }
+.type-vals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-3); }
+.type-vals > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.type-vals .lbl { font-size: var(--fs-xs); font-weight: 600; }
+.type-vals .lbl.is-warn { color: var(--warn); }
+.type-vals .lbl.is-ok { color: var(--ok); }
+.type-vals strong { font-family: var(--font-head); font-size: var(--fs-lg); font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.type-card .small-note { margin: var(--s-4) 0 0; padding-top: var(--s-3); border-top: 1px solid var(--line); }
+.rp-table td { vertical-align: middle; }
+.rp-table tr.co-row td { background: var(--paper); }
+.rp-table tr.dept-row td:first-child { padding-left: 64px; }
+.rp-table .num.is-ok { color: var(--ok); }
+.rp-table tfoot td { background: var(--surface-2); font-weight: 600; font-variant-numeric: tabular-nums; }
+.rp-table tfoot tr.rp-note td { background: var(--surface); font-weight: 400; font-size: var(--fs-xs); }
+.rp-name { display: flex; align-items: center; gap: var(--s-3); }
+.rp-toggle { min-width: 30px; transition: transform .15s; }
+.rp-toggle[aria-expanded="false"] { transform: rotate(-90deg); }
+.rp-foot { display: flex; justify-content: space-between; flex-wrap: wrap; gap: var(--s-2) var(--s-4); font-size: var(--fs-xs); }
+.rp-banner { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--s-4); padding: var(--s-5) var(--s-6); background: var(--brand-soft); border: 1px solid var(--line); border-radius: var(--radius); }
+.rp-banner h2 { margin: 0 0 var(--s-1); font-size: var(--fs-md); }
+.rp-banner p { margin: 0; }
+@media (max-width: 1100px) {
+  .stat-tiles.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .type-cards { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .rp-filters, .stat-tiles.cols-3 { grid-template-columns: minmax(0, 1fr); }
+  .rp-filters.is-panel { padding: 0 var(--s-4) var(--s-4); }
+  .type-card, .rp-banner { padding: var(--s-4); }
+  .type-pct { font-size: 28px; }
+  .type-vals { grid-template-columns: minmax(0, 1fr); }
+  .rp-table tr.dept-row td:first-child { padding-left: var(--s-6); }
+}
+
 .budget-table td:nth-child(5) { min-width: 7.5rem; }
 
 .budget-table .b-name { max-width: 16rem; }
