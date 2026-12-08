@@ -3913,11 +3913,6 @@
   }
   /** หัวคอลัมน์เดือน: ป้าย "ผ่านแล้ว" / "เดือนนี้" */
   const cfHead = (ym, cur) => '<th class="num">' + esc(monthLabel(ym)) + (ym < cur ? '<div class="muted small-note">ผ่านแล้ว</div>' : ym === cur ? '<div class="muted small-note">เดือนนี้</div>' : '') + '</th>';
-  /** คำอธิบายวิธีใช้ (ขึ้นในหน้าวางแผน) */
-  const CF_HELP = '<details class="alert info"><summary><strong>วิธีทำงานของ Plan Cashflow</strong></summary><ol class="small-note">' +
-    '<li>Business เจ้าของงบต้องวางแผนการใช้เงินของ<strong>งบทั้งก้อน</strong>ลงในแต่ละเดือนให้ <strong>ครบวงเงิน ก่อนส่ง Memo ขอเปิดใช้งบ</strong> (ระบบบังคับ) — <strong>ไม่ต้องแยกเป็น Item</strong> มองเป็นงบก้อนใหญ่ · วางได้ตั้งแต่ผู้คุมงบลงงบให้</li>' +
-    '<li>เมื่อเริ่มใช้จริงและ<strong>ผ่านเดือนไปแล้ว</strong> เดือนนั้นจะมียอด <strong>ใช้จริง (Actual)</strong> แสดงเทียบกับแผนเดิม (แผนเดิมไม่ถูกลบ) และ<strong>แก้ของเดือนที่ผ่านมาไม่ได้แล้ว</strong></li>' +
-    '<li>ถ้า Actual ไม่ตรงกับแผน ยอด (ใช้จริง + แผนที่เหลือ) จะไม่เท่ากับวงเงินงบ — Business ต้อง<strong>ปรับแผนของเดือนปัจจุบันและเดือนถัดไป</strong>ให้ครบวงเงินอีกครั้ง ทำเรื่อยๆ จนงบหมด</li></ol></details>';
   /** ตารางสรุป Plan Cashflow ในหน้ารายละเอียดงบ */
   function cashflowSummary(b) {
     const n = cfNumbers(b);
@@ -3939,7 +3934,7 @@
   /** สัดส่วน % (ทศนิยม 2 ตำแหน่ง) */
   const pct = (part, whole) => (whole > 0 ? Math.round((part / whole) * 10000) / 100 : 0).toFixed(2) + '%';
 
-  /** หน้าวาง / ปรับ Plan Cashflow: การ์ดตัวเลข · สัดส่วนการจัดสรรงบ · การ์ดรายเดือนครึ่งปีละ 6 เดือน (ดู docs/STYLE.md → Plan Cashflow) */
+  /** หน้าวาง / ปรับ Plan Cashflow: การ์ดตัวเลข · สัดส่วนการจัดสรรงบ · ตารางรายเดือน (เดือน / แผน / ใช้จริง / สถานะ — ดู docs/STYLE.md → Plan Cashflow) */
   function viewCashflow(id) {
     const b = budgetById(id);
     if (!b) return notFound();
@@ -3948,29 +3943,31 @@
     const n = cfNumbers(b);
     const used = round2(n.pastActual + n.futurePlan);
     const planned = n.months.filter((ym) => (ym < n.cur ? n.plan[ym] : n.plan[ym] > 0)).length;
-    const monthCard = (ym) => {
+    const STATUS = { plan: ['มีแผนแล้ว', 'badge plan'], none: ['ยังไม่วางแผน', 'badge'], past: ['ผ่านแล้ว', 'badge closed'] };
+    const statusBadge = (k) => '<span class="' + STATUS[k][1] + '" data-status>' + STATUS[k][0] + '</span>';
+    const monthRow = (ym) => {
       const past = ym < n.cur, planV = n.plan[ym] || 0, act = n.actual[ym] || 0;
-      const tag = past ? 'ผ่านแล้ว' : planV ? 'มีแผน' : ym === n.cur ? 'เดือนนี้' : '';
-      return '<div class="cf-month' + (past ? ' is-past' : '') + (planV ? ' has-plan' : '') + '" data-month="' + ym + '">' +
-        '<div class="cf-month-head"><strong>' + esc(monthLabel(ym)) + '</strong><span class="cf-tag" data-tag>' + tag + '</span></div>' +
-        '<label class="muted small-note" for="cf-' + ym + '">แผน (บาท)</label>' +
-        (past ? '<div class="cf-plan-ro" id="cf-' + ym + '">' + (planV ? money(planV) : '<span class="muted">ไม่มีแผน</span>') + '</div>'
-          : '<input id="cf-' + ym + '" name="cf" data-ym="' + ym + '" type="number" min="0" step="0.01" placeholder="ยังไม่ระบุ" value="' + (planV || '') + '">') +
-        '<div class="cf-month-actual"><span>ใช้จริง</span><strong>' + (act ? money(act) : '<span class="muted">—</span>') + '</strong></div></div>';
+      const half = (Number(ym.slice(5)) <= 6 ? 'ครึ่งปีแรก' : 'ครึ่งปีหลัง') + (ym === n.cur ? ' · เดือนนี้' : '');
+      return '<tr class="cf-row' + (past ? ' is-past' : '') + (planV ? ' has-plan' : '') + '" data-month="' + ym + '" data-plan="' + planV + '">' +
+        '<td><strong class="cf-month-name">' + esc(monthLabel(ym)) + '</strong><div class="muted small-note">' + half + '</div></td>' +
+        '<td class="num">' +
+          (past ? '<div class="cf-plan-ro" id="cf-' + ym + '">' + (planV ? money(planV) : '<span class="muted">ไม่มีแผน</span>') + '</div>'
+            : '<input id="cf-' + ym + '" name="cf" aria-label="แผน ' + esc(monthLabel(ym)) + ' (บาท)" data-ym="' + ym + '" type="number" min="0" step="0.01" placeholder="ยังไม่ระบุ" value="' + (planV || '') + '">') + '</td>' +
+        '<td class="num">' + (act ? money(act) : '<span class="muted">—</span>') + '</td>' +
+        '<td>' + statusBadge(past ? 'past' : planV ? 'plan' : 'none') + '</td></tr>';
     };
-    const groups = [];
-    for (let i = 0; i < n.months.length; i += 6) groups.push(n.months.slice(i, i + 6));
-    const groupHtml = groups.map((g) => {
-      const y = g[0].slice(0, 4), first = Number(g[0].slice(5)) - 1, last = Number(g[g.length - 1].slice(5)) - 1;
-      const yr = Number(y) === Number(b.fiscalYear) ? '' : ' ' + (Number(y) + 543);
-      return '<div class="cf-group-head"><strong>' + TH_MONTH_FULL[first] + ' – ' + TH_MONTH_FULL[last] + yr + '</strong><span class="muted">' + (first === 0 ? 'ครึ่งปีแรก' : 'ครึ่งปีหลัง') + yr + '</span></div>' +
-        '<div class="cf-grid">' + g.map(monthCard).join('') + '</div>';
-    }).join('');
+    const totalPlanAll = round2(n.months.reduce((sum, ym) => sum + (n.plan[ym] || 0), 0));
+    const totalActualAll = round2(n.months.reduce((sum, ym) => sum + (n.actual[ym] || 0), 0));
+    const planTable = '<div class="cf-table-wrap"><table class="rr-data-table cf-plan-table"><thead><tr><th>เดือน / ปี</th><th class="num">แผนรายเดือน (บาท)</th><th class="num">ใช้จริง / Actual (บาท)</th><th>สถานะการวางแผน</th></tr></thead><tbody>' +
+      n.months.map(monthRow).join('') + '</tbody>' +
+      '<tfoot><tr class="cf-total"><td><strong>รวมแผนที่ระบุ</strong><div class="muted small-note">ยังไม่รวมเดือนที่เว้นว่าง</div></td>' +
+      '<td class="num"><strong class="cf-share-used" data-plan-total>' + money(totalPlanAll) + '</strong></td>' +
+      '<td class="num">' + (totalActualAll ? '<strong>' + money(totalActualAll) + '</strong>' : '<span class="muted">—</span>') + '</td>' +
+      '<td><strong class="small-note cf-share-used"><span data-filled>' + planned + '</span> จาก ' + n.months.length + ' เดือน</strong></td></tr></tfoot></table></div>';
     const tile = (cls, label, value, sub, attr) => '<div class="stat-tile' + cls + '"><div class="stat-head"><span class="stat-label">' + label + '</span><span class="stat-unit">บาท</span></div>' +
       '<div class="stat-value"' + (attr || '') + '>' + value + '</div><div class="stat-sub">' + sub + '</div></div>';
     return '<div class="page-head"><div><h1>แผน Cashflow ' + esc(b.code) + '</h1><div class="page-sub">โครงการ: ' + esc(b.name) + '</div></div>' +
       '<div class="stat-tile cf-year"><span class="stat-label">ปีแผน Cashflow</span><span class="stat-value">' + (Number(b.fiscalYear) + 543) + '</span></div></div>' +
-      CF_HELP +
       '<div id="formError"></div>' +
       '<form id="cashflowForm" data-id="' + b.id + '" data-total="' + n.total + '" data-past="' + n.pastActual + '">' +
       '<div class="stat-tiles">' +
@@ -3985,7 +3982,7 @@
       '<section class="card cf-plan"><div class="cf-plan-head"><div><h2>กรอกแผนรายเดือน</h2><p class="muted small-note">ระบุยอดแผนเป็นบาท · เว้นว่างได้หากยังไม่ได้วางแผน</p></div>' +
         '<div class="actions"><button type="button" class="btn" data-spread title="แบ่งยอดที่ยังไม่ได้วางแผนเท่าๆ กันในเดือนที่เหลือของปีงบ (เดือนที่ผ่านมาแล้วไม่ถูกแตะ)">กระจายยอดที่เหลือเท่า ๆ กัน</button><button type="button" class="btn" data-clear>ล้างแผน</button></div></div>' +
         '<div class="cf-note"><strong>หมายเหตุ</strong> เดือนที่ผ่านมาแก้ไขแผนไม่ได้ · ยอดใช้จริง (Actual) แสดงยอดตัดงบจริงของเดือนนั้น</div>' +
-        groupHtml +
+        planTable +
         '<div class="cf-foot"><span class="muted small-note">— ยังไม่มียอดใช้จริงในเดือนนั้น</span><strong class="small-note cf-share-used">กรอกแผนแล้ว <span data-filled>' + planned + '</span> จาก ' + n.months.length + ' เดือน</strong></div></section>' +
       '<div class="card form-bar"><p class="muted bar-hint">ตรวจสอบยอดแผนและวงเงินคงเหลือก่อนบันทึก</p><div class="actions"><a class="btn" data-back href="#/budget/' + b.id + '">ยกเลิก</a><button class="btn primary" type="submit">บันทึก Plan Cashflow</button></div></div></form>';
   }
@@ -4007,15 +4004,20 @@
       form.querySelector('[data-share-used]').textContent = pct(usedNow, total);
       form.querySelector('[data-share-left]').textContent = pct(Math.max(0, left), total);
       form.querySelector('[data-bar]').style.width = Math.min(100, total > 0 ? (usedNow / total) * 100 : 0) + '%';
-      let filled = form.querySelectorAll('.cf-month.is-past.has-plan').length;
+      let filled = form.querySelectorAll('.cf-row.is-past.has-plan').length;
+      let planAll = Array.from(form.querySelectorAll('.cf-row.is-past')).reduce((sum, r) => sum + Number(r.dataset.plan || 0), 0);
       inputs().forEach((i) => {
         const has = Number(i.value || 0) > 0;
         if (has) filled++;
-        const card = i.closest('.cf-month');
-        card.classList.toggle('has-plan', has);
-        card.querySelector('[data-tag]').textContent = has ? 'มีแผน' : (i.dataset.ym === curYm() ? 'เดือนนี้' : '');
+        planAll += Number(i.value || 0);
+        const row = i.closest('.cf-row');
+        row.classList.toggle('has-plan', has);
+        const st = row.querySelector('[data-status]');
+        st.className = has ? 'badge plan' : 'badge';
+        st.textContent = has ? 'มีแผนแล้ว' : 'ยังไม่วางแผน';
       });
-      form.querySelector('[data-filled]').textContent = filled;
+      form.querySelector('[data-plan-total]').textContent = money(round2(planAll));
+      form.querySelectorAll('[data-filled]').forEach((el) => { el.textContent = filled; });
     };
     form.addEventListener('input', recalc);
     form.addEventListener('click', (e) => {

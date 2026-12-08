@@ -82,13 +82,14 @@ const FY = Number(CUR.slice(0, 4));
     ok(/PA/.test(await txt(p, '#app')), 'biz: งบ pa ขึ้นในงาน Plan Cashflow ที่ต้องทำ');
     await go('#/budget/pa/cashflow');
     ok(!!(await p.$('#cashflowForm')), 'biz: หน้าวางแผนเป็นก้อนเดียว (ไม่แยก Item)');
-    // หน้าตาตามแบบ: การ์ดปี (พ.ศ.) · 4 การ์ดตัวเลข · แถบสัดส่วน · การ์ดรายเดือนครึ่งปีละ 6 · แถบบันทึก
+    // หน้าตาตามแบบ: การ์ดปี (พ.ศ.) · 4 การ์ดตัวเลข · แถบสัดส่วน · ตารางรายเดือน · แถบบันทึก
     ok((await txt(p, '.cf-year')).includes(String(FY + 543)), 'ui: การ์ดปีแผน Cashflow แสดงปี พ.ศ. ' + (FY + 543));
     ok((await p.$$('.stat-tiles .stat-tile')).length === 4 && !!(await p.$('.stat-tile.is-brand [data-left]')), 'ui: 4 การ์ดตัวเลข (ช่อง "ยังไม่ได้วางแผน" เป็นการ์ดเด่น)');
     ok(!!(await p.$('.cf-share .bar .plan')) && /สัดส่วนการจัดสรรงบ/.test(await txt(p, '.cf-share')), 'ui: มีแถบสัดส่วนการจัดสรรงบ');
-    ok((await p.$$('.cf-grid')).length === 2 && (await p.$$('.cf-grid .cf-month')).length === 12 && /ครึ่งปีแรก/.test(await txt(p, '.cf-plan')) && /ครึ่งปีหลัง/.test(await txt(p, '.cf-plan')), 'ui: การ์ดรายเดือน 12 เดือน แบ่ง 2 กลุ่ม (ครึ่งปีแรก / ครึ่งปีหลัง)');
+    ok((await p.$$('table.cf-plan-table tbody tr.cf-row')).length === 12 && (await p.$$eval('.cf-plan-table thead th', (e) => e.map((x) => x.textContent.trim()))).join('|') === 'เดือน / ปี|แผนรายเดือน (บาท)|ใช้จริง / Actual (บาท)|สถานะการวางแผน' && /ครึ่งปีแรก/.test(await txt(p, '.cf-plan')) && /ครึ่งปีหลัง/.test(await txt(p, '.cf-plan')), 'ui: ตารางรายเดือน 12 แถว คอลัมน์ เดือน / แผน / ใช้จริง / สถานะ (บอกครึ่งปีแรก / หลังใต้ชื่อเดือน)');
+    ok(/รวมแผนที่ระบุ/.test(await txt(p, '.cf-plan-table tfoot')) && /0 ?จาก ?12 ?เดือน/.test(await txt(p, '.cf-plan-table tfoot')) && !(await p.$('.cf-grid, .cf-month, details.alert.info')), 'ui: แถวรวมท้ายตาราง "รวมแผนที่ระบุ" · ไม่มีการ์ดรายเดือนแบบเก่า / กล่องคำอธิบายวิธีใช้');
     ok(/กรอกแผนแล้ว 0 จาก 12 เดือน/.test(await txt(p, '.cf-foot')), 'ui: สรุปจำนวนเดือนที่กรอกแล้ว — ' + (await txt(p, '.cf-foot')));
-    ok((await p.$$('.cf-month.is-past')).length === Number(CUR.slice(5)) - 1, 'ui: เดือนที่ผ่านมาแล้วเป็นการ์ด "ผ่านแล้ว" (แก้ไม่ได้)');
+    ok((await p.$$('.cf-row.is-past')).length === Number(CUR.slice(5)) - 1 && (await p.$$eval('.cf-row.is-past [data-status]', (e) => e.every((x) => x.textContent === 'ผ่านแล้ว'))), 'ui: เดือนที่ผ่านมาแล้วเป็นแถว "ผ่านแล้ว" (แก้ไม่ได้)');
     ok(!!(await p.$('.form-bar button[type=submit]')), 'ui: แถบล่างมีปุ่มยกเลิก / บันทึก');
     ok((await p.$$('input[name=cf]')).length >= 1, 'biz: มีช่องกรอกแผนรายเดือน');
     ok((await p.$$eval('input[name=cf]', (e, c) => e.filter((i) => i.dataset.ym < c).length, CUR)) === 0, 'biz: เดือนที่ผ่านมาแล้วไม่มีช่องกรอก');
@@ -98,6 +99,10 @@ const FY = Number(CUR.slice(0, 4));
     await p.waitForTimeout(500);
     ok(!(await cfOf('pa')).cf && /pa\/cashflow/.test(await p.evaluate(() => location.hash)), 'biz: แผนเกินวงเงินบันทึกไม่ได้');
     // วางบางส่วน แล้วแบ่งที่เหลือเท่าๆ กัน → ครบวงเงิน
+    await p.fill('input[name=cf][data-ym="' + CUR + '"]', '200000');
+    ok(/มีแผนแล้ว/.test(await txt(p, '.cf-row[data-month="' + CUR + '"] [data-status]')) && !!(await p.$('.cf-row[data-month="' + CUR + '"] .badge.plan')) && /200,000\.00/.test(await txt(p, '[data-plan-total]')) && /1 ?จาก ?12/.test(await txt(p, '.cf-plan-table tfoot')), 'ui: กรอกแผนแล้วป้ายสถานะเป็น "มีแผนแล้ว" · รวมแผนและจำนวนเดือนอัปเดตสด');
+    await p.fill('input[name=cf][data-ym="' + CUR + '"]', '');
+    ok(/ยังไม่วางแผน/.test(await txt(p, '.cf-row[data-month="' + CUR + '"] [data-status]')) && /^0\.00$/.test(await txt(p, '[data-plan-total]')), 'ui: ล้างช่องแล้วกลับเป็น "ยังไม่วางแผน" · รวมแผน 0.00');
     await p.fill('input[name=cf][data-ym="' + CUR + '"]', '200000');
     if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT, fullPage: true });
     await p.click('[data-spread]');

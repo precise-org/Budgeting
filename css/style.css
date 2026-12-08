@@ -839,19 +839,20 @@ input.locked { background: var(--surface-2, #f3f4f6); color: var(--muted, #6b728
 .cf-plan-head h2 { margin: 0 0 var(--s-1); }
 .cf-plan-head .small-note { margin: 0; }
 .cf-note { margin: var(--s-3) 0 var(--s-2); padding: var(--s-2) var(--s-3); border-radius: var(--radius-sm); background: var(--brand-soft); font-size: var(--fs-sm); }
-.cf-group-head { display: flex; justify-content: space-between; gap: var(--s-2); margin: var(--s-4) 0 var(--s-2); font-size: var(--fs-sm); }
-.cf-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--s-3); }
-.cf-month { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: var(--s-3) var(--s-4); border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
-.cf-month.has-plan { background: var(--brand-soft); border-color: var(--line-strong); }
-.cf-month.is-past { background: var(--surface-2); }
-.cf-month-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s-1); }
-.cf-tag { font-size: var(--fs-xs); font-weight: 600; color: var(--brand); }
-.cf-month input { width: 100%; text-align: right; }
+.cf-table-wrap { margin-top: var(--s-3); border: 1px solid var(--line); border-radius: var(--radius); overflow-x: auto; }
+.cf-plan-table { min-width: 44rem; }
+.cf-plan-table th.num, .cf-plan-table td.num { text-align: right; }
+.cf-plan-table td { vertical-align: middle; padding-top: 12px; padding-bottom: 12px; }
+.cf-plan-table tbody tr:last-child td { border-bottom: 0; }
+.cf-plan-table .small-note { margin: 0; }
+.cf-plan-table td.num { font-variant-numeric: tabular-nums; }
+.cf-plan-table input { display: block; width: 100%; max-width: 22rem; margin-left: auto; text-align: right; }
 .cf-plan-ro { min-height: 37px; display: flex; align-items: center; justify-content: flex-end; font-variant-numeric: tabular-nums; font-weight: 600; }
-.cf-month-actual { display: flex; justify-content: space-between; gap: var(--s-2); font-size: var(--fs-sm); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.cf-row.is-past td { background: var(--surface-2); }
+.cf-plan-table tfoot td { padding-top: 16px; padding-bottom: 16px; background: var(--brand-soft); border-top: 1px solid var(--line-strong); border-bottom: 0; }
+.cf-total [data-plan-total] { font-size: var(--fs-md); }
+.badge.plan { background: var(--brand-soft); color: var(--brand); }
 .cf-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s-2); margin-top: var(--s-4); }
-@media (max-width: 1100px) { .cf-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .cf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .cf-table td, .cf-table th { white-space: nowrap; }
 .cf-table tr > :first-child { position: sticky; left: 0; background: var(--surface, #fff); z-index: 1; }
 .cf-table thead tr > :first-child { background: var(--surface-2, #f8fafc); }
