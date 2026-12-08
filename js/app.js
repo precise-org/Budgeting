@@ -1317,6 +1317,30 @@
     return { approved, used, reserved, remaining: round2(approved - used - reserved) };
   }
 
+  /** ส่วนของใบเบิกนี้ที่ทำให้งบ (ทั้งงบ) ถูกตัด / จองอยู่ — ใช้แยกใบนี้ออกเพื่อหา "คงเหลือก่อนรายการนี้" */
+  function reqContrib(r) {
+    if (!r || !['memo', 'pending', 'approved', 'closed'].includes(r.status) || !(r.amount > 0)) return { used: 0, reserved: 0 };
+    if (isReserving(r)) return { used: 0, reserved: round2(r.amount) };
+    const cut = cutTotal(r);
+    return { used: round2(cut), reserved: r.status === 'approved' ? round2(Math.max(r.amount - cut, 0)) : 0 };
+  }
+  const kvList = (rows) => '<dl class="kv compact">' + rows.map((x) => '<dt>' + x[0] + '</dt><dd' + (x[2] ? ' class="' + x[2] + '"' : '') + '>' + x[1] + '</dd>').join('') + '</dl>';
+  /**
+   * สรุปงบของทั้งโครงการ สำหรับทุกหน้าที่เกี่ยวกับการใช้งบ / เพิ่มงบ (ทุกบทบาทเห็น): วงเงินทั้งหมด · ตัดแล้ว · จองไว้ · คงเหลือก่อนรายการนี้ · ยอดของรายการนี้ · ประมาณการคงเหลือหลังรายการ
+   * o = { own: {used, reserved} (ส่วนของเอกสารนี้ที่นับอยู่แล้ว — แยกออก), total (วงเงินก่อนรายการนี้), totalAfter, label, amount, delta (บวก = คงเหลือเพิ่ม · ลบ = คงเหลือลด), afterLabel }
+   */
+  function budgetSummary(b, o) {
+    const u = usage(b), own = o.own || { used: 0, reserved: 0 };
+    const total = round2(o.total != null ? o.total : u.approved);
+    const used = round2(u.used - own.used), other = round2(u.reserved - own.reserved);
+    const before = round2(total - used - other);
+    const rows = [['วงเงินงบทั้งหมด', moneyCell(total)]];
+    if (o.totalAfter != null) rows.push(['วงเงินงบหลังเพิ่ม', moneyCell(o.totalAfter)]);
+    rows.push(['ตัดงบแล้ว', moneyCell(used)], ['จองไว้ (รายการอื่นที่ยังไม่ตัดงบ)', moneyCell(other)], ['งบคงเหลือก่อนรายการนี้', moneyCell(before)],
+      [o.label, moneyCell(o.amount)], [o.afterLabel, moneyCell(round2(before + o.delta)), 'big']);
+    return kvList(rows);
+  }
+
   /** ทั้ง CAPEX และ OPEX ต้องผ่านผู้คุมงบตรวจสอบก่อนออกใบเบิกใช้งบ */
   function stepsFor(budget) {
     return [{ key: 'ctl', label: 'ผู้คุมงบตรวจสอบ', role: 'controller', status: 'waiting' }];
@@ -5787,6 +5811,12 @@
         '<div class="muted small-note" style="margin:.4rem 0 0">ตัดงบแล้ว ' + money(cut) + (r.status === 'closed' ? ' · ปิดยอดแล้ว' : ' · ยังจองไว้ ' + money(Math.max(0, round2(r.amount - cut)))) + '</div></div>';
     }
     side += '</div>';
+    if (b) {
+      const closedReq = r.status === 'closed', dead = r.status === 'rejected' || r.status === 'cancelled' || r.status === 'draft';
+      side += '<div class="card"><h3 class="side-title">สรุปงบ <a href="#/budget/' + b.id + '">' + esc(b.code) + '</a></h3>' +
+        budgetSummary(b, { own: reqContrib(r), label: closedReq ? 'ตัดงบจริง (ปิดยอดแล้ว)' : 'ยอดที่ขอเบิก' + (dead ? ' (ยังไม่ถูกจอง)' : ''), amount: closedReq ? cutTotal(r) : r.amount,
+          delta: -(closedReq ? cutTotal(r) : r.amount), afterLabel: closedReq ? 'คงเหลือหลังปิดยอด' : dead ? 'ประมาณการคงเหลือ (ถ้าอนุมัติ)' : 'ประมาณการคงเหลือหลังตัดงบสำเร็จ' }) + '</div>';
+    }
 
     const tl = (cls, title, sub, note) => '<li class="' + cls + '"><span class="tl-dot"></span><div><strong>' + title + '</strong>' +
       (sub ? '<div class="muted">' + sub + '</div>' : '') + (note ? '<div class="tl-note">“' + esc(note) + '”</div>' : '') + '</div></li>';
@@ -6967,6 +6997,8 @@
           '<tbody id="chRows">' + lines.map((l) => changeLineRow(b, l)).join('') + '</tbody></table></div>' +
           '<template id="chTpl">' + changeLineRow(b, { itemId: (ledgerItems(b)[0] || {}).id }) + '</template>' +
           '<div class="actions table-actions"><button type="button" class="btn small" id="addCh">+ เพิ่มบรรทัด</button><span class="muted">รวมขอเพิ่ม <strong id="chTotal">0.00</strong> บาท</span></div>') +
+      '<div id="chSummary"><h3 class="side-title">สรุปงบ ' + esc(b.code) + '</h3>' +
+      budgetSummary(b, { totalAfter: budgetTotal(b), label: 'ขอเพิ่มงบครั้งนี้', amount: 0, delta: 0, afterLabel: 'ประมาณการคงเหลือหลังเพิ่มงบ' }) + '</div>' +
       '<div class="actions"><button class="btn primary" type="submit">บันทึกร่าง</button><a class="btn" data-back href="#/budget/' + b.id + '">ยกเลิก</a></div></form>';
   }
 
@@ -6984,6 +7016,17 @@
       });
       document.getElementById('chTotal').textContent = money(t);
     };
+    // สรุปงบสด: ยอดที่ขอเพิ่มเปลี่ยนตามที่กรอก (วงเงินหลังเพิ่ม / ประมาณการคงเหลือหลังเพิ่มงบ)
+    const sumBox = document.getElementById('chSummary');
+    const liveSummary = () => {
+      let add = 0;
+      if (form.elements.projAdd) add = Number(form.elements.projAdd.value || 0);
+      else Array.from(form.querySelectorAll('[name="chAmount"]')).forEach((i) => { add += Number(i.value || 0); });
+      add = round2(add);
+      sumBox.innerHTML = '<h3 class="side-title">สรุปงบ ' + esc(b.code) + '</h3>' +
+        budgetSummary(b, { totalAfter: round2(budgetTotal(b) + add), label: 'ขอเพิ่มงบครั้งนี้', amount: add, delta: add, afterLabel: 'ประมาณการคงเหลือหลังเพิ่มงบ' });
+    };
+    if (sumBox) { form.addEventListener('input', liveSummary); form.addEventListener('change', liveSummary); }
     if (rows) {
       document.getElementById('addCh').addEventListener('click', () => { rows.insertAdjacentHTML('beforeend', document.getElementById('chTpl').innerHTML); recalc(); });
       rows.addEventListener('click', (e) => { if (e.target.matches('[data-remove-ch]') && rows.rows.length > 1) { e.target.closest('tr').remove(); recalc(); } });
@@ -7073,7 +7116,9 @@
     }
     main += '</section>';
     let side = '<div class="card total-card"><span class="muted">ขอเพิ่มงบ</span><div class="total-amount">+' + money(changeTotal(c)) + ' <small>บาท</small></div>' +
-      '<dl class="kv compact"><dt>งบปัจจุบันของโครงการ</dt><dd>' + money(budgetTotal(b)) + '</dd><dt>หลังเพิ่ม</dt><dd>' + money(round2(budgetTotal(b) + changeTotal(c))) + '</dd></dl></div>';
+      '</div><div class="card"><h3 class="side-title">สรุปงบ <a href="#/budget/' + b.id + '">' + esc(b.code) + '</a></h3>' +
+      budgetSummary(b, { total: round2(budgetTotal(b) - (c.state === 'approved' ? changeTotal(c) : 0)), totalAfter: round2(budgetTotal(b) + (c.state === 'approved' ? 0 : changeTotal(c))),
+        label: 'ขอเพิ่มงบ', amount: changeTotal(c), delta: changeTotal(c), afterLabel: c.state === 'approved' ? 'คงเหลือหลังเพิ่มงบ' : 'ประมาณการคงเหลือหลังเพิ่มงบ' }) + '</div>';
     if (c.state === 'review' && can('budget.verify')) {
       side += '<div class="card decision"><h3 class="side-title">' + ap.verify + 'และเพิ่มงบ</h3><form id="verifyChange" data-id="' + c.id + '">' +
         '<label class="field"><span>หมายเหตุ (จำเป็นเมื่อส่งกลับ)</span><textarea name="comment" rows="3"></textarea></label>' +
@@ -7191,13 +7236,15 @@
       '<label class="field"><span>ไปยัง</span><div class="select-wrap"><select name="to" required><option value="">— เลือก —</option>' + itemSelectOptions(to) + '</select></div></label>' +
       '<label class="field"><span>จำนวนเงิน (รวม VAT)</span><input name="amount" type="number" min="0.01" step="0.01" class="right" required value="' + esc(params.get('amount') || '') + '"></label>' +
       '<label class="field"><span>เหตุผล</span><input name="reason" required></label>' +
-      '<div class="field full"><button class="btn primary" type="submit">โยกงบ</button></div></form></section>' +
+      '<div class="field full"><button class="btn primary" type="submit">โยกงบ</button></div></form>' +
+      '<div id="mvSummary"></div></section>' +
       '<section class="card form-section"><div class="section-head"><h2 class="section-title"><span class="step">2</span>ลดงบ</h2></div>' +
       '<p class="muted small-note">เช่น ซื้อได้ถูกกว่างบ โครงการยกเลิก/เลื่อน หรือผู้บริหารสั่งตัดงบ — ลดได้ไม่เกินยอดคงเหลือ (ยอดที่ใช้/จองแล้วลดไม่ได้)</p>' +
       '<form id="cutBudgetForm" class="form-grid"><label class="field"><span>รายการ</span><div class="select-wrap"><select name="target" required><option value="">— เลือก —</option>' + itemSelectOptions(from) + '</select></div></label>' +
       '<label class="field"><span>ลดลง (รวม VAT)</span><input name="amount" type="number" min="0.01" step="0.01" class="right" required></label>' +
       '<label class="field full"><span>เหตุผล</span><input name="reason" required></label>' +
-      '<div class="field full"><button class="btn bad" type="submit">ลดงบ</button></div></form></section>' +
+      '<div class="field full"><button class="btn bad" type="submit">ลดงบ</button></div></form>' +
+      '<div id="cutSummary"></div></section>' +
       '<section class="card form-section"><div class="section-head"><h2 class="section-title">การโยก / ลดงบล่าสุด' + (ctx ? ' ของงบนี้' : '') + '</h2></div>' +
       (recent.length ? '<div class="table-wrap"><table><thead><tr><th>เมื่อ</th><th>รายการ</th><th>รายละเอียด</th><th>โดย</th></tr></thead><tbody>' +
         recent.map((x) => '<tr><td class="nowrap">' + fmtDate(x.at) + '</td><td>' + esc(x.action) + '</td><td>' + esc(x.detail) + '</td><td class="nowrap">' + esc(userName(x.by)) + '</td></tr>').join('') +
@@ -7219,6 +7266,29 @@
     };
     mv.elements.from.addEventListener('change', syncTo);
     syncTo();
+    // สรุปงบของรายการต้นทาง / ปลายทาง (ตัวเลขสด: วงเงิน · ตัดแล้ว · จองไว้ · คงเหลือก่อน · ยอดโยก · คงเหลือหลังโยก)
+    const itemSummary = (x, signedAmount, label) => {
+      const u = usage(x.b, x.it.id), amt = round2(signedAmount);
+      return '<h3 class="side-title">' + esc(label) + ' ' + esc(x.b.code) + (x.b.structure === 'project' ? '' : ' / ' + esc(x.it.code)) + '</h3>' +
+        kvList([['วงเงินก่อนปรับ', moneyCell(u.approved)], ['ตัดงบแล้ว', moneyCell(u.used)], ['จองไว้ (ยังไม่ตัดงบ)', moneyCell(u.reserved)], ['คงเหลือก่อนปรับ', moneyCell(u.remaining)],
+          [amt < 0 ? 'โยกออก / ลดลง' : 'โยกเข้า', moneyCell(Math.abs(amt))], ['วงเงินหลังปรับ', moneyCell(round2(u.approved + amt))], ['คงเหลือหลังปรับ', moneyCell(round2(u.remaining + amt)), 'big']]);
+    };
+    const mvBox = document.getElementById('mvSummary');
+    const liveMove = () => {
+      const f = mv.elements, amount = round2(f.amount.value);
+      const src = f.from.value ? pick(f.from.value) : null, dst = f.to.value ? pick(f.to.value) : null;
+      mvBox.innerHTML = [src && src.it ? '<div>' + itemSummary(src, -amount, 'ต้นทาง') + '</div>' : '', dst && dst.it ? '<div>' + itemSummary(dst, amount, 'ปลายทาง') + '</div>' : ''].join('');
+    };
+    ['input', 'change'].forEach((ev) => mv.addEventListener(ev, liveMove));
+    liveMove();
+    const ctForm = document.getElementById('cutBudgetForm');
+    const cutBox = document.getElementById('cutSummary');
+    const liveCut = () => {
+      const t = ctForm.elements.target.value ? pick(ctForm.elements.target.value) : null;
+      cutBox.innerHTML = t && t.it ? '<div>' + itemSummary(t, -round2(ctForm.elements.amount.value), 'รายการที่ลด') + '</div>' : '';
+    };
+    ['input', 'change'].forEach((ev) => ctForm.addEventListener(ev, liveCut));
+    liveCut();
     mv.addEventListener('submit', (e) => {
       e.preventDefault();
       const f = mv.elements;
