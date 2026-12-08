@@ -60,7 +60,7 @@
 
   /** สิทธิ์ทั้งหมดของระบบ (ต้นแบบรอบใหม่ — ฐานข้อมูลจะปรับตามเมื่อยืนยันขั้นตอนแล้ว) */
   const PERMISSIONS = [
-    { key: 'budget.view_all', group: 'การมองเห็น', label: 'ดูงบและเอกสารของทุกคน', hint: 'ถ้าไม่มี จะเห็นเฉพาะงบที่ตนสร้าง/เป็นเจ้าของ' },
+    { key: 'budget.view_all', group: 'การมองเห็น', label: 'ดูงบและเอกสารของทุกคน', hint: 'ถ้าไม่มีสิทธิ์ผู้คุมงบ / จัดซื้อ / บัญชีอื่นที่ดูงานทั้งบริษัทได้ จะเห็นเฉพาะงบที่ตนสร้าง/เป็นเจ้าของ — สิทธิ์ที่ให้ดูทั้งหมดอยู่แล้ว: ลงงบ · ตรวจงบ · อนุมัติใบเบิก · ตรวจหลักฐาน · บันทึก PR/PO · ใส่ GL' },
     { key: 'budget.create', group: 'Business', label: 'ขออนุมัติงบใหม่', hint: 'สร้างร่าง แนบมติ (CAPEX) / Memo ขออนุมัติที่เซ็นแล้ว (OPEX) ส่งให้ผู้คุมงบตรวจ' },
     { key: 'request.create', group: 'Business', label: 'ขอเบิกใช้งบ / ขอเพิ่มงบ', hint: 'เฉพาะงบที่ตนเป็นเจ้าของ' },
     { key: 'business.proxy', group: 'Business', label: 'ทำเอกสารแทน Business (ธุรการ) — ยกเว้นเปิดใช้งบ', hint: 'ทำคำขอเบิก ขอเพิ่มงบ Plan Cashflow Item ย่อย แทนเจ้าของงบ เฉพาะงบที่เปิดใช้แล้วของหน่วยงานที่ดูแล · สร้างงบ / เปิดใช้งบไม่ได้' },
@@ -1530,7 +1530,8 @@
     if (has('budget.view_all')) return '#/budgets';
     if (has('request.create') || has('budget.create')) return '#/my-budgets';
     if (has('user.manage')) return '#/admin';
-    if (has('master.manage') || has('log.view')) return '#/master';
+    if (has('master.manage')) return '#/master';
+    if (has('log.view')) return '#/log';
     return '#/dashboard';
   }
 
