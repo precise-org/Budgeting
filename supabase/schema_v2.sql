@@ -91,17 +91,17 @@ create or replace function public._v2_perm_catalog() returns text[]
 language sql immutable set search_path = public as $$
   select array['budget.view_all', 'budget.create', 'request.create', 'budget.verify', 'budget.adjust', 'budget.manage',
                'request.decide', 'cut.record', 'po.record', 'master.manage', 'data.export', 'log.view', 'user.manage',
-               'business.proxy', 'gl.manage']
+               'business.proxy', 'gl.manage', 'budget.view_detail', 'scope.all_companies', 'report.view', 'history.view']
 $$;
 
 -- บทบาทตั้งต้น (ไม่เขียนทับถ้า Admin แก้สิทธิ์ไว้แล้ว)
 insert into public.v2_roles (key, name, description, permissions, is_system) values
-  ('business',   'Business (ผู้ขอใช้งบ)',     '', array['budget.create', 'request.create'], true),
-  ('controller', 'ผู้คุมงบ',                   '', array['budget.view_all', 'budget.manage', 'budget.verify', 'budget.adjust', 'request.decide', 'cut.record', 'data.export'], true),
-  ('accountant', 'บัญชี',                       '', array['budget.view_all', 'gl.manage', 'data.export'], true),
-  ('assistant',  'Admin ผู้ช่วย Business (ธุรการ)', '', array['request.create', 'business.proxy'], true),
-  ('purchasing', 'จัดซื้อ',                    '', array['budget.view_all', 'po.record'], true),
-  ('admin',      'ผู้ดูแลระบบ (Admin)',        '', array['budget.view_all', 'master.manage', 'log.view', 'user.manage', 'data.export'], true)
+  ('business',   'Business (ผู้ขอใช้งบ)',     '', array['budget.create', 'request.create', 'report.view', 'history.view'], true),
+  ('controller', 'ผู้คุมงบ',                   '', array['budget.view_all', 'budget.manage', 'budget.verify', 'budget.adjust', 'request.decide', 'cut.record', 'data.export', 'report.view', 'history.view'], true),
+  ('accountant', 'บัญชี',                       '', array['budget.view_all', 'gl.manage', 'data.export', 'report.view', 'history.view'], true),
+  ('assistant',  'Admin ผู้ช่วย Business (ธุรการ)', '', array['request.create', 'business.proxy', 'report.view', 'history.view'], true),
+  ('purchasing', 'จัดซื้อ',                    '', array['budget.view_all', 'po.record', 'report.view', 'history.view'], true),
+  ('admin',      'ผู้ดูแลระบบ (Admin)',        '', array['budget.view_all', 'master.manage', 'log.view', 'user.manage', 'data.export', 'scope.all_companies', 'report.view'], true)
 on conflict (key) do nothing;
 -- ธุรการสร้างงบไม่ได้ (เห็น/ทำได้เฉพาะงบที่เปิดใช้งานแล้ว) — เอาสิทธิ์สร้างงบออกจากบทบาทธุรการเฉพาะที่ยังเป็นค่าตั้งต้นเดิม (ไม่ทับที่ Admin ปรับเอง)
 update public.v2_roles set permissions = array['request.create', 'business.proxy']

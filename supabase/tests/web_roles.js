@@ -84,7 +84,7 @@ const ALL_CODES = ['OPX-ACTIVE', 'OPX-REVIEW', 'OPX-DRAFT', 'CPX-ACTIVE', 'CPX-W
   await mk('ctrl', 'ctrl@example.com', 'คุมงบ', 'controller');
   await mk('pur', 'pur@example.com', 'จัดซื้อ', 'purchasing');
   await mk('acc', 'acc@example.com', 'บัญชี', 'accountant');
-  await sql("insert into public.v2_roles (key, name, description, permissions, is_system) values ('viewer', 'ดูอย่างเดียว', '', array['budget.view_all'], false) on conflict (key) do update set permissions = excluded.permissions");
+  await sql("insert into public.v2_roles (key, name, description, permissions, is_system) values ('viewer', 'ดูอย่างเดียว', '', array['budget.view_all', 'report.view'], false) on conflict (key) do update set permissions = excluded.permissions");
   await mk('view', 'view@example.com', 'ผู้ดู', 'viewer');
   await sql("update public.v2_profiles set departments = $1, department = $2 where id = any($3::uuid[])", [['ฝ่าย'], 'ฝ่าย', [ids.biz, ids.ast]]);
 
@@ -165,6 +165,37 @@ const ALL_CODES = ['OPX-ACTIVE', 'OPX-REVIEW', 'OPX-DRAFT', 'CPX-ACTIVE', 'CPX-W
     ok(errs.length === 0, role.key + ': ไม่มี JS error ' + errs.join('|'));
     await ctx.close();
   }
+  // ---- สิทธิ์ใหม่ (v34): รายงาน / ประวัติ / ดูรายละเอียด / ดูทุกบริษัท
+  const loginAs = async (email) => {
+    const ctx = await b.newContext({ viewport: { width: 1280, height: 900 } });
+    await ctx.addInitScript((cfg) => { window.PROCUREMENT_CONFIG = cfg; }, { supabaseUrl: fake.url, supabaseAnonKey: fake.anonKey });
+    const p = await ctx.newPage(); p.setDefaultTimeout(6000);
+    await p.goto(PAGE); await p.fill('[name=email]', email); await p.fill('[name=password]', 'Passw0rd1');
+    await p.click('#authForm button[type=submit]'); await p.waitForSelector('#userBtn', { state: 'visible' }); await p.waitForTimeout(1200);
+    return p;
+  };
+  const navOf = async (p) => (await p.$$eval('#nav a', (e) => e.map((x) => x.textContent.replace(/\d+$/, '').trim())));
+  const goTo = async (p, h) => { await p.evaluate((x) => { location.hash = x; }, h); await p.waitForTimeout(800); };
+  await sql("update public.v2_roles set permissions = array['budget.view_all'] where key = 'viewer'");
+  let pv = await loginAs('view@example.com');
+  let nav = await navOf(pv);
+  ok(!nav.includes('รายงาน') && !nav.includes('ประวัติการทำรายการ'), 'ไม่มีสิทธิ์รายงาน / ประวัติ: ไม่มีเมนู ' + nav.join(' · '));
+  await goTo(pv, '#/dashboard');
+  ok(/ไม่มีสิทธิ์ดูรายงาน/.test(await pv.textContent('#app')), 'เปิดหน้ารายงานตรง ๆ ก็ถูกกัน (ไม่มีสิทธิ์ report.view)');
+  await goTo(pv, '#/history');
+  ok(/ไม่มีสิทธิ์ดูประวัติ/.test(await pv.textContent('#app')), 'เปิดหน้าประวัติตรง ๆ ก็ถูกกัน (ไม่มีสิทธิ์ history.view)');
+  await sql("update public.v2_roles set permissions = array['budget.view_all', 'report.view', 'history.view'] where key = 'viewer'");
+  pv = await loginAs('view@example.com');
+  nav = await navOf(pv);
+  ok(nav.includes('รายงาน') && nav.includes('ประวัติการทำรายการ'), 'ติ๊ก report.view + history.view: มีเมนูรายงานและประวัติ ' + nav.join(' · '));
+  // ดูรายละเอียด (อ่านอย่างเดียว): เห็นใบเบิกเต็มในรายการเบิกใช้งบ แม้ไม่มีสิทธิ์ทำงาน
+  const t0 = await (async () => { await goTo(pv, '#/requests'); return pv.textContent('#app'); })();
+  ok(!/REQ-rq1/.test(t0) && !/CAPEX-2026-rq2/.test(t0), 'ดูงบทั้งหมดอย่างเดียว (แบบสรุป): ไม่เห็นใบเบิก');
+  await sql("update public.v2_roles set permissions = array['budget.view_all', 'budget.view_detail', 'report.view'] where key = 'viewer'");
+  pv = await loginAs('view@example.com');
+  await goTo(pv, '#/requests');
+  const t1 = await pv.textContent('#app');
+  ok(/REQ-rq1|CAPEX-2026-rq2|CAPEX-2026-rq3/.test(t1), 'ติ๊ก budget.view_detail: เห็นใบเบิกเต็มในรายการเบิกใช้งบ (อ่านอย่างเดียว) ' + t1.replace(/\s+/g, ' ').slice(0, 80));
   console.log('pass', pass, 'fail', fail);
   await b.close(); process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
