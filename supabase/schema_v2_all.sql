@@ -94,17 +94,17 @@ create or replace function public._v2_perm_catalog() returns text[]
 language sql immutable set search_path = public as $$
   select array['budget.view_all', 'budget.create', 'request.create', 'budget.verify', 'budget.adjust', 'budget.manage',
                'request.decide', 'cut.record', 'po.record', 'master.manage', 'data.export', 'log.view', 'user.manage',
-               'business.proxy', 'gl.manage']
+               'business.proxy', 'gl.manage', 'budget.view_detail', 'scope.all_companies', 'report.view', 'history.view']
 $$;
 
 -- บทบาทตั้งต้น (ไม่เขียนทับถ้า Admin แก้สิทธิ์ไว้แล้ว)
 insert into public.v2_roles (key, name, description, permissions, is_system) values
-  ('business',   'Business (ผู้ขอใช้งบ)',     '', array['budget.create', 'request.create'], true),
-  ('controller', 'ผู้คุมงบ',                   '', array['budget.view_all', 'budget.manage', 'budget.verify', 'budget.adjust', 'request.decide', 'cut.record', 'data.export'], true),
-  ('accountant', 'บัญชี',                       '', array['budget.view_all', 'gl.manage', 'data.export'], true),
-  ('assistant',  'Admin ผู้ช่วย Business (ธุรการ)', '', array['request.create', 'business.proxy'], true),
-  ('purchasing', 'จัดซื้อ',                    '', array['budget.view_all', 'po.record'], true),
-  ('admin',      'ผู้ดูแลระบบ (Admin)',        '', array['budget.view_all', 'master.manage', 'log.view', 'user.manage', 'data.export'], true)
+  ('business',   'Business (ผู้ขอใช้งบ)',     '', array['budget.create', 'request.create', 'report.view', 'history.view'], true),
+  ('controller', 'ผู้คุมงบ',                   '', array['budget.view_all', 'budget.manage', 'budget.verify', 'budget.adjust', 'request.decide', 'cut.record', 'data.export', 'report.view', 'history.view'], true),
+  ('accountant', 'บัญชี',                       '', array['budget.view_all', 'gl.manage', 'data.export', 'report.view', 'history.view'], true),
+  ('assistant',  'Admin ผู้ช่วย Business (ธุรการ)', '', array['request.create', 'business.proxy', 'report.view', 'history.view'], true),
+  ('purchasing', 'จัดซื้อ',                    '', array['budget.view_all', 'po.record', 'report.view', 'history.view'], true),
+  ('admin',      'ผู้ดูแลระบบ (Admin)',        '', array['budget.view_all', 'master.manage', 'log.view', 'user.manage', 'data.export', 'scope.all_companies', 'report.view'], true)
 on conflict (key) do nothing;
 -- ธุรการสร้างงบไม่ได้ (เห็น/ทำได้เฉพาะงบที่เปิดใช้งานแล้ว) — เอาสิทธิ์สร้างงบออกจากบทบาทธุรการเฉพาะที่ยังเป็นค่าตั้งต้นเดิม (ไม่ทับที่ Admin ปรับเอง)
 update public.v2_roles set permissions = array['request.create', 'business.proxy']
@@ -560,10 +560,10 @@ language sql stable security definer set search_path = public as $$
   select public._v2_perms(p_roles) && array['budget.view_all', 'budget.manage', 'budget.verify', 'request.decide', 'cut.record', 'po.record', 'gl.manage']
 $$;
 
-/** ขอบเขตบริษัท — ต้องตรงกับ companyScope() ใน js/app.js (Admin เห็นทุกบริษัท) */
+/** ขอบเขตบริษัท — ต้องตรงกับ companyScope() ใน js/app.js · v34: สิทธิ์ scope.all_companies = เห็นทุกบริษัท (เดิมผูกกับบทบาทชื่อ admin) · ไม่มี = ตามบริษัทที่มีสิทธิ์ของผู้ใช้ */
 create or replace function public._v2_company_ok(u public.v2_profiles, p_company text) returns boolean
-language sql immutable set search_path = public as $$
-  select 'admin' = any (u.roles) or p_company = any (u.companies)
+language sql stable security definer set search_path = public as $$
+  select 'scope.all_companies' = any (public._v2_perms(u.roles)) or p_company = any (u.companies)
 $$;
 
 -- ลบเวอร์ชันเก่า (ไม่มีหน่วยงาน)
@@ -619,7 +619,7 @@ $$;
 create or replace function public._v2_summary_viewer(u public.v2_profiles) returns boolean
 language sql stable security definer set search_path = public as $$
   select public._v2_sees_all(u.roles)
-     and not (public._v2_perms(u.roles) && array['budget.manage', 'budget.verify', 'budget.adjust', 'request.decide', 'cut.record'])
+     and not (public._v2_perms(u.roles) && array['budget.view_detail', 'budget.manage', 'budget.verify', 'budget.adjust', 'request.decide', 'cut.record'])
 $$;
 
 /** ใบเบิกแบบสรุปตัวเลข — เหลือเฉพาะที่ใช้คำนวณยอดใช้ไป / จองไว้ / ตัดงบรายเดือน (ไม่มีผู้ขอ รายละเอียด Supplier ไฟล์แนบ ประวัติ) */
@@ -660,6 +660,23 @@ create table if not exists public.v2_settings (
 alter table public.v2_settings enable row level security;
 revoke all on public.v2_settings from anon, authenticated;
 insert into public.v2_settings (key, value) values ('enforce_rules', 'on') on conflict (key) do nothing;
+
+/**
+ * v34: สิทธิ์ใหม่ — ย้ายให้บทบาทเดิมครั้งเดียว (ทำซ้ำไม่ได้ เพื่อไม่ทับที่ Admin ปรับไว้ภายหลัง · ตัวกัน = v2_settings.perm_migr_v34)
+ *   report.view  : ทุกบทบาทเดิมเข้าหน้ารายงานได้อยู่แล้ว → ให้ทุกบทบาท
+ *   history.view : บทบาทที่เดิมเห็นหน้าประวัติ (มีสิทธิ์ทำงานข้อใดข้อหนึ่ง) → ให้บทบาทนั้น
+ *   scope.all_companies : เดิมคือบทบาทชื่อ admin → ให้บทบาท admin
+ */
+do $$
+begin
+  if not exists (select 1 from public.v2_settings where key = 'perm_migr_v34') then
+    update public.v2_roles set permissions = array(select distinct unnest(permissions || array['report.view']));
+    update public.v2_roles set permissions = array(select distinct unnest(permissions || array['history.view']))
+     where permissions && array['budget.create', 'request.create', 'budget.verify', 'budget.adjust', 'budget.manage', 'request.decide', 'cut.record', 'po.record', 'business.proxy', 'gl.manage'];
+    update public.v2_roles set permissions = array(select distinct unnest(permissions || array['scope.all_companies'])) where key = 'admin';
+    insert into public.v2_settings (key, value) values ('perm_migr_v34', 'done');
+  end if;
+end $$;
 
 create or replace function public._v2_enforce() returns boolean
 language sql stable security definer set search_path = public as $$
@@ -938,6 +955,9 @@ declare
   can_verify boolean := 'budget.verify' = any (perms);
   can_manage boolean := 'budget.manage' = any (perms);
   can_adjust boolean := 'budget.adjust' = any (perms);
+  -- v34: สร้างงบ / ขอเบิก-ขอเพิ่มงบ ตรวจสิทธิ์ที่ฐานข้อมูลด้วย (เดิมซ่อนปุ่มที่หน้าเว็บอย่างเดียว) · ธุรการ (business.proxy) ขอเบิก / ขอเพิ่มงบแทนได้
+  can_create boolean := 'budget.create' = any (perms);
+  can_req boolean := 'request.create' = any (perms) or 'business.proxy' = any (perms);
   can_gl boolean := 'gl.manage' = any (perms);
   can_cut boolean := 'cut.record' = any (perms);
   can_po boolean := 'po.record' = any (perms);
@@ -992,6 +1012,9 @@ begin
       if st_n = 'draft' and not is_owner then
         raise exception 'สร้างร่างงบได้เฉพาะเจ้าของงบ — ร่างที่ยังไม่ส่งเจ้าของงบเห็นคนเดียว' using errcode = '42501';
       end if;
+      if st_n in ('draft', 'review') and not can_create then
+        raise exception 'สร้างงบใหม่ไม่ได้ — ไม่มีสิทธิ์ "ขออนุมัติงบใหม่" (budget.create)' using errcode = '42501';
+      end if;
       -- สร้างใหม่ได้เฉพาะ ร่าง / ส่งอนุมัติ (Business) หรือ รอเปิดใช้ที่ผู้คุมงบลงไว้ (setup)
       if not (st_n in ('draft', 'review') or (st_n = 'pending_open' and coalesce(p_new ->> 'setup', '') = 'true' and can_manage)) then
         raise exception 'สร้างงบด้วยสถานะ "%" ไม่ได้ — งบใหม่ต้องเป็นร่าง/ส่งอนุมัติ หรือผู้คุมงบลงไว้ (รอเปิดใช้)', st_n using errcode = '42501';
@@ -1003,6 +1026,10 @@ begin
     -- ร่างที่ยังไม่ส่ง: เจ้าของงบเท่านั้นที่เห็นและแก้ได้ (ผู้คุมงบก็ไม่เห็น)
     if st_o = 'draft' and coalesce(p_old ->> 'ownerId', '') <> me then
       raise exception 'ร่างงบที่ยังไม่ส่งแก้ได้เฉพาะเจ้าของงบ' using errcode = '42501';
+    end if;
+    -- เจ้าของงบแก้ / ส่งงบที่เป็นร่างหรือถูกส่งกลับ ต้องมีสิทธิ์ขออนุมัติงบใหม่ (ผู้คุมงบแก้แทนได้ตามสิทธิ์ของตน)
+    if st_o in ('draft', 'returned') and is_owner and not can_manage and not can_create then
+      raise exception 'แก้ / ส่งงบไม่ได้ — ไม่มีสิทธิ์ "ขออนุมัติงบใหม่" (budget.create)' using errcode = '42501';
     end if;
     -- เปลี่ยนเจ้าของงบ: ผู้คุมงบเท่านั้น
     if coalesce(p_old ->> 'ownerId', '') is distinct from owner_id and not can_manage then
@@ -1046,10 +1073,10 @@ begin
       raise exception 'งบที่ส่งตรวจแล้วแก้รายการ/วงเงินไม่ได้ — รอผู้คุมงบตรวจหรือส่งกลับก่อน' using errcode = '42501';
     end if;
 
-    -- งบที่เปิดใช้แล้ว: เปลี่ยนวงเงินรวมได้เฉพาะ ปรับงบ (โยก/ลด) หรือผู้คุมงบยืนยันเพิ่มงบ
+    -- งบที่เปิดใช้แล้ว: เปลี่ยนวงเงินรวมได้เฉพาะ ปรับงบ (budget.adjust: โยก / เพิ่ม / ลด) หรือผู้คุมงบยืนยันเพิ่มงบ (budget.verify: เพิ่มเท่านั้น — ลด / โยกออกต้องมีสิทธิ์ปรับปรุงงบ)
     if st_o = 'active' and st_n = 'active'
        and abs(public._v2_ledger_total(p_new) - public._v2_ledger_total(p_old)) > 0.005
-       and not (can_adjust or can_verify) then
+       and not (can_adjust or (can_verify and public._v2_ledger_total(p_new) > public._v2_ledger_total(p_old))) then
       raise exception 'เปลี่ยนวงเงินงบที่เปิดใช้แล้วต้องผ่านการปรับงบ / ขอเพิ่มงบที่ผู้คุมงบยืนยัน' using errcode = '42501';
     end if;
 
@@ -1124,8 +1151,8 @@ begin
       if coalesce(p_budget ->> 'state', 'active') <> 'active' then
         raise exception 'ขอเบิกใช้งบได้เฉพาะงบที่เปิดใช้แล้ว' using errcode = '42501';
       end if;
-      if not req_ok then
-        raise exception 'ขอเบิกใช้งบได้เฉพาะเจ้าของงบ หรือธุรการที่ดูแลหน่วยงานของงบนั้น' using errcode = '42501';
+      if not (req_ok and can_req) then
+        raise exception 'ขอเบิกใช้งบได้เฉพาะเจ้าของงบ หรือธุรการที่ดูแลหน่วยงานของงบนั้น (และต้องมีสิทธิ์ "ขอเบิกใช้งบ" request.create)' using errcode = '42501';
       end if;
       if coalesce(p_new ->> 'requesterId', '') <> owner_id then
         raise exception 'ผู้ขอต้องเป็นเจ้าของงบ (ธุรการทำแทนในนามเจ้าของงบ)' using errcode = '42501';
@@ -1226,7 +1253,7 @@ begin
       end if;
       if cl_n = 'pending' and cl_o in ('', 'returned') then
         -- Business / ธุรการ ส่ง (ครั้งแรก หรือส่งใหม่หลังถูกส่งกลับ) — ต้องมียอด + แนบหลักฐาน
-        if not (st_n = 'approved' and (me = coalesce(p_old ->> 'requesterId', '') or is_owner or is_proxy)) then
+        if not (st_n = 'approved' and can_req and (me = coalesce(p_old ->> 'requesterId', '') or is_owner or is_proxy)) then
           raise exception 'ส่งหลักฐานเคลียร์เงินทดรองได้เฉพาะผู้ขอ (Business) หรือธุรการ' using errcode = '42501';
         end if;
         if public._v2_num(p_new -> 'clearing' ->> 'amount') <= 0 then
@@ -1268,9 +1295,9 @@ begin
         (st_o = 'pending' and st_n in ('approved', 'rejected') and can_decide)
         -- ผู้คุมงบอนุมัติ สำรองจ่าย / จ่ายตรง → ตัดงบ + ปิดยอดทันที (กฎตัดงบใหม่)
         or (st_o = 'pending' and st_n = 'closed' and can_decide and rule2 and use_type in ('reimburse', 'direct'))
-        or (st_o in ('rejected', 'memo') and st_n = 'pending' and (me = coalesce(p_old ->> 'requesterId', '') or is_owner or is_proxy))
-        or (st_o = 'pending' and st_n = 'memo' and (me = coalesce(p_old ->> 'requesterId', '') or is_owner or is_proxy))
-        or (st_o in ('memo', 'pending', 'rejected') and st_n = 'cancelled' and (me = coalesce(p_old ->> 'requesterId', '') or is_owner or is_proxy or can_decide))   -- ใบที่ออกเอกสารแล้ว (approved) ยกเลิกไม่ได้
+        or (st_o in ('rejected', 'memo') and st_n = 'pending' and (can_req and (me = coalesce(p_old ->> 'requesterId', '') or is_owner or is_proxy)))
+        or (st_o = 'pending' and st_n = 'memo' and (can_req and (me = coalesce(p_old ->> 'requesterId', '') or is_owner or is_proxy)))
+        or (st_o in ('memo', 'pending', 'rejected') and st_n = 'cancelled' and ((can_req and (me = coalesce(p_old ->> 'requesterId', '') or is_owner or is_proxy)) or can_decide))   -- ใบที่ออกเอกสารแล้ว (approved) ยกเลิกไม่ได้
         -- ปิดยอด: PR/PO = ผู้คุมงบ (หรือจัดซื้อ) · เงินทดรอง (กฎใหม่) = ผู้คุมงบตรวจหลักฐานเคลียร์ที่ Business ส่งแล้วตัดงบ + ปิดพร้อมกัน · ใบเก่า = ผู้คุมงบ
         or (st_o = 'approved' and st_n = 'closed' and use_type = 'prpo' and (can_cut or can_po))
         or (st_o = 'approved' and st_n = 'closed' and use_type = 'advance' and rule2 and can_cut
@@ -1308,7 +1335,7 @@ begin
       if coalesce(p_budget ->> 'state', 'active') <> 'active' then
         raise exception 'ขอเพิ่มงบได้เฉพาะงบที่เปิดใช้แล้ว' using errcode = '42501';
       end if;
-      if not (req_ok or can_verify or (st_n = 'approved' and can_adjust)) then   -- v29: ผู้คุมงบบันทึกแทนหน่วยงานได้ (หน่วยงานแจ้งผลที่อนุมัติแล้วมาทางผู้คุมงบ)
+      if not ((req_ok and can_req) or can_verify or (st_n = 'approved' and can_adjust)) then   -- v29: ผู้คุมงบบันทึกแทนหน่วยงานได้ (หน่วยงานแจ้งผลที่อนุมัติแล้วมาทางผู้คุมงบ)
         raise exception 'ขอเพิ่มงบได้เฉพาะเจ้าของงบ ธุรการที่ดูแลหน่วยงานของงบนั้น หรือผู้คุมงบ' using errcode = '42501';
       end if;
       return;
@@ -1319,9 +1346,9 @@ begin
     end if;
     if st_o is distinct from st_n and st_o in ('draft', 'review', 'returned', 'approved', 'cancelled') then
       if not (
-        (st_o in ('draft', 'returned') and st_n = 'review' and (req_ok or can_verify))
+        (st_o in ('draft', 'returned') and st_n = 'review' and ((req_ok and can_req) or can_verify))
         or (st_o = 'review' and st_n in ('approved', 'returned') and can_verify)
-        or (st_o in ('draft', 'returned') and st_n = 'cancelled' and (req_ok or can_verify))   -- ยกเลิกได้เฉพาะร่าง / ส่งกลับ (ตอนรอตรวจ ผู้คุมงบใช้ "ส่งกลับ")
+        or (st_o in ('draft', 'returned') and st_n = 'cancelled' and ((req_ok and can_req) or can_verify))   -- ยกเลิกได้เฉพาะร่าง / ส่งกลับ (ตอนรอตรวจ ผู้คุมงบใช้ "ส่งกลับ")
       ) then
         raise exception 'เปลี่ยนสถานะคำขอเพิ่มงบจาก "%" เป็น "%" ไม่ได้ — ไม่ถูกขั้นตอน หรือไม่มีสิทธิ์', st_o, st_n using errcode = '42501';
       end if;
@@ -1636,6 +1663,6 @@ grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(time
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 33 $$;
+language sql immutable set search_path = public as $$ select 34 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;

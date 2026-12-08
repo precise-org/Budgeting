@@ -118,3 +118,6 @@ psql -v ON_ERROR_STOP=1 -d sp -f tests/shim.sql -f schema_v2.sql -f schema_v2b.s
 PGDATABASE=sp node web_master.js   # ในโฟลเดอร์ tests (ต้อง npm install และมี Playwright) ทดสอบเฟส 2 ทั้งระบบ
 
 - **ส่งออก Excel (สคีมาเวอร์ชัน 33)**: ทุกบทบาทที่เปิดสิทธิ์ `data.export` ส่งออกข้อมูลเต็มเหมือนผู้คุมงบ (ใบเบิกเต็ม + คำขอเพิ่มงบ + ครบ 8 ชีต) — โหลดจากฟังก์ชัน `v2_export_load` เฉพาะตอนเปิดหน้าส่งออก (ขอบเขต = บริษัทที่มีสิทธิ์ · งบร่างที่ยังไม่ส่งไม่รวม) · การเปิดดูในเว็บยังตามสิทธิ์เดิม
+
+- **สิทธิ์ใหม่ (สคีมาเวอร์ชัน 34)**: `scope.all_companies` · `budget.view_detail` · `report.view` · `history.view` — รันสคีมาแล้วระบบย้ายสิทธิ์ให้บทบาทเดิม **ครั้งเดียว** (ตัวกัน = `v2_settings.perm_migr_v34`): ทุกบทบาทได้ `report.view` · บทบาทที่เดิมเห็นหน้าประวัติได้ `history.view` · บทบาท `admin` ได้ `scope.all_companies` — หลังจากนั้น Admin ติ๊กเพิ่ม / เอาออกได้ตามต้องการ (รันสคีมาซ้ำไม่ทับ) · ฐานข้อมูลเริ่มตรวจสิทธิ์สร้างงบ (`budget.create`) / ขอเบิก-ขอเพิ่มงบ (`request.create` หรือ `business.proxy`) และแยก `budget.adjust` (เพิ่ม / ลด / โยก) ออกจาก `budget.verify` (เพิ่มได้อย่างเดียว)
+

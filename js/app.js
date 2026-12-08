@@ -58,32 +58,36 @@
     accounting: 'ผู้คุมงบ'
   };
 
-  /** สิทธิ์ทั้งหมดของระบบ (ต้นแบบรอบใหม่ — ฐานข้อมูลจะปรับตามเมื่อยืนยันขั้นตอนแล้ว) */
+  /** สิทธิ์ทั้งหมดของระบบ — ต้องตรงกับ _v2_perm_catalog() ใน supabase/schema_v2.sql · hint = คำอธิบายสั้นๆ ว่าสิทธิ์นี้คืออะไร (ไม่ใช่ขั้นตอนการทำงาน) */
   const PERMISSIONS = [
-    { key: 'budget.view_all', group: 'การมองเห็น', label: 'ดูงบและเอกสารของทุกคน', hint: 'ถ้าไม่มีสิทธิ์ผู้คุมงบ / จัดซื้อ / บัญชีอื่นที่ดูงานทั้งบริษัทได้ จะเห็นเฉพาะงบที่ตนสร้าง/เป็นเจ้าของ — สิทธิ์ที่ให้ดูทั้งหมดอยู่แล้ว: ลงงบ · ตรวจงบ · อนุมัติใบเบิก · ตรวจหลักฐาน · บันทึก PR/PO · ใส่ GL' },
-    { key: 'budget.create', group: 'Business', label: 'ขออนุมัติงบใหม่', hint: 'สร้างร่าง แนบมติ (CAPEX) / Memo ขออนุมัติที่เซ็นแล้ว (OPEX) ส่งให้ผู้คุมงบตรวจ' },
-    { key: 'request.create', group: 'Business', label: 'ขอเบิกใช้งบ / ขอเพิ่มงบ', hint: 'เฉพาะงบที่ตนเป็นเจ้าของ' },
-    { key: 'business.proxy', group: 'Business', label: 'ทำเอกสารแทน Business (ธุรการ) — ยกเว้นเปิดใช้งบ', hint: 'ทำคำขอเบิก ขอเพิ่มงบ Plan Cashflow Item ย่อย แทนเจ้าของงบ เฉพาะงบที่เปิดใช้แล้วของหน่วยงานที่ดูแล · สร้างงบ / เปิดใช้งบไม่ได้' },
-    { key: 'budget.verify', group: 'ผู้คุมงบ', label: 'ตรวจอนุมัติงบ / ยืนยันเปิดใช้งบ / ยืนยันเพิ่มงบ', hint: 'ตรวจมติแล้วยืนยันหรือส่งกลับ' },
-    { key: 'budget.adjust', group: 'ผู้คุมงบ', label: 'ปรับปรุงงบ (โยก / เพิ่ม / ลดงบ)', hint: 'โยกได้เฉพาะบริษัทและประเภทงบเดียวกัน · เพิ่มงบได้ทันที · ต้องระบุเหตุผลทุกครั้ง' },
-    { key: 'budget.manage', group: 'ผู้คุมงบ', label: 'ลงงบประจำปี (สร้าง / Import Excel)', hint: 'ลงงบให้ Business ขอดำเนินการใช้งบครั้งแรก · จัดการ Item ย่อย' },
-    { key: 'request.decide', group: 'ผู้คุมงบ', label: 'ตรวจสอบ / อนุมัติการเบิกใช้งบ', hint: 'ขอเกินงบรายการต้องใส่ Note' },
-    { key: 'cut.record', group: 'ผู้คุมงบ', label: 'ตรวจหลักฐานเคลียร์เงินทดรอง', hint: 'ตรวจผ่าน = ตัดงบ + ปิดยอดอัตโนมัติ · สำรองจ่าย / จ่ายตรงตัดงบอัตโนมัติเมื่ออนุมัติ (CAPEX และ OPEX)' },
-    { key: 'po.record', group: 'จัดซื้อ', label: 'บันทึก PR / PO', hint: 'ตัดงบ PR/PO ตามยอด PO' },
-    { key: 'gl.manage', group: 'บัญชี', label: 'ใส่ / แก้ GL Code (OPEX)', hint: 'หน้าจัดการ GL — กรอก GL ของ Item ได้หลังผู้คุมงบยืนยัน Item และงบเปิดใช้แล้ว · ไม่ใช่ผู้คุมงบ' },
-    { key: 'master.manage', group: 'ผู้ดูแลระบบ', label: 'จัดการข้อมูลหลัก', hint: 'บริษัท หน่วยงาน กลุ่มรายการ กลุ่ม Priority Supplier' },
-    { key: 'data.export', group: 'การเงิน / บัญชี', label: 'ส่งออกข้อมูล (Excel)', hint: 'ดาวน์โหลดข้อมูลงบ คำขอ การตัดงบ ปรับงบ Plan Cashflow เป็นไฟล์ .xlsx' },
-    { key: 'log.view', group: 'ผู้ดูแลระบบ', label: 'ดู Log การทำงาน', hint: '' },
-    { key: 'user.manage', group: 'ผู้ดูแลระบบ', label: 'จัดการผู้ใช้ บทบาท และสิทธิ์', hint: 'หน้า Admin: เพิ่ม/แก้ผู้ใช้ รีเซ็ตรหัสผ่าน แก้สิทธิ์ของบทบาท' }
+    { key: 'budget.view_all', group: 'การมองเห็น', label: 'ดูงบและเอกสารของทุกคน', hint: 'เห็นงบ วงเงิน ยอดใช้ไป จองไว้ คงเหลือ ของทุกคนในบริษัทที่มีสิทธิ์ (แบบสรุป)' },
+    { key: 'budget.view_detail', group: 'การมองเห็น', label: 'ดูรายละเอียดงบ / ใบเบิก / Memo ของทุกคน', hint: 'เห็นรายละเอียดงบ ใบเบิก คำขอเพิ่มงบ Memo และประวัติของทุกคน แบบอ่านอย่างเดียว' },
+    { key: 'scope.all_companies', group: 'การมองเห็น', label: 'ดูข้อมูลทุกบริษัท', hint: 'ไม่จำกัดบริษัท ไม่ต้องกำหนดบริษัทที่มีสิทธิ์ให้ผู้ใช้แต่ละคน' },
+    { key: 'report.view', group: 'การมองเห็น', label: 'ดูรายงาน', hint: 'หน้ารายงานการใช้งบและรายงาน Cashflow' },
+    { key: 'history.view', group: 'การมองเห็น', label: 'ดูประวัติการทำรายการ', hint: 'หน้าประวัติการทำรายการของงบและใบเบิก' },
+    { key: 'budget.create', group: 'Business', label: 'ขออนุมัติงบใหม่', hint: 'สร้างงบของตนเองและส่งขออนุมัติ' },
+    { key: 'request.create', group: 'Business', label: 'ขอเบิกใช้งบ / ขอเพิ่มงบ', hint: 'ขอเบิกใช้งบและขอเพิ่มงบของงบที่ตนเป็นเจ้าของ' },
+    { key: 'business.proxy', group: 'Business', label: 'ทำเอกสารแทน Business (ธุรการ)', hint: 'ทำเอกสารแทนเจ้าของงบในหน่วยงานที่ดูแล (ไม่รวมการสร้างงบและเปิดใช้งบ)' },
+    { key: 'budget.verify', group: 'ผู้คุมงบ', label: 'ตรวจอนุมัติงบ / ยืนยันเปิดใช้งบ / ยืนยันเพิ่มงบ', hint: 'ตรวจ ยืนยัน หรือส่งกลับงบ การเปิดใช้งบ และคำขอเพิ่มงบ' },
+    { key: 'budget.adjust', group: 'ผู้คุมงบ', label: 'ปรับปรุงงบ (โยก / เพิ่ม / ลดงบ)', hint: 'โยก เพิ่ม และลดวงเงินของงบที่เปิดใช้แล้ว' },
+    { key: 'budget.manage', group: 'ผู้คุมงบ', label: 'ลงงบประจำปี (สร้าง / Import Excel)', hint: 'ลงงบประจำปี Import งบ แก้ข้อมูลงบ และโอนเจ้าของงบ' },
+    { key: 'request.decide', group: 'ผู้คุมงบ', label: 'ตรวจสอบ / อนุมัติการเบิกใช้งบ', hint: 'อนุมัติ ปฏิเสธ หรือส่งกลับใบเบิกใช้งบ' },
+    { key: 'cut.record', group: 'ผู้คุมงบ', label: 'ตรวจหลักฐานเคลียร์เงินทดรอง', hint: 'ตรวจหลักฐานการเคลียร์เงินทดรองและบันทึกการจ่ายเงิน' },
+    { key: 'po.record', group: 'จัดซื้อ', label: 'บันทึก PR / PO', hint: 'บันทึกเลข PR / PO และยอด PO ของใบเบิกแบบจัดซื้อ' },
+    { key: 'gl.manage', group: 'บัญชี', label: 'ใส่ / แก้ GL Code (OPEX)', hint: 'ใส่และแก้ GL Code ของ Item (งบ OPEX)' },
+    { key: 'data.export', group: 'การเงิน / บัญชี', label: 'ส่งออกข้อมูล (Excel)', hint: 'ส่งออกข้อมูลงบ ใบเบิก และการตัดงบเป็นไฟล์ Excel ครบทุกชีต' },
+    { key: 'master.manage', group: 'ผู้ดูแลระบบ', label: 'จัดการข้อมูลหลัก', hint: 'เพิ่ม แก้ ลบ บริษัท หน่วยงาน Supplier และกลุ่มต่างๆ' },
+    { key: 'log.view', group: 'ผู้ดูแลระบบ', label: 'ดู Log การทำงาน', hint: 'ดูบันทึกการทำงานของทุกคนในระบบ' },
+    { key: 'user.manage', group: 'ผู้ดูแลระบบ', label: 'จัดการผู้ใช้ บทบาท และสิทธิ์', hint: 'เพิ่ม แก้ผู้ใช้ รีเซ็ตรหัสผ่าน และกำหนดสิทธิ์ของบทบาท' }
   ];
   /** โหมดทดลอง: สิทธิ์ตั้งต้นของแต่ละบทบาท */
   const DEMO_ROLE_PERMS = {
-    business: ['budget.create', 'request.create'],
-    controller: ['budget.view_all', 'budget.manage', 'budget.verify', 'budget.adjust', 'request.decide', 'cut.record', 'data.export'],
-    accountant: ['budget.view_all', 'gl.manage', 'data.export'],
-    assistant: ['request.create', 'business.proxy'],
-    purchasing: ['budget.view_all', 'po.record'],
-    admin: ['budget.view_all', 'master.manage', 'log.view', 'user.manage', 'data.export']
+    business: ['budget.create', 'request.create', 'report.view', 'history.view'],
+    controller: ['budget.view_all', 'budget.manage', 'budget.verify', 'budget.adjust', 'request.decide', 'cut.record', 'data.export', 'report.view', 'history.view'],
+    accountant: ['budget.view_all', 'gl.manage', 'data.export', 'report.view', 'history.view'],
+    assistant: ['request.create', 'business.proxy', 'report.view', 'history.view'],
+    purchasing: ['budget.view_all', 'po.record', 'report.view', 'history.view'],
+    admin: ['budget.view_all', 'master.manage', 'log.view', 'user.manage', 'data.export', 'scope.all_companies', 'report.view']
   };
   /** โหมดทดลอง: Admin แก้สิทธิ์ของบทบาท / สร้างบทบาทเพิ่มได้ — เก็บในเบราว์เซอร์ (คีย์ procurement.v5.roles) แล้วทับค่าตั้งต้นด้านบน */
   const ROLES_KEY = DB_KEY + '.roles';
@@ -1143,7 +1147,7 @@
    * — เห็นทุกงานของบริษัทนั้นแม้ไม่ใช่ผู้รับผิดชอบ · บัญชีที่ไม่มี companies (เช่นโหมด Supabase ที่ฐานข้อมูลคุมสิทธิ์) และ Admin เห็นทุกบริษัท
    * · คืน null = ไม่จำกัด
    */
-  const companyScope = () => { const u = me(); return Array.isArray(u.companies) && !rolesOf(u).includes('admin') && roleSeesWork(rolesOf(u)) ? u.companies : null; };
+  const companyScope = () => { const u = me(); return Array.isArray(u.companies) && !can('scope.all_companies') && roleSeesWork(rolesOf(u)) ? u.companies : null; };
   const scopeOk = (company) => { const sc = companyScope(); return !sc || sc.includes(company); };
   const budgetScoped = (b) => !!b && scopeOk(b.company);
   /** สิทธิ์เลือกบริษัท / หน่วยงานของงบของเจ้าของงบ (Business): ที่ Admin ติ๊กให้ในหน้าผู้ใช้ · ยังไม่เคยกำหนด (ข้อมูลเก่า) = ไม่จำกัด · ผู้ดูงานทั้งบริษัท (ผู้คุมงบ ฯลฯ) ใช้ขอบเขตบริษัทเดิม */
@@ -1164,7 +1168,7 @@
    * เห็นแค่ว่ามีงบอะไร วงเงิน ใช้ไป จองไว้ คงเหลือ (+ Item) ไม่เห็นรายการดำเนินการที่ไม่ใช่งานตัวเอง
    * (ฐานข้อมูลส่งใบเบิกให้แบบสรุปตัวเลข _redacted — ยกเว้นจัดซื้อเห็นใบ PR/PO ที่อนุมัติแล้วเต็มใบ)
    */
-  const summaryViewer = () => canViewAll() && !['budget.manage', 'budget.verify', 'budget.adjust', 'request.decide', 'cut.record'].some(can);
+  const summaryViewer = () => canViewAll() && !['budget.view_detail', 'budget.manage', 'budget.verify', 'budget.adjust', 'request.decide', 'cut.record'].some(can);
   /** ใบเบิกทั้งหมดที่ใช้คำนวณยอดใช้ไป / จองไว้ (รวมใบแบบสรุปตัวเลขที่ไม่แสดงในรายการ) */
   const usageReqs = () => (db.reqUsage && db.reqUsage.length ? db.requests.concat(db.reqUsage) : db.requests);
   /** ธุรการ (business.proxy): ทำเอกสารแทน Business ได้ในบริษัทที่มีสิทธิ์ — เปิดใช้งบครั้งแรกทำไม่ได้ (ดู canOpenBudget) */
@@ -1532,7 +1536,9 @@
     if (has('user.manage')) return '#/admin';
     if (has('master.manage')) return '#/master';
     if (has('log.view')) return '#/log';
-    return '#/dashboard';
+    if (has('report.view')) return '#/dashboard';
+    if (has('history.view')) return '#/history';
+    return '#/account';
   }
 
   /** ไอคอนเมนู (เส้น 24×24) ให้ตรงกับชื่อเมนู */
@@ -1617,10 +1623,10 @@
     updateTaskNotice(u, tabs);
     if (tabs.length) links.push(['tasks', '#/tasks', 'งานทั้งหมด' + count(tabs.reduce((n, t) => n + (t.act ? t.n : 0), 0)), ['#/tasks', '#/approvals', '#/po', '#/cuts', '#/accounting', '#/payments']]);
     if ((canViewAll() && (!summaryViewer() || can('po.record'))) || can('request.create')) links.push(['requests', '#/requests', 'รายการเบิกใช้งบ', ['#/requests', '#/request/', '#/doc/']]);
-    if (isWorker(u)) links.push(['history', '#/history', 'ประวัติการทำรายการ', ['#/history']]);
+    if (can('history.view')) links.push(['history', '#/history', 'ประวัติการทำรายการ', ['#/history']]);
     if (can('gl.manage')) links.push(['gl', '#/gl', 'จัดการ GL', ['#/gl']]);
     if (can('data.export')) links.push(['export', '#/export', 'ส่งออกข้อมูล (Excel)', ['#/export']]);
-    links.push(['report', '#/dashboard', 'รายงาน', ['#/dashboard']]);
+    if (can('report.view')) links.push(['report', '#/dashboard', 'รายงาน', ['#/dashboard']]);
     // ผู้ดูแลระบบ: ต่อจากเมนูรายงาน (แสดงเมนูละรายการตามสิทธิ์)
     if (can('user.manage') || can('master.manage') || can('log.view')) {
       links.push(['group', '', 'ผู้ดูแลระบบ']);
@@ -6466,6 +6472,7 @@
     '<span class="stat-value' + (valCls ? ' ' + valCls : '') + '">' + value + '</span><span class="stat-sub">' + sub + '</span>' + (foot ? '<span class="stat-foot">' + foot + '</span>' : '') + '</div>';
 
   function viewDashboard(params) {
+    if (!can('report.view')) return '<div class="alert error">ไม่มีสิทธิ์ดูรายงาน</div>';
     const f = reportFilter(params);
     const t = reportSums(f.list);
     const approvedList = f.list.filter((b) => CF_STATES.includes(b.state || 'active'));
@@ -6548,6 +6555,7 @@
 
   /** แผน Cashflow (งบ CAPEX ทั้งหมดตามตัวกรอง) เทียบยอดตัดงบจริงรายเดือน */
   function viewReportCashflow(params) {
+    if (!can('report.view')) return '<div class="alert error">ไม่มีสิทธิ์ดูรายงาน</div>';
     const f0 = reportFilter(params);
     const f = Object.assign({}, f0, { list: f0.list.filter((b) => b.type === 'CAPEX' && cfAssigned(b)) });
     const plan = {}, actual = {};
@@ -6802,7 +6810,7 @@
   // ---------------------------------------------------------------- Admin: ผู้ใช้ บทบาท สิทธิ์ (โหมด Supabase)
 
   /** บทบาทที่เห็นงบ/งานของคนอื่น (ต้องกำหนดบริษัทที่ดูได้) */
-  const roleSeesWork = (roles) => ['budget.view_all', 'budget.manage', 'budget.verify', 'request.decide', 'cut.record', 'po.record', 'gl.manage'].some((k) => [].concat(roles).some((rk) => (DEMO_ROLE_PERMS[rk] || []).includes(k)));
+  const roleSeesWork = (roles) => ['budget.view_all', 'budget.view_detail', 'budget.manage', 'budget.verify', 'request.decide', 'cut.record', 'po.record', 'gl.manage', 'data.export'].some((k) => [].concat(roles).some((rk) => (DEMO_ROLE_PERMS[rk] || []).includes(k)));
   const adminResetCount = () => (!REMOTE && can('user.manage') ? USERS.filter((u) => accountState(u).key === 'reset_requested').length : 0);
 
   function viewAdmin(params) {
@@ -7489,8 +7497,6 @@
   // ---------------------------------------------------------------- งานทั้งหมด (รวมทุกคิวงานในหน้าเดียว แยกเป็นแท็บ)
 
   /** ผู้ใช้ที่ทำรายการในระบบ (Business / ผู้คุมงบ / จัดซื้อ) — Admin อย่างเดียวไม่มีงานและประวัติการทำรายการ */
-  const WORK_PERMS = ['budget.create', 'request.create', 'budget.verify', 'budget.adjust', 'budget.manage', 'request.decide', 'cut.record', 'po.record', 'business.proxy', 'gl.manage'];
-  const isWorker = (u) => permsOf(u).some((p) => WORK_PERMS.includes(p));
 
   function myBudgetTable(list) {
     if (!list.length) return '<div class="card empty">ไม่มีรายการ</div>';
@@ -7611,7 +7617,7 @@
 
   function viewHistory(params) {
     const u = me();
-    if (!isWorker(u)) return '<div class="alert error">หน้านี้สำหรับผู้ใช้ที่ทำรายการในระบบ</div>';
+    if (!can('history.view')) return '<div class="alert error">ไม่มีสิทธิ์ดูประวัติการทำรายการ</div>';
     const scope = params.get('scope') === 'mine' ? 'mine' : 'all';
     const q = (params.get('q') || '').toLowerCase();
     const rows = (db.log || []).map((x) => Object.assign({ link: refLink(x.ref) }, x))
@@ -7730,11 +7736,11 @@
   /** ข้อมูลที่ฟอร์มผู้ใช้ต้องกรอก ตามสิทธิ์ของบทบาทที่ติ๊ก: ฝั่ง Business (สังกัดบริษัท+หน่วยงาน) · ธุรการ (หลายหน่วยงาน) · ผู้ทำงาน (บริษัทที่รับผิดชอบ) · Admin (ไม่ต้อง) */
   function userNeeds(roles) {
     const perms = uniq([].concat(roles).flatMap((k) => DEMO_ROLE_PERMS[k] || []));
-    const admin = [].concat(roles).includes('admin');
+    const all = perms.includes('scope.all_companies'); // ดูทุกบริษัท = ไม่ต้องกำหนดบริษัทที่มีสิทธิ์
     const proxy = perms.includes('business.proxy');
     const business = !proxy && (perms.includes('request.create') || perms.includes('budget.create'));
-    const work = !admin && roleSeesWork(roles);
-    return { affil: business, deptMulti: proxy || business, companies: work || business, proxy };
+    const work = !all && roleSeesWork(roles);
+    return { affil: business, deptMulti: proxy || business, companies: work || business, proxy, all };
   }
   /** สังกัดที่บทบาทของผู้ใช้ใช้จริง (ตรงกับช่องที่ฟอร์มผู้ใช้แสดง) — ค่าที่บทบาทไม่ใช้ถูกตัดออก */
   function userScopeClean(u) {
@@ -7757,7 +7763,7 @@
   /** คอลัมน์ "สังกัด / รับผิดชอบ" ในตารางผู้ใช้ — แสดงเฉพาะข้อมูลที่บทบาทใช้ · ข้อมูลค้างที่บทบาทไม่ใช้ขึ้นป้ายเตือน */
   function userScopeCell(u) {
     const roles = rolesOf(u), need = userNeeds(roles), c = userScopeClean(u), parts = [];
-    if (roles.includes('admin')) parts.push('<span class="muted">ทุกบริษัท</span>');
+    if (need.all) parts.push('<span class="muted">ทุกบริษัท</span>');
     if (c.company) parts.push('<div>สังกัด ' + esc(c.company) + '</div>');
     if (need.deptMulti) {
       const lbl = need.affil ? 'หน่วยงาน ' : 'ช่วยงาน ';
@@ -8797,7 +8803,7 @@
   // ข้อมูลหลัก (db.master) ไม่อยู่ในชั้นนี้ — เก็บแยกที่ v2_master (loadRemoteMaster / bindMaster)
   // แอปแก้ข้อมูลใน db แล้วเรียก save() ตามเดิม → save() ตั้งเวลาให้ syncPush() ส่งเฉพาะเอกสารที่เปลี่ยน (เทียบกับ snapshot ล่าสุดที่ตรงกับเซิร์ฟเวอร์)
   // เลขเวอร์ชันสคีมาที่เว็บนี้ต้องการ — ต้องเท่ากับ v2_schema_version() ใน supabase/schema_v2b.sql (ตรวจด้วย supabase/tests/check_schema.js)
-  const SCHEMA_VERSION = 33;
+  const SCHEMA_VERSION = 34;
   let schemaStale = false; // ฐานข้อมูลยังไม่ได้รันสคีมาล่าสุด → แสดงแถบเตือน
   async function checkSchemaVersion() {
     try {

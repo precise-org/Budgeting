@@ -701,7 +701,7 @@ select pg_temp.ok(pg_temp.try_save('budget', 'dc1', 0, pg_temp.dcb('PBI', 'DUP-0
 select pg_temp.ok(pg_temp.try_save('budget', 'dc2', 0, pg_temp.dcb('PBI', 'DUP-001')) like '%มีอยู่แล้วในระบบ%', 'สร้างงบรหัสซ้ำในบริษัทเดียวกันไม่ได้');
 select pg_temp.ok(pg_temp.try_save('budget', 'dc2', 0, pg_temp.dcb('PBI', '  dup-001 ')) like '%มีอยู่แล้วในระบบ%', 'รหัสซ้ำแม้ตัวพิมพ์ / ช่องว่างหัวท้ายต่างกันก็ไม่ได้');
 select pg_temp.as_user(11);
-select pg_temp.ok(pg_temp.try_save('budget', 'dc3', 0, pg_temp.dcb('OTH', 'DUP-001') || '{"ownerId":"00000000-0000-0000-0000-000000000011"}'::jsonb) like '%มีอยู่แล้วในระบบ%', 'รหัสซ้ำข้ามบริษัทไม่ได้ (รหัสไม่ซ้ำกันทั้งระบบ)');
+select pg_temp.ok(pg_temp.try_save('budget', 'dc3', 0, pg_temp.dcb('OTH', 'DUP-001', 'pending_open') || '{"setup":true,"ownerId":"00000000-0000-0000-0000-000000000011"}'::jsonb) like '%มีอยู่แล้วในระบบ%', 'รหัสซ้ำข้ามบริษัทไม่ได้ (รหัสไม่ซ้ำกันทั้งระบบ)');
 select pg_temp.as_user(5);
 select pg_temp.ok(pg_temp.try_save('budget', 'dc2', 0, pg_temp.dcb('PBI', 'DUP-002')) = 'OK', 'รหัสไม่ซ้ำสร้างได้');
 select pg_temp.ok(pg_temp.try_save('budget', 'dc2', 1, pg_temp.dcb('PBI', 'DUP-001')) like '%มีอยู่แล้วในระบบ%', 'แก้รหัสงบเดิมไปซ้ำกับงบอื่นไม่ได้');
@@ -726,4 +726,55 @@ select pg_temp.as_user(1);    -- Admin: ทุกบริษัท
 select pg_temp.ok((select count(*) from jsonb_array_elements(public.v2_export_load() -> 'docs') d where d ->> 'kind' = 'request') >= 3, 'Admin ส่งออกได้ใบเบิกทั้งหมด');
 select pg_temp.as_user(5);    -- Business ไม่มีสิทธิ์ส่งออก
 select pg_temp.ok(pg_temp.try_err('select public.v2_export_load()') like '%ไม่มีสิทธิ์ส่งออก%', 'ผู้ที่ไม่มีสิทธิ์ data.export เรียกชุดข้อมูลส่งออกไม่ได้');
+
+-- ================================================================ v34: สิทธิ์ใหม่ + ฐานข้อมูลตรวจสิทธิ์ให้ตรงกับหน้าเว็บ
+reset role;
+insert into public.v2_roles (key, name, description, permissions, is_system) values
+  ('t_all',    'ดูทุกบริษัท',         '', array['budget.view_all', 'scope.all_companies'], false),
+  ('t_scoped', 'ดูตามบริษัท',         '', array['budget.view_all'], false),
+  ('t_detail', 'ดูรายละเอียด',        '', array['budget.view_all', 'budget.view_detail'], false),
+  ('t_verify', 'ตรวจอนุมัติอย่างเดียว', '', array['budget.view_all', 'budget.verify'], false),
+  ('t_adjust', 'ปรับงบอย่างเดียว',     '', array['budget.view_all', 'budget.adjust'], false),
+  ('t_req',    'ขอเบิกอย่างเดียว',     '', array['request.create'], false),
+  ('t_cre',    'สร้างงบอย่างเดียว',    '', array['budget.create'], false);
+insert into auth.users (id, email) select ('00000000-0000-0000-0000-0000000000' || g)::uuid, 'u' || g || '@example.com' from generate_series(21, 27) g;
+insert into public.v2_profiles (id, email, name, role, companies, active) values
+  ('00000000-0000-0000-0000-000000000021', 'u21@example.com', 'AllCo',   't_all',    '{}', true),
+  ('00000000-0000-0000-0000-000000000022', 'u22@example.com', 'Scoped',  't_scoped', '{}', true),
+  ('00000000-0000-0000-0000-000000000023', 'u23@example.com', 'Detail',  't_detail', '{PBI}', true),
+  ('00000000-0000-0000-0000-000000000024', 'u24@example.com', 'VerOnly', 't_verify', '{PBI}', true),
+  ('00000000-0000-0000-0000-000000000025', 'u25@example.com', 'AdjOnly', 't_adjust', '{PBI}', true),
+  ('00000000-0000-0000-0000-000000000026', 'u26@example.com', 'ReqOnly', 't_req',    '{}', true),
+  ('00000000-0000-0000-0000-000000000027', 'u27@example.com', 'CreOnly', 't_cre',    '{}', true);
+insert into public.v2_docs (kind, id, company, owner_id, requester_id, budget_id, department, data, version, deleted) values
+  ('budget', 'pm_adj', 'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CBS', 'active', 5, '{"code":"PMADJ"}'), 1, false),
+  ('budget', 'pm_b26', 'PBI', '00000000-0000-0000-0000-000000000026', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CBS', 'active', 26, '{"code":"PM26"}'), 1, false),
+  ('budget', 'pm_b27', 'PBI', '00000000-0000-0000-0000-000000000027', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CBS', 'active', 27, '{"code":"PM27"}'), 1, false);
+set role authenticated;
+
+-- (1) scope.all_companies แทนการผูกกับบทบาทชื่อ admin
+select pg_temp.as_user(21);
+select pg_temp.ok((select count(*) from jsonb_array_elements(public.v2_load() -> 'docs') d where d ->> 'id' = 'vz_active') = 1, 'บทบาทที่ติ๊ก scope.all_companies เห็นทุกบริษัทโดยไม่ต้องกำหนดบริษัท');
+select pg_temp.as_user(22);
+select pg_temp.ok((select count(*) from jsonb_array_elements(public.v2_load() -> 'docs') d where d ->> 'id' = 'vz_active') = 0, 'ไม่ติ๊ก scope.all_companies และไม่มีบริษัท = ไม่เห็นงบของบริษัทใด');
+select pg_temp.as_user(1);
+select pg_temp.ok((select count(*) from jsonb_array_elements(public.v2_load() -> 'docs') d where d ->> 'id' = 'vz_active') = 1, 'บทบาท admin (ได้ scope.all_companies มาตั้งต้น) ยังเห็นทุกบริษัท');
+-- (2) budget.view_detail: ดูรายละเอียดอ่านอย่างเดียว (ไม่ต้องมีสิทธิ์ทำงาน)
+select pg_temp.as_user(23);
+select pg_temp.ok((select count(*) from jsonb_array_elements(public.v2_load() -> 'docs') d where d ->> 'id' = 'vz_req_pd' and not ((d -> 'data') ? '_redacted')) = 1, 'view_detail เห็นใบเบิกเต็ม (ไม่ใช่แบบสรุปตัวเลข)');
+select pg_temp.ok((select count(*) from jsonb_array_elements(public.v2_load() -> 'docs') d where d ->> 'kind' = 'change' and d ->> 'id' = 'vz_chg_rv') = 1, 'view_detail เห็นคำขอเพิ่มงบ');
+select pg_temp.ok(pg_temp.try_save('budget', 'pm_adj', 1, pg_temp.bud('CBS', 'active', 5, '{"code":"PMADJ","name":"แก้"}')) like '%ไม่มีสิทธิ์%', 'view_detail เป็นอ่านอย่างเดียว แก้งบไม่ได้');
+-- (3) สร้างงบ / ขอเบิก ฐานข้อมูลตรวจสิทธิ์
+select pg_temp.as_user(26);
+select pg_temp.ok(pg_temp.try_save('budget', 'pm_n26', 0, pg_temp.bud('CAPEX', 'draft', 26, '{"code":"PMN26"}')) like '%budget.create%', 'ไม่มีสิทธิ์ขออนุมัติงบใหม่ สร้างร่างงบไม่ได้ (แม้เรียก API ตรง)');
+select pg_temp.ok(pg_temp.try_save('request', 'pm_r26', 0, pg_temp.req('pm_b26', 26, 'advance', 'pending')) = 'OK', 'มีสิทธิ์ขอเบิกใช้งบ ขอเบิกของงบตัวเองได้');
+select pg_temp.as_user(27);
+select pg_temp.ok(pg_temp.try_save('budget', 'pm_n27', 0, pg_temp.bud('CAPEX', 'draft', 27, '{"code":"PMN27"}')) = 'OK', 'มีสิทธิ์ขออนุมัติงบใหม่ สร้างร่างงบได้');
+select pg_temp.ok(pg_temp.try_save('request', 'pm_r27', 0, pg_temp.req('pm_b27', 27, 'advance', 'pending')) like '%ไม่มีสิทธิ์%', 'ไม่มีสิทธิ์ขอเบิกใช้งบ ขอเบิกไม่ได้ (แม้เป็นเจ้าของงบ)');
+select pg_temp.ok(pg_temp.try_save('change', 'pm_c27', 0, jsonb_build_object('budgetId', 'pm_b27', 'state', 'draft', 'createdBy', '00000000-0000-0000-0000-000000000027', 'lines', '[]'::jsonb)) like '%ขอเพิ่มงบได้เฉพาะ%', 'ไม่มีสิทธิ์ขอเบิกใช้งบ ขอเพิ่มงบไม่ได้');
+-- (4) budget.adjust กับ budget.verify แยกกัน
+select pg_temp.as_user(24);
+select pg_temp.ok(pg_temp.try_save('budget', 'pm_adj', 1, pg_temp.bud('CBS', 'active', 5, '{"code":"PMADJ","items":[{"id":"i1","code":"1","amount":40000,"vat":0,"glCode":"","glName":""}]}')) like '%ปรับงบ%', 'ตรวจอนุมัติอย่างเดียว ลดวงเงินงบไม่ได้');
+select pg_temp.as_user(25);
+select pg_temp.ok(pg_temp.try_save('budget', 'pm_adj', 1, pg_temp.bud('CBS', 'active', 5, '{"code":"PMADJ","items":[{"id":"i1","code":"1","amount":40000,"vat":0,"glCode":"","glName":""}]}')) = 'OK', 'มีสิทธิ์ปรับปรุงงบ ลดวงเงินงบได้');
 \echo ALL V2C TESTS PASSED
