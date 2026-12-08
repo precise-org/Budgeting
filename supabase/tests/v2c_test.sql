@@ -554,6 +554,41 @@ select pg_temp.ok(pg_temp.try_save('request', 'k2', 1, pg_temp.req('cap', 5, 'pr
 select pg_temp.as_user(4);
 select pg_temp.ok(pg_temp.try_save('request', 'k2', 2, pg_temp.req('cap', 5, 'prpo', 'approved', '{"amount":10000,"cutRule":2,"docNo":"CAPEX-K2","cuts":[{"id":"p1","kind":"po","amount":20000}]}')) like '%เกินงบคงเหลือ%', 'บันทึก PO จนยอดตัดงบรวมเกินวงเงินงบไม่ได้');
 select pg_temp.ok(pg_temp.try_save('request', 'k2', 2, pg_temp.req('cap', 5, 'prpo', 'approved', '{"amount":10000,"cutRule":2,"docNo":"CAPEX-K2","cuts":[{"id":"p1","kind":"po","amount":10000}]}')) = 'OK', 'บันทึก PO ในวงเงินที่จองไว้ได้');
+-- ================================================================ v27: ลด / โยกงบออก ต้องไม่ต่ำกว่ายอดที่จอง + ตัดงบ / วงเงิน Item ย่อย (ฐานข้อมูลตรวจเอง)
+reset role;
+insert into public.v2_docs (kind, id, company, owner_id, budget_id, department, data, version, deleted, updated_by)
+  select 'budget', 'shr', 'PBI', '00000000-0000-0000-0000-000000000005', '', 'ฝ่ายวิศวกรรม',
+         pg_temp.bud('CBS', 'active', 5, '{"setup":true,"items":[{"id":"a","code":"1","amount":60000,"vat":0,"glCode":"","glName":""},{"id":"a1","code":"1.1","amount":20000,"vat":0,"glCode":"","glName":""},{"id":"b","code":"2","amount":40000,"vat":0,"glCode":"","glName":""},{"id":"b1","code":"2.1","amount":15000,"vat":0,"glCode":"","glName":""}]}'), 1, false, '00000000-0000-0000-0000-000000000002';
+insert into public.v2_docs (kind, id, company, owner_id, requester_id, budget_id, department, data, version, deleted, updated_by)
+  select 'request', 'sr1', 'PBI', '00000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000005', 'shr', 'ฝ่ายวิศวกรรม',
+         pg_temp.req('shr', 5, 'prpo', 'pending', '{"amount":30000,"lines":[{"itemId":"a","amount":30000}]}'), 1, false, '00000000-0000-0000-0000-000000000002';
+set role authenticated;
+select pg_temp.as_user(2);
+create or replace function pg_temp.shr(a int, a1 int, b int, b1 int) returns jsonb language sql as $$
+  select pg_temp.bud('CBS', 'active', 5, jsonb_build_object('setup', true, 'items', jsonb_build_array(
+    jsonb_build_object('id','a','code','1','amount',a,'vat',0,'glCode','','glName',''), jsonb_build_object('id','a1','code','1.1','amount',a1,'vat',0,'glCode','','glName',''),
+    jsonb_build_object('id','b','code','2','amount',b,'vat',0,'glCode','','glName',''), jsonb_build_object('id','b1','code','2.1','amount',b1,'vat',0,'glCode','','glName',''))))
+$$;
+grant execute on function pg_temp.shr(int, int, int, int) to public;
+-- Item 1 มีใบรอตรวจจองอยู่ 30,000: ลดต่ำกว่านั้นไม่ได้ · ลดแค่ส่วนที่เหลือได้
+select pg_temp.ok(pg_temp.try_save('budget', 'shr', 1, pg_temp.shr(25000, 20000, 40000, 15000)) like '%ต่ำกว่ายอดที่ใบเบิกจอง%', 'ลดงบ Item ที่มีใบเบิกจองไว้จนต่ำกว่ายอดจองไม่ได้ (ลดได้ไม่เกินคงเหลือ)');
+select pg_temp.ok(pg_temp.try_save('budget', 'shr', 1, pg_temp.shr(50000, 20000, 50000, 15000)) = 'OK', 'โยกงบ 10,000 จาก Item 1 (คงเหลือ 30,000) ไป Item 2 ได้');
+-- OPEX: ลด Item ต่ำกว่าวงเงินที่จัดสรรให้ Item ย่อยไม่ได้
+select pg_temp.ok(pg_temp.try_save('budget', 'shr', 2, pg_temp.shr(50000, 20000, 10000, 15000)) like '%ต่ำกว่าวงเงินที่จัดสรรให้ Item ย่อย%', 'ลด Item หลักต่ำกว่าวงเงินที่จัดสรรให้ Item ย่อยไม่ได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'shr', 2, pg_temp.shr(50000, 20000, 15000, 15000)) = 'OK', 'ลด Item หลักเท่ากับวงเงินที่จัดสรรให้ Item ย่อยพอดีได้');
+-- เพิ่มวงเงิน (โยกเข้า / เพิ่มงบ) ไม่ถูกขัด
+select pg_temp.ok(pg_temp.try_save('budget', 'shr', 3, pg_temp.shr(80000, 20000, 15000, 15000)) = 'OK', 'เพิ่มวงเงิน Item (โยกเข้า / เพิ่มงบ) ทำได้');
+-- ใบที่ออกเอกสารแล้ว ตัดงบจริงไปบางส่วน: ยอดจองลดลงเหลือยอดที่ตัดจริงเมื่อปิดยอด → ลดได้มากขึ้น
+reset role;
+update public.v2_docs set data = pg_temp.req('shr', 5, 'prpo', 'closed', '{"amount":30000,"lines":[{"itemId":"a","amount":30000}],"cutRule":2,"docNo":"OPEX-S1","cuts":[{"id":"s1","kind":"po","amount":12000}],"closed":{"actual":12000}}'), version = version + 1 where kind = 'request' and id = 'sr1';
+set role authenticated;
+select pg_temp.as_user(2);
+select pg_temp.ok(pg_temp.try_save('budget', 'shr', 4, pg_temp.shr(11999, 0, 15000, 15000)) like '%ต่ำกว่ายอดที่ใบเบิกจอง%', 'ปิดยอดแล้วเหลือยอดตัดงบจริง 12,000 → ลดต่ำกว่า 12,000 ไม่ได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'shr', 4, pg_temp.shr(20000, 20000, 15000, 15000)) = 'OK', 'ปิดยอดแล้วคืนวงเงินส่วนที่ไม่ได้ใช้ → ลด Item 1 เหลือ 20,000 ได้');
+-- ลดงบรวมต่ำกว่ายอดจอง + ตัดงบรวมไม่ได้ (ลบ Item ที่มีใบเบิกอยู่ก็ไม่ได้)
+select pg_temp.ok(pg_temp.try_save('budget', 'shr', 5, pg_temp.shr(0, 0, 15000, 15000)) like '%ต่ำกว่ายอดที่ใบเบิกจอง%', 'ลด Item ที่มีการตัดงบแล้วเป็น 0 ไม่ได้');
+-- ลบ Item ที่มีใบเบิกอยู่ (ไม่อยู่ในรายการใหม่) ก็ไม่ได้
+select pg_temp.ok(pg_temp.try_save('budget', 'shr', 5, pg_temp.bud('CBS', 'active', 5, '{"setup":true,"items":[{"id":"b","code":"2","amount":15000,"vat":0,"glCode":"","glName":""},{"id":"b1","code":"2.1","amount":15000,"vat":0,"glCode":"","glName":""}]}')) like '%ต่ำกว่ายอดที่ใบเบิกจอง%', 'ลบ Item ที่มีการตัดงบแล้วออกจากงบไม่ได้');
 reset role;
 
 \echo ALL V2C TESTS PASSED

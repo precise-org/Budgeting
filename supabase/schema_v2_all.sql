@@ -722,6 +722,93 @@ begin
   end if;
 end $$;
 
+/**
+ * v27: ลดวงเงิน / โยกงบออกของงบที่เปิดใช้แล้ว — ฐานข้อมูลตรวจเอง (เดิมตรวจที่หน้าเว็บอย่างเดียว)
+ *   1) วงเงิน Item (OPEX = Item หลัก · CAPEX = รายการย่อย) ที่ลดลง ต้องไม่ต่ำกว่ายอดที่ใบเบิกใต้ Item นั้นจอง + ตัดงบไปแล้ว (ใบรอตรวจ = ยอดที่ขอ ·
+ *      ออกเอกสารแล้ว = ยอดที่ขอหรือยอดตัดงบจริงถ้ามากกว่า · ปิดยอดแล้ว = ยอดตัดงบจริง) — เท่ากับ "โยก / ลดได้ไม่เกินคงเหลือ"
+ *   2) วงเงินรวมของงบที่ลดลง ต้องไม่ต่ำกว่ายอดจอง + ตัดงบของทุกใบ
+ *   3) OPEX: วงเงิน Item ที่ลดลง ต้องไม่ต่ำกว่าวงเงินที่จัดสรรให้ Item ย่อยแล้ว
+ * ตรวจเฉพาะ "ส่วนที่ลดลง" ของงบที่เปิดใช้แล้วเป็นเปิดใช้ → ข้อมูลเก่าที่เกินอยู่แล้วไม่ถูกย้อนตรวจ แต่ลดเพิ่มไม่ได้
+ */
+create or replace function public._v2_budget_shrink_check(p_id text, p_old jsonb, p_new jsonb) returns void
+language plpgsql stable security definer set search_path = public as $$
+declare
+  typ text := coalesce(p_new ->> 'type', p_old ->> 'type', '');
+  it_old jsonb := case when jsonb_typeof(p_old -> 'items') = 'array' then p_old -> 'items' else '[]'::jsonb end;
+  it_new jsonb := case when jsonb_typeof(p_new -> 'items') = 'array' then p_new -> 'items' else '[]'::jsonb end;
+  r record; committed numeric; alloc numeric; cap_old numeric; cap_new numeric; ids text[];
+begin
+  if p_old is null or p_new is null then return; end if;
+  if coalesce(p_old ->> 'state', 'active') <> 'active' or coalesce(p_new ->> 'state', 'active') <> 'active' then return; end if;
+
+  -- (1) วงเงิน Item (ledger) ที่ลดลง ต้องไม่ต่ำกว่ายอดจอง + ตัดงบใต้ Item นั้น
+  for r in
+    with oi as (select i ->> 'id' as id, coalesce(i ->> 'code', '') as code, public._v2_num(i ->> 'amount') + public._v2_num(i ->> 'vat') as tot
+                  from jsonb_array_elements(it_old) i),
+         ni as (select i ->> 'id' as id, public._v2_num(i ->> 'amount') + public._v2_num(i ->> 'vat') as tot from jsonb_array_elements(it_new) i),
+         led as (select a.* from oi a where case when typ = 'CBS' then a.code !~ '\.'
+                  else not exists (select 1 from oi j where left(j.code, length(a.code) + 1) = a.code || '.') end)
+    select l.id, l.code, l.tot as old_tot, coalesce(n.tot, 0) as new_tot,
+           array(select x.id from oi x where x.code = l.code or left(x.code, length(l.code) + 1) = l.code || '.') as under
+      from led l left join ni n on n.id = l.id
+     where coalesce(n.tot, 0) < l.tot - 0.005
+  loop
+    ids := r.under;
+    select coalesce(sum(case q.st
+             when 'pending' then q.amt when 'memo' then q.amt
+             when 'approved' then greatest(q.amt, q.cut_share)
+             when 'closed' then q.cut_share else 0 end), 0) into committed
+      from (
+        select coalesce(x.data ->> 'status', '') as st,
+               coalesce((select sum(public._v2_num(l2 ->> 'amount')) from jsonb_array_elements(case when jsonb_typeof(x.data -> 'lines') = 'array' then x.data -> 'lines' else '[]'::jsonb end) l2
+                          where (l2 ->> 'itemId') = any (ids)), 0) as amt,
+               case when public._v2_num(x.data ->> 'amount') > 0
+                    then coalesce((select sum(public._v2_num(c2 ->> 'amount')) from jsonb_array_elements(case when jsonb_typeof(x.data -> 'cuts') = 'array' then x.data -> 'cuts' else '[]'::jsonb end) c2), 0)
+                         * coalesce((select sum(public._v2_num(l3 ->> 'amount')) from jsonb_array_elements(case when jsonb_typeof(x.data -> 'lines') = 'array' then x.data -> 'lines' else '[]'::jsonb end) l3
+                                      where (l3 ->> 'itemId') = any (ids)), 0) / public._v2_num(x.data ->> 'amount')
+                    else 0 end as cut_share
+          from public.v2_docs x
+         where x.kind = 'request' and not x.deleted and x.budget_id = p_id
+      ) q;
+    if r.new_tot < committed - 0.005 then
+      raise exception 'ลด / โยกงบออกจาก Item % ไม่ได้ — วงเงินใหม่ % บาท ต่ำกว่ายอดที่ใบเบิกจอง + ตัดงบไว้แล้ว % บาท (ลดได้ไม่เกินคงเหลือ)',
+        r.code, to_char(r.new_tot, 'FM999,999,999,990.00'), to_char(committed, 'FM999,999,999,990.00') using errcode = '42501';
+    end if;
+  end loop;
+
+  -- (2) วงเงินรวมที่ลดลง ต้องไม่ต่ำกว่ายอดจอง + ตัดงบของทุกใบในงบนี้
+  cap_old := public._v2_ledger_total(p_old);
+  cap_new := public._v2_ledger_total(p_new);
+  if cap_new < cap_old - 0.005 then
+    select coalesce(sum(public._v2_req_committed(x.data)), 0) into committed
+      from public.v2_docs x where x.kind = 'request' and not x.deleted and x.budget_id = p_id;
+    if cap_new < committed - 0.005 then
+      raise exception 'ลดวงเงินงบไม่ได้ — วงเงินใหม่ % บาท ต่ำกว่ายอดที่ใบเบิกทั้งหมดจอง + ตัดงบไว้แล้ว % บาท',
+        to_char(cap_new, 'FM999,999,999,990.00'), to_char(committed, 'FM999,999,999,990.00') using errcode = '42501';
+    end if;
+  end if;
+
+  -- (3) OPEX: Item ที่ลดลง ต้องไม่ต่ำกว่าวงเงินที่จัดสรรให้ Item ย่อย (Item ย่อยที่ไม่กำหนดวงเงินโปร่งใส — นับของรายการลูกแทน)
+  if typ = 'CBS' then
+    for r in
+      with oi as (select i ->> 'id' as id, coalesce(i ->> 'code', '') as code, public._v2_num(i ->> 'amount') + public._v2_num(i ->> 'vat') as tot from jsonb_array_elements(it_old) i),
+           ni as (select i ->> 'id' as id, coalesce(i ->> 'code', '') as code, public._v2_num(i ->> 'amount') + public._v2_num(i ->> 'vat') as tot from jsonb_array_elements(it_new) i),
+           own as (select * from ni where code !~ '\.' or tot > 0)
+      select x.code, x.tot,
+             coalesce((select sum(d.tot) from own d
+                        where left(d.code, length(x.code) + 1) = x.code || '.'
+                          and not exists (select 1 from own y where left(d.code, length(y.code) + 1) = y.code || '.' and left(y.code, length(x.code) + 1) = x.code || '.')), 0) as alloc
+        from own x join oi o on o.id = x.id
+       where x.tot < o.tot - 0.005
+    loop
+      if r.alloc > r.tot + 0.005 then
+        raise exception 'ลด / โยกงบออกจาก Item % ไม่ได้ — วงเงินใหม่ % บาท ต่ำกว่าวงเงินที่จัดสรรให้ Item ย่อยแล้ว % บาท',
+          r.code, to_char(r.tot, 'FM999,999,999,990.00'), to_char(r.alloc, 'FM999,999,999,990.00') using errcode = '42501';
+      end if;
+    end loop;
+  end if;
+end $$;
+
 /** รายการ Item โดยไม่รวม GL (GL ตรวจแยกต่างหาก — ใส่ได้หลังงบเปิดใช้เท่านั้น) */
 create or replace function public._v2_items_nogl(p_items jsonb) returns jsonb
 language sql immutable set search_path = public as $$
@@ -1304,6 +1391,8 @@ begin
     -- v26: ใบเบิกของงบเดียวกันบันทึกทีละใบ (กันหลายคนขอพร้อมกันจนยอดรวมเกินวงเงินงบ)
     if v_kind = 'request' and not is_del and coalesce(bud, '') <> '' then
       perform pg_advisory_xact_lock(hashtext('v2budget:' || bud));
+    elsif v_kind = 'budget' and not is_del and ex.id is not null then
+      perform pg_advisory_xact_lock(hashtext('v2budget:' || v_id));   -- v27: ลด / โยกงบกับขอเบิกพร้อมกันไม่ได้
     end if;
     -- กฎธุรกิจ (สถานะ / GL / เงินทดรอง-การตัดงบ / เอกสารที่อนุมัติแล้ว) — ปิดฉุกเฉินได้ที่ v2_settings.enforce_rules
     if public._v2_enforce() then
@@ -1311,6 +1400,10 @@ begin
         case when ex.id is null or ex.deleted then null else ex.data end,
         case when is_del then null else d -> 'data' end,
         case when not is_del and v_kind in ('request', 'change') then b.data end);
+      -- v27: ลด / โยกงบออกของงบที่เปิดใช้แล้ว ต้องไม่ต่ำกว่ายอดที่จอง + ตัดงบ / วงเงิน Item ย่อย
+      if v_kind = 'budget' and not is_del and ex.id is not null and not ex.deleted then
+        perform public._v2_budget_shrink_check(v_id, ex.data, d -> 'data');
+      end if;
     end if;
 
     ver := expected + 1;
@@ -1431,13 +1524,13 @@ select public._v2_migrate_cut_rule();
 revoke all on function public._v2_sees_all(text[]), public._v2_company_ok(public.v2_profiles, text),
   public._v2_doc_visible(public.v2_profiles, text, text, text, text, text), public._v2_doc_readable(public.v2_profiles, text, text, text, text, text, jsonb), public._v2_summary_viewer(public.v2_profiles), public._v2_redact_request(jsonb), public._v2_can_write(text[], text),
   public._v2_log_visible(public.v2_profiles, uuid, text), public._v2_enforce(), public._v2_num(text), public._v2_ledger_total(jsonb), public._v2_items_nogl(jsonb), public._v2_cashflow_past_changed(jsonb, jsonb), public._v2_cashflow_sum(jsonb),
-  public._v2_check_doc(public.v2_profiles, text, jsonb, jsonb, jsonb), public._v2_req_committed(jsonb), public._v2_budget_cap_check(jsonb, jsonb, jsonb), public._v2_migrate_cut_rule() from public, anon, authenticated;
+  public._v2_check_doc(public.v2_profiles, text, jsonb, jsonb, jsonb), public._v2_req_committed(jsonb), public._v2_budget_cap_check(jsonb, jsonb, jsonb), public._v2_budget_shrink_check(text, jsonb, jsonb), public._v2_migrate_cut_rule() from public, anon, authenticated;
 revoke all on function public.v2_save_docs(jsonb, jsonb), public.v2_load(timestamptz) from public, anon, authenticated;
 grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(timestamptz) to authenticated;
 
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 26 $$;
+language sql immutable set search_path = public as $$ select 27 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;
