@@ -69,6 +69,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok(!!(await p.$('#closeBudget')) && !(await p.$('#reopenBudget')) && !(await p.$('#closedNote')), 'ผู้คุมงบเห็นปุ่ม "ปิดงบ" (ยังไม่ปิด)');
   await p.click('#closeBudget'); await p.waitForTimeout(1200);
   ok(!!(await p.$('#budgetCloseForm')) && /ยังเหลืองบ/.test(await txt(p, '#closeLeftNote')), 'กด "ปิดงบ" → เปิดหน้ากรอกรายละเอียด · แจ้งว่างบยังเหลือและต้องระบุเหตุผล');
+  if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT + '/close-page-empty.png', fullPage: true });
   ok(await p.$eval('#budgetCloseForm button[type=submit]', (x) => x.disabled), 'งบยังเหลือ + ยังไม่ใส่เหตุผล → กดปิดงบไม่ได้');
   await p.fill('#budgetCloseForm [name=closeNote]', 'จบโครงการแล้ว งบที่เหลือไม่ได้ใช้');
   ok(!(await p.$eval('#budgetCloseForm button[type=submit]', (x) => x.disabled)), 'ใส่เหตุผลแล้วปิดงบได้ (Asset ไม่บังคับ)');
@@ -87,6 +88,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   await dl.saveAs(tplPath);
   await p.setInputFiles('#assetFile', tplPath); await p.waitForTimeout(900);
   ok((await p.$$('#assetBody tr')).length === 4 && /นำเข้า 2 รายการ/.test(await txt(p, '#assetImportMsg')), 'Import ไฟล์ .xlsx (ไฟล์ตัวอย่าง) ได้ 2 รายการ');
+  if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT + '/close-page-filled.png', fullPage: true });
   await p.click('#budgetCloseForm button[type=submit]'); await p.waitForTimeout(1800);
   const d1 = await bud('ta');
   ok(d1.state === 'closed' && !!d1.closedAt && d1.closedBy === ids.ctrl && d1.closeNote === 'จบโครงการแล้ว งบที่เหลือไม่ได้ใช้', 'ปิดงบ: สถานะงบเป็น "ปิดงบ" (closed) + บันทึกเหตุผล / ผู้ปิด / เวลา');
