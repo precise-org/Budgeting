@@ -582,4 +582,37 @@ select pg_temp.chk('ผู้คุมงบ','เปิดงบอีกคร
 select pg_temp.as_user(5);
 select pg_temp.chk('Business','ขอเบิกใช้งบหลังเปิดงบอีกครั้ง','ok',pg_temp.try_save('request','newr_cl2',0,pg_temp.req('cl1',5,'direct','pending','{}'::jsonb)));
 reset role;
+
+-- ---------------------------------------------------------------- v36: หน้าสรุปการใช้งบ (v2_summary_load) — Business เห็นทุกงบของหน่วยงานตัวเอง (ดูอย่างเดียว)
+reset role;
+-- ชุดก่อนหน้า Admin แก้ผู้ใช้ 05 (ล้างหน่วยงาน) — ตั้งหน่วยงานกลับ
+update public.v2_profiles set departments = array['ฝ่ายวิศวกรรม'] where id = '00000000-0000-0000-0000-000000000005';
+update public.v2_profiles set departments = array['ฝ่ายขาย'] where id = '00000000-0000-0000-0000-000000000006';
+insert into public.v2_docs (kind, id, company, owner_id, requester_id, budget_id, department, data, version, deleted) values
+  ('budget', 'sm7', 'PBI', '00000000-0000-0000-0000-000000000006', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CAPEX', 'active', 6, '{"revisions":[{"no":0,"total":100000}]}'), 1, false),
+  ('request', 'smr7', 'PBI', '00000000-0000-0000-0000-000000000006', '00000000-0000-0000-0000-000000000006', 'sm7', 'ฝ่ายวิศวกรรม',
+   pg_temp.req('sm7', 6, 'direct', 'pending', '{"no":"REQ-SM7","purpose":"ซื้อของทดสอบ","payee":"ผู้รับเงินลับ"}'), 1, false);
+set role authenticated;
+create or replace function pg_temp.sm(kind_ text, id_ text) returns jsonb language sql as $$
+  select (select d -> 'data' from jsonb_array_elements(public.v2_summary_load() -> 'docs') d where d ->> 'kind' = kind_ and d ->> 'id' = id_)
+$$;
+grant execute on function pg_temp.sm(text, text) to public;
+select pg_temp.as_user(5);
+select pg_temp.ok(pg_temp.sm('budget', 'sm7') is not null, 'Biz1: หน้าสรุปเห็นงบของคนอื่นในหน่วยงานเดียวกัน');
+select pg_temp.ok(pg_temp.sm('budget', 'rb6') is null, 'Biz1: หน้าสรุปไม่เห็นงบของหน่วยงานอื่น');
+select pg_temp.ok(pg_temp.sm('budget', 'rbp') is null, 'Biz1: หน้าสรุปไม่รวมงบที่ยังไม่เปิดใช้');
+select pg_temp.ok(pg_temp.sm('request', 'smr7') ->> 'no' = 'REQ-SM7' and (pg_temp.sm('request', 'smr7') ->> '_redacted')::boolean
+  and pg_temp.sm('request', 'smr7') -> 'payee' is null and pg_temp.sm('request', 'smr7') -> 'attachments' is null and (pg_temp.sm('request', 'smr7') ->> 'amount')::numeric = 10000,
+  'Biz1: ใบเบิกของคนอื่นได้แค่เลขที่ / วัตถุประสงค์ / ยอด (ไม่มีผู้รับเงิน / ไฟล์แนบ)');
+select pg_temp.ok(not exists (select 1 from jsonb_array_elements(public.v2_load(null) -> 'docs') d where d ->> 'id' in ('sm7', 'smr7')), 'Biz1: หน้าอื่น (v2_load) ยังไม่เห็นงบของคนอื่น');
+select pg_temp.chk('Business', 'แก้งบของคนอื่นในหน่วยงานเดียวกัน', 'no', pg_temp.try_save('budget', 'sm7', 1, pg_temp.bud('CAPEX', 'active', 6, '{"name":"แก้","revisions":[{"no":0,"total":100000}]}')));
+select pg_temp.as_user(6);
+select pg_temp.ok(pg_temp.sm('budget', 'rb6') is not null and pg_temp.sm('budget', 'sm7') is not null and pg_temp.sm('budget', 'rb') is null, 'Biz2: เห็นงบหน่วยงานตัวเอง + งบของตัวเอง ไม่เห็นงบหน่วยงานอื่น');
+select pg_temp.ok(pg_temp.sm('request', 'smr7') -> 'attachments' is not null, 'Biz2: ใบเบิกของตัวเองได้ใบเต็ม');
+select pg_temp.as_user(4);
+select pg_temp.ok(pg_temp.sm('budget', 'sm7') is not null and pg_temp.sm('request', 'smr7') -> 'no' is null and (pg_temp.sm('request', 'smr7') ->> '_redacted')::boolean,
+  'จัดซื้อ (ผู้ดูแบบสรุป): เห็นงบในบริษัท · ใบเบิกเป็นตัวเลขอย่างเดียว');
+select pg_temp.as_user(2);
+select pg_temp.ok(pg_temp.sm('budget', 'rb6') is not null and pg_temp.sm('budget', 'sm7') is not null and pg_temp.sm('budget', 'rbp') is null, 'ผู้คุมงบ: เห็นงบที่เปิดใช้ทุกหน่วยงานในบริษัท');
+reset role;
 \echo ALL V2D TESTS PASSED
