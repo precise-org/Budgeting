@@ -6820,7 +6820,7 @@
       const s = reportSums(inCo);
       const depts = uniq(inCo.map((b) => b.department || '')).sort();
       deptN += depts.length;
-      return '<tbody class="rp-co" data-co="' + esc(co) + '"><tr class="co-row"><td><div class="rp-name"><button type="button" class="btn small rp-toggle" data-rp-toggle aria-expanded="true" aria-label="ซ่อน / แสดงหน่วยงานของ ' + esc(co) + '">' + ICO.down + '</button>' +
+      return '<tbody class="rp-co" data-co="' + esc(co) + '"><tr class="co-row"><td><div class="rp-name"><button type="button" class="rp-toggle" data-rp-toggle aria-expanded="true" aria-label="ซ่อน / แสดงหน่วยงานของ ' + esc(co) + '">' + ICO.down + '</button>' +
         '<div><strong>' + esc(co) + '</strong><div class="muted">' + esc(companyMap()[co] || '') + '</div></div></div></td>' + cells(s) +
         '<td class="num is-ok"><strong>' + moneyCell(s.remaining) + '</strong></td></tr>' +
         depts.map((d) => {
@@ -6851,8 +6851,8 @@
 
   // ---------------------------------------------------------------- สรุปการใช้งบประมาณ (บริษัท → หน่วยงาน → งบ → รายการดำเนินการ)
 
-  /** ตัวกรองหน้าสรุปการใช้งบ (จำไว้ตลอดการใช้งาน — กลับมาหน้านี้แล้วยังเป็นค่าเดิม) · cos / depts ว่าง = ทั้งหมดที่มีสิทธิ์ · open = งบที่ขยายรายการดำเนินการไว้ */
-  const bsFilter = { year: null, type: 'all', cos: [], depts: [], open: new Set() };
+  /** ตัวกรองหน้าสรุปการใช้งบ (จำไว้ตลอดการใช้งาน — กลับมาหน้านี้แล้วยังเป็นค่าเดิม) · cos / depts ว่าง = ทั้งหมดที่มีสิทธิ์ */
+  const bsFilter = { year: null, type: 'all', cos: [], depts: [] };
   /**
    * ชุดข้อมูลหน้าสรุป (โหมด Supabase): โหลดจาก v2_summary_load ทุกครั้งที่เปิดหน้านี้ — Business ได้ทุกงบของหน่วยงานตัวเอง (ดูอย่างเดียว)
    * ใบเบิกของคนอื่นเป็นแบบย่อ (_redacted: ยอด / สถานะ / เลขที่) แยกไว้ที่ reqUsage · ใช้เฉพาะหน้านี้ (สลับ db ชั่วคราวแล้วคืนค่า) — หน้าอื่นยังตามสิทธิ์เดิม
@@ -6934,7 +6934,7 @@
       else if (e.c.reserved > 0.005) detail.push('จองไว้');
     }
     if (e.k !== 'req' && e.note) detail.push(esc(e.note));
-    return '<tr class="led-row" data-bud="' + esc(b.id) + '"' + (bsFilter.open.has(b.id) ? '' : ' hidden') + '><td><div>' + what + '</div><span class="muted">' + detail.join(' · ') + '</span></td>' +
+    return '<tr class="led-row" data-bud="' + esc(b.id) + '"><td><div>' + what + '</div><span class="muted">' + detail.join(' · ') + '</span></td>' +
       '<td class="num"></td><td class="num">' + (e.k === 'open' ? money(e.amt) : '') + '</td>' +
       '<td class="num' + (e.k === 'adj' ? (e.amt > 0.005 ? ' pos' : e.amt < -0.005 ? ' neg' : '') : '') + '">' + (e.k === 'adj' ? sign(e.amt) : '') + '</td>' +
       '<td class="num"></td><td class="num">' + (e.k === 'req' ? money(e.amt) : '') + '</td><td class="num">' + moneyCell(e.bal) + '</td></tr>';
@@ -6992,7 +6992,7 @@
       const sc = bsSums(inCo);
       const depts = uniq(inCo.map((b) => b.department || '')).sort();
       deptN += depts.length;
-      return '<tbody class="rp-co" data-co="' + esc(co) + '"><tr class="co-row"><td><div class="rp-name"><button type="button" class="btn small rp-toggle" data-rp-toggle aria-expanded="true" aria-label="ซ่อน / แสดงหน่วยงานของ ' + esc(co) + '">' + ICO.down + '</button>' +
+      return '<tbody class="rp-co" data-co="' + esc(co) + '"><tr class="co-row"><td><div class="rp-name"><button type="button" class="rp-toggle" data-rp-toggle aria-expanded="true" aria-label="ซ่อน / แสดงหน่วยงานของ ' + esc(co) + '">' + ICO.down + '</button>' +
         '<div><strong>' + esc(co) + '</strong><div class="muted">' + esc(companyMap()[co] || '') + '</div></div></div></td>' + cells(sc, true) +
         '<td class="num is-ok"><strong>' + moneyCell(sc.remaining) + '</strong></td></tr>' +
         depts.map((d) => {
@@ -7000,10 +7000,9 @@
           const sd = bsSums(inD);
           return '<tr class="dept-row parent-row"><td><strong>' + esc(bsDeptText(d)) + '</strong></td>' + cells(sd, false) + '<td class="num">' + moneyCell(sd.remaining) + '</td></tr>' +
             inD.map((b) => {
-              const sb = bsSums([b]), led = bsLedger(b), open = bsFilter.open.has(b.id);
-              return '<tr class="bud-row"><td><div class="rp-name"><button type="button" class="btn small rp-toggle" data-bs-led="' + esc(b.id) + '" aria-expanded="' + open + '" aria-label="ซ่อน / แสดงรายการดำเนินการของ ' + esc(b.code) + '">' + ICO.down + '</button>' +
-                '<div><a href="#/budget/' + esc(b.id) + '"><strong>' + esc(b.code) + '</strong></a> ' + esc(b.name) + (isClosedBudget(b) ? ' ' + badge('closed', BUDGET_STATE.closed) : '') +
-                '<div class="muted">' + led.length + ' รายการดำเนินการ</div></div></div></td>' +
+              const sb = bsSums([b]), led = bsLedger(b);
+              return '<tr class="bud-row"><td><a href="#/budget/' + esc(b.id) + '"><strong>' + esc(b.code) + '</strong></a> ' + esc(b.name) + (isClosedBudget(b) ? ' ' + badge('closed', BUDGET_STATE.closed) : '') +
+                '<span class="muted">' + led.length + ' รายการดำเนินการ</span></td>' +
                 cells(sb, false) + '<td class="num">' + moneyCell(sb.remaining) + '</td></tr>' + led.map((e) => bsLedgerRow(b, e)).join('');
             }).join('');
         }).join('') + '</tbody>';
@@ -7027,8 +7026,7 @@
       '<section class="card rp-filters cols-4" id="bsFilters">' +
       sel('year', 'ปีงบประมาณ', bsYearOpts(s)) + bsPick('cos', 'บริษัท') + bsPick('depts', 'หน่วยงาน') +
       sel('type', 'ประเภทงบ', [['all', 'ทั้งหมด']].concat(RP_TYPES).map(([v, t]) => opt(v, t, bsFilter.type)).join('')) + '</section>' +
-      '<section class="rr-panel rp-panel"><div class="rr-panel-head"><div><h2 class="rr-panel-title">สรุปงบตามบริษัท / หน่วยงาน</h2><div class="muted section-hint">วงเงินที่เปิดใช้ การปรับปรุงงบ ยอดที่ใช้แล้ว และยอดคงเหลือ · กดที่งบเพื่อดูรายการดำเนินการ</div></div>' +
-      '<div class="head-actions"><button type="button" class="btn small" data-bs-ledall>ขยายรายการทั้งหมด</button></div></div>' +
+      '<section class="rr-panel rp-panel"><div class="rr-panel-head"><div><h2 class="rr-panel-title">สรุปงบตามบริษัท / หน่วยงาน</h2><div class="muted section-hint">วงเงินที่เปิดใช้ การปรับปรุงงบ ยอดที่ใช้แล้ว และยอดคงเหลือ · ใต้แต่ละงบคือรายการดำเนินการของงบนั้น</div></div></div>' +
       '<div id="bsTable">' + (loading ? '<div class="empty">กำลังโหลดข้อมูล…</div>' : withBsDb(() => bsTable(s))) + '</div></section>';
   }
 
@@ -7036,7 +7034,6 @@
     const box = document.getElementById('bsFilters');
     if (!box) return;
     const table = document.getElementById('bsTable');
-    const allBtn = document.querySelector('[data-bs-ledall]');
     let s = withBsDb(bsScope);
     let ready = !(AUTH_REMOTE && !(bsDb && bsDb.uid === me().id));
     const pickEl = (key) => box.querySelector('[data-bs-pick="' + key + '"]');
@@ -7044,17 +7041,11 @@
       const p = pickEl(key);
       p.querySelector('.bud-pick-opts').innerHTML = bsOpts(key, s, p.querySelector('[data-bs-search]').value.trim().toLowerCase());
     };
-    const allLabel = () => {
-      const ids = s.list.map((b) => b.id);
-      allBtn.textContent = ids.length && ids.every((id) => bsFilter.open.has(id)) ? 'ย่อรายการทั้งหมด' : 'ขยายรายการทั้งหมด';
-      allBtn.disabled = !ready || !ids.length;
-    };
     const refresh = () => {
       s = withBsDb(bsScope);
       box.querySelector('[data-bs="year"]').innerHTML = bsYearOpts(s);
       ['cos', 'depts'].forEach((k) => { pickEl(k).querySelector('[data-bs-label]').textContent = bsPickLabel(k); if (!pickEl(k).querySelector('.bud-pick-pop').hidden) fillOpts(k); });
       if (ready) table.innerHTML = withBsDb(() => bsTable(s));
-      allLabel();
     };
     const popOpen = (key, on) => {
       const p = pickEl(key), pop = p.querySelector('.bud-pick-pop');
@@ -7084,28 +7075,13 @@
       if (!document.body.contains(box)) return;
       ['cos', 'depts'].forEach((k) => { if (!pickEl(k).querySelector('.bud-pick-pop').hidden && !e.composedPath().includes(pickEl(k))) popOpen(k, false); });
     });
-    allBtn.addEventListener('click', () => {
-      const ids = s.list.map((b) => b.id);
-      if (ids.every((id) => bsFilter.open.has(id))) ids.forEach((id) => bsFilter.open.delete(id)); else ids.forEach((id) => bsFilter.open.add(id));
-      refresh();
-    });
     table.addEventListener('click', (e) => {
-      const led = e.target.closest('[data-bs-led]');
-      if (led) {
-        const id = led.dataset.bsLed, open = !bsFilter.open.has(id);
-        if (open) bsFilter.open.add(id); else bsFilter.open.delete(id);
-        led.setAttribute('aria-expanded', String(open));
-        led.closest('tbody').querySelectorAll('tr.led-row').forEach((tr) => { if (tr.dataset.bud === id) tr.hidden = !open; });
-        allLabel();
-        return;
-      }
       const btn = e.target.closest('[data-rp-toggle]');
       if (!btn) return;
       const open = btn.getAttribute('aria-expanded') !== 'true';
       btn.setAttribute('aria-expanded', String(open));
-      btn.closest('tbody').querySelectorAll('tr.dept-row, tr.bud-row, tr.led-row').forEach((tr) => { tr.hidden = !open || (tr.classList.contains('led-row') && !bsFilter.open.has(tr.dataset.bud)); });
+      btn.closest('tbody').querySelectorAll('tr.dept-row, tr.bud-row, tr.led-row').forEach((tr) => { tr.hidden = !open; });
     });
-    allLabel();
     if (AUTH_REMOTE) {
       loadBsDb().then(() => { if (document.body.contains(box)) { ready = true; refresh(); } }).catch((ex) => {
         if (!document.body.contains(box)) return;
