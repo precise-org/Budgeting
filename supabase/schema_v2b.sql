@@ -117,7 +117,7 @@ language sql stable security definer set search_path = public as $$
           and not (p_kind = 'budget' and x.st in ('returned', 'open_returned')
                    and not (x.perms && array['budget.manage', 'budget.verify', 'budget.adjust', 'request.decide', 'cut.record'])))
       or (x.perms @> array['business.proxy'] and p_department <> '' and p_department = any (u.departments)
-          and (p_kind <> 'budget' or x.st = 'active'))
+          and (p_kind <> 'budget' or x.st in ('active', 'closed')))
   from x
 $$;
 
@@ -486,7 +486,7 @@ begin
     if p_kind = 'budget' and st_o = 'draft' and coalesce(p_old ->> 'ownerId', '') <> me then
       raise exception 'ร่างงบที่ยังไม่ส่งลบได้เฉพาะเจ้าของงบ' using errcode = '42501';
     end if;
-    if p_kind = 'budget' and st_o in ('active', 'review', 'open_review') then
+    if p_kind = 'budget' and st_o in ('active', 'closed', 'review', 'open_review') then
       raise exception 'ลบงบที่เปิดใช้งาน / อยู่ระหว่างตรวจไม่ได้' using errcode = '42501';
     end if;
     if p_kind = 'request' and st_o in ('approved', 'closed') then
@@ -546,7 +546,7 @@ begin
     end if;
 
     -- ขั้นตอนของสถานะ
-    if st_o is distinct from st_n and st_o in ('draft', 'review', 'returned', 'pending_open', 'open_review', 'open_returned', 'active', 'cancelled') then
+    if st_o is distinct from st_n and st_o in ('draft', 'review', 'returned', 'pending_open', 'open_review', 'open_returned', 'active', 'closed', 'cancelled') then
       if not (
         -- ส่งอนุมัติ: ร่าง = เจ้าของงบเท่านั้น · ส่งกลับแล้วแก้ส่งใหม่ = เจ้าของงบ หรือผู้คุมงบแทน
         (st_o = 'draft' and st_n = 'review' and is_owner)
@@ -564,6 +564,9 @@ begin
         or (st_o in ('pending_open', 'open_returned') and st_n = 'active' and is_owner and typ = 'CBS'
             and coalesce(p_old -> 'breakdown', 'null'::jsonb) = 'null'::jsonb and coalesce(p_new -> 'breakdown', 'null'::jsonb) = 'null'::jsonb)
         or (st_o = 'open_review' and st_n in ('active', 'open_returned') and can_verify)
+        -- ปิดงบ (v35): งบหมดไม่ปิดเอง — ผู้คุมงบเท่านั้นที่กดปิดงบ (active → closed) / เปิดงบอีกครั้ง (closed → active)
+        or (st_o = 'active' and st_n = 'closed' and can_verify)
+        or (st_o = 'closed' and st_n = 'active' and can_verify)
       ) then
         raise exception 'เปลี่ยนสถานะงบจาก "%" เป็น "%" ไม่ได้ — ไม่ถูกขั้นตอน หรือไม่มีสิทธิ์ (ข้ามขั้นอนุมัติ / Memo ไม่ได้)', st_o, st_n using errcode = '42501';
       end if;
@@ -582,6 +585,30 @@ begin
       raise exception 'งบที่ส่งตรวจแล้วแก้รายการ/วงเงินไม่ได้ — รอผู้คุมงบตรวจหรือส่งกลับก่อน' using errcode = '42501';
     end if;
 
+    -- ปิดงบ (v35): ข้อมูลการปิดงบ (closedAt / closedBy / closeNote) แก้ได้เฉพาะผู้คุมงบ
+    if (coalesce(p_old ->> 'closedAt', '') is distinct from coalesce(p_new ->> 'closedAt', '')
+        or coalesce(p_old ->> 'closedBy', '') is distinct from coalesce(p_new ->> 'closedBy', '')
+        or coalesce(p_old ->> 'closeNote', '') is distinct from coalesce(p_new ->> 'closeNote', '')
+        or coalesce(p_old -> 'closeAssets', 'null'::jsonb) is distinct from coalesce(p_new -> 'closeAssets', 'null'::jsonb)) and not can_verify then
+      raise exception 'ปิดงบ / เปิดงบอีกครั้ง / แก้รายละเอียด Asset ของการปิดงบได้เฉพาะผู้คุมงบ' using errcode = '42501';
+    end if;
+    -- รายละเอียด Asset ตอนปิดงบ: [{ code, name, amount }] — มีรหัส + ชื่อ + จำนวนเงินมากกว่า 0 · รหัสไม่ซ้ำ · ไม่เกิน 1,000 รายการ
+    if coalesce(p_new -> 'closeAssets', 'null'::jsonb) <> 'null'::jsonb and (
+         jsonb_typeof(p_new -> 'closeAssets') <> 'array'
+         or jsonb_array_length(p_new -> 'closeAssets') > 1000
+         or exists (select 1 from jsonb_array_elements(p_new -> 'closeAssets') a
+                     where jsonb_typeof(a) <> 'object' or btrim(coalesce(a ->> 'code', '')) = '' or btrim(coalesce(a ->> 'name', '')) = ''
+                        or case when coalesce(a ->> 'amount', '') ~ '^[0-9]+(\.[0-9]+)?$' then (a ->> 'amount')::numeric <= 0 else true end)
+         or (select count(*) <> count(distinct btrim(a ->> 'code')) from jsonb_array_elements(p_new -> 'closeAssets') a)) then
+      raise exception 'รายละเอียด Asset ไม่ถูกต้อง — แต่ละรายการต้องมีรหัส ชื่อ และจำนวนเงินมากกว่า 0 และรหัสห้ามซ้ำ' using errcode = '42501';
+    end if;
+    -- ปิดงบ / เปิดงบอีกครั้ง และงบที่ปิดแล้ว: แก้วงเงิน / รายการไม่ได้ (ปิด-เปิดงบต้องไม่แตะวงเงิน) — ใบเบิกที่ออกเอกสารแล้วยังตัดงบ / ปิดยอดต่อได้
+    if (st_o = 'closed' or st_n = 'closed') and (
+         abs(public._v2_ledger_total(p_new) - public._v2_ledger_total(p_old)) > 0.005
+         or public._v2_items_nogl(p_new -> 'items') is distinct from public._v2_items_nogl(p_old -> 'items')) then
+      raise exception 'งบนี้ปิดงบแล้ว แก้วงเงิน / รายการไม่ได้ — ให้ผู้คุมงบเปิดงบอีกครั้งก่อน' using errcode = '42501';
+    end if;
+
     -- งบที่เปิดใช้แล้ว: เปลี่ยนวงเงินรวมได้เฉพาะ ปรับงบ (budget.adjust: โยก / เพิ่ม / ลด) หรือผู้คุมงบยืนยันเพิ่มงบ (budget.verify: เพิ่มเท่านั้น — ลด / โยกออกต้องมีสิทธิ์ปรับปรุงงบ)
     if st_o = 'active' and st_n = 'active'
        and abs(public._v2_ledger_total(p_new) - public._v2_ledger_total(p_old)) > 0.005
@@ -591,7 +618,7 @@ begin
 
     -- งบที่เปิดใช้แล้ว: ผู้ที่ไม่ใช่ผู้คุมงบ (Business / ธุรการ / อื่นๆ) แก้ได้เฉพาะ Item (Item ย่อย · วงเงินรวมคุมด้านล่าง · GL คุมด้านล่าง) · Plan Cashflow · ประวัติ
     -- ชื่อ / รหัส / หน่วยงาน / บริษัท / ปี / ประเภท / วงเงินที่อนุมัติ (revisions) ฯลฯ ต้องผ่านผู้คุมงบ (ปรับงบ / ขอเพิ่มงบ)
-    if st_o = 'active' and st_n = 'active' and not (can_manage or can_verify or can_adjust)
+    if st_o in ('active', 'closed') and st_n = st_o and not (can_manage or can_verify or can_adjust)
        and (p_new - 'items' - 'history' - 'cashflow' - 'cashflowSkip' - 'cashflowAt' - 'cashflowBy' - 'updatedAt' - 'updatedBy')
            is distinct from (p_old - 'items' - 'history' - 'cashflow' - 'cashflowSkip' - 'cashflowAt' - 'cashflowBy' - 'updatedAt' - 'updatedBy') then
       raise exception 'แก้ชื่อ / ข้อมูลทั่วไปของงบที่เปิดใช้แล้วไม่ได้ — ทำได้เฉพาะเพิ่ม Item ย่อย / Plan Cashflow (เปลี่ยนวงเงินผ่านปรับงบ / ขอเพิ่มงบ)' using errcode = '42501';
@@ -617,7 +644,7 @@ begin
     end if;
 
     -- GL ของ OPEX: ใส่ / แก้ได้เมื่อ Item ถูกผู้คุมงบยืนยันแล้ว = งบเปิดใช้งบแล้วเท่านั้น
-    if typ = 'CBS' and not (st_o = 'active' and st_n = 'active') and exists (
+    if typ = 'CBS' and not (st_o in ('active', 'closed') and st_n = st_o) and exists (
       select 1 from jsonb_array_elements(case when jsonb_typeof(p_new -> 'items') = 'array' then p_new -> 'items' else '[]'::jsonb end) n
       join jsonb_array_elements(case when jsonb_typeof(p_old -> 'items') = 'array' then p_old -> 'items' else '[]'::jsonb end) o on o ->> 'id' = n ->> 'id'
       where coalesce(o ->> 'glCode', '') is distinct from coalesce(n ->> 'glCode', '')
@@ -658,8 +685,9 @@ begin
         raise exception 'สร้างคำขอเบิกด้วยสถานะ "%" ไม่ได้ — ต้องเป็นรอตรวจ (อนุมัติโดยผู้คุมงบเท่านั้น)', st_n using errcode = '42501';
       end if;
       if coalesce(p_budget ->> 'state', 'active') <> 'active' then
-        raise exception 'ขอเบิกใช้งบได้เฉพาะงบที่เปิดใช้แล้ว' using errcode = '42501';
+        raise exception 'ขอเบิกใช้งบได้เฉพาะงบที่เปิดใช้แล้ว (งบที่ปิดงบแล้วต้องให้ผู้คุมงบเปิดงบอีกครั้งก่อน)' using errcode = '42501';
       end if;
+
       if not (req_ok and can_req) then
         raise exception 'ขอเบิกใช้งบได้เฉพาะเจ้าของงบ หรือธุรการที่ดูแลหน่วยงานของงบนั้น (และต้องมีสิทธิ์ "ขอเบิกใช้งบ" request.create)' using errcode = '42501';
       end if;
@@ -842,8 +870,9 @@ begin
         raise exception 'สร้างคำขอเพิ่มงบด้วยสถานะ "%" ไม่ได้', st_n using errcode = '42501';
       end if;
       if coalesce(p_budget ->> 'state', 'active') <> 'active' then
-        raise exception 'ขอเพิ่มงบได้เฉพาะงบที่เปิดใช้แล้ว' using errcode = '42501';
+        raise exception 'ขอเพิ่มงบได้เฉพาะงบที่เปิดใช้แล้ว (งบที่ปิดงบแล้วต้องให้ผู้คุมงบเปิดงบอีกครั้งก่อน)' using errcode = '42501';
       end if;
+
       if not ((req_ok and can_req) or can_verify or (st_n = 'approved' and can_adjust)) then   -- v29: ผู้คุมงบบันทึกแทนหน่วยงานได้ (หน่วยงานแจ้งผลที่อนุมัติแล้วมาทางผู้คุมงบ)
         raise exception 'ขอเพิ่มงบได้เฉพาะเจ้าของงบ ธุรการที่ดูแลหน่วยงานของงบนั้น หรือผู้คุมงบ' using errcode = '42501';
       end if;
@@ -945,7 +974,7 @@ begin
         select * into b from public.v2_docs t1 where t1.kind = 'budget' and t1.id = bud and not t1.deleted;
         if b.id is null then raise exception 'ไม่พบงบที่อ้างอิง (%)', bud; end if;
         comp := b.company; own := b.owner_id; dept := b.department;
-        if v_proxy_only and own <> u.id::text and coalesce(b.data ->> 'state', 'active') <> 'active' then
+        if v_proxy_only and own <> u.id::text and coalesce(b.data ->> 'state', 'active') not in ('active', 'closed') then
           raise exception 'ธุรการทำรายการได้เฉพาะงบที่เปิดใช้งานแล้ว (%)', bud using errcode = '42501';
         end if;
         if v_kind = 'request' then req := coalesce(d -> 'data' ->> 'requesterId', ''); end if;
@@ -1172,6 +1201,6 @@ grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(time
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 34 $$;
+language sql immutable set search_path = public as $$ select 35 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;

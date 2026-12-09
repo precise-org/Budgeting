@@ -137,6 +137,8 @@ function scanInPage() {
   await put(bud('orv', 'CBS', 'OPX-REVIEW', 'review'));
   await put(bud('odr', 'CBS', 'OPX-DRAFT', 'draft'));
   await put(bud('ca', 'CAPEX', 'CPX-ACTIVE', 'active', { cashflow: { [ym(-1)]: 100000, [ym(0)]: 300000, [ym(1)]: 600000 }, openMemo: { no: 'M-1', files: [], createdAt: now, submittedAt: now } }));
+  await put(bud('ccl', 'CAPEX', 'CPX-CLOSED', 'closed', { revisions: [{ no: 0, at: now, by: ids.ctrl, note: '', total: 1000000, items: [] }], activatedAt: now, closedAt: now, closedBy: ids.ctrl, closeNote: 'จบโครงการ งบที่เหลือไม่ได้ใช้ (ข้อความยาวเพื่อทดสอบการตัดบรรทัดของเหตุผลการปิดงบ)',
+    closeAssets: [{ code: 'FA-0001', name: 'เครื่องจักรสายการผลิตใหม่ชื่อยาวมากเพื่อทดสอบการตัดบรรทัดในตาราง Asset', amount: 1250000.5 }, { code: 'FA-0002', name: 'ระบบไฟฟ้า', amount: 380000 }] }));
   await put(bud('cpo', 'CAPEX', 'CPX-WAIT', 'pending_open', { setup: true, openMemo: { no: 'M-2', files: [{ id: 'f', name: 'memo.pdf', size: 10, type: 'application/pdf' }], createdAt: now } }));
   await put(bud('cor', 'CAPEX', 'CPX-OPENREV', 'open_review', { openMemo: { no: 'M-3', files: [], createdAt: now, submittedAt: now }, cashflow: { [ym(0)]: 1000000 } }));
   const req = (id, useType, status, extra) => Object.assign({ id, no: 'REQ-' + id, docNo: status === 'pending' ? undefined : 'CAPEX-2026-' + id, budgetId: 'ca', type: 'CAPEX', itemId: 'cai', useType, requesterId: ids.biz, createdAt: now, status, cutRule: 2, purpose: 'วัตถุประสงค์ทดสอบ', payee: 'ผู้รับเงิน',
@@ -149,7 +151,7 @@ function scanInPage() {
 
   const ROUTES = ['#/dashboard', '#/budgets', '#/my-budgets', '#/budget/new', '#/budget/import', '#/requests', '#/tasks', '#/tasks?tab=cashflow', '#/tasks?tab=open', '#/tasks?tab=waiting', '#/history', '#/log', '#/gl', '#/export', '#/account',
     '#/adjust', '#/admin', '#/admin?tab=roles', '#/master/companies', '#/master/departments', '#/master/suppliers', '#/master/listGroups', '#/master/priorityGroups',
-    ...['oa', 'orv', 'odr', 'ca', 'cpo', 'cor'].flatMap((id) => ['#/budget/' + id, '#/budget/' + id + '/edit', '#/budget/' + id + '/items', '#/budget/' + id + '/cashflow', '#/budget/' + id + '/memo', '#/budget/' + id + '/gl', '#/budget/' + id + '/info', '#/timeline/budget/' + id, '#/request/new/' + id, '#/change/new/' + id]),
+    ...['oa', 'orv', 'odr', 'ca', 'cpo', 'cor', 'ccl'].flatMap((id) => ['#/budget/' + id, '#/budget/' + id + '/close', '#/budget/' + id + '/edit', '#/budget/' + id + '/items', '#/budget/' + id + '/cashflow', '#/budget/' + id + '/memo', '#/budget/' + id + '/gl', '#/budget/' + id + '/info', '#/timeline/budget/' + id, '#/request/new/' + id, '#/change/new/' + id]),
     ...['rq1', 'rq2', 'rq3'].flatMap((id) => ['#/request/' + id, '#/request/' + id + '/edit', '#/request/' + id + '/memo', '#/timeline/request/' + id, '#/doc/' + id])];
 
   const b = await chromium.launch();

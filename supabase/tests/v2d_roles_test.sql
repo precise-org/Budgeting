@@ -545,4 +545,41 @@ set role authenticated;
 select pg_temp.as_user(1);
 select pg_temp.chk('Admin','สร้าง/แก้บทบาท (v2_save_role)','ok',pg_temp.try_sql('select public.v2_save_role(''tester'', ''tester'', '''', array[''budget.view_all''])'));
 reset role;
+
+-- ---------------------------------------------------------------- v35: ปิดงบ — สถานะ "ปิดงบ" เฉพาะผู้คุมงบกดปิด (งบหมดไม่ปิดเอง)
+reset role;
+insert into public.v2_docs (kind, id, company, owner_id, requester_id, budget_id, department, data, version, deleted) values
+  ('budget', 'cl1', 'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CAPEX', 'active', 5, '{"revisions":[{"no":0,"total":100000}]}'), 1, false);
+set role authenticated;
+select pg_temp.as_user(5);
+select pg_temp.chk('Business','ปิดงบของตัวเอง','no',pg_temp.try_save('budget','cl1',1,pg_temp.bud('CAPEX','closed',5,'{"revisions":[{"no":0,"total":100000}],"closedAt":"2026-12-09T01:00:00Z","closedBy":"00000000-0000-0000-0000-000000000005"}')));
+select pg_temp.as_user(9);
+select pg_temp.chk('ธุรการ','ปิดงบแทน Business','no',pg_temp.try_save('budget','cl1',1,pg_temp.bud('CAPEX','closed',5,'{"revisions":[{"no":0,"total":100000}],"closedAt":"2026-12-09T01:00:00Z","closedBy":"00000000-0000-0000-0000-000000000009"}')));
+select pg_temp.as_user(1);
+select pg_temp.chk('Admin','ปิดงบ','no',pg_temp.try_save('budget','cl1',1,pg_temp.bud('CAPEX','closed',5,'{"revisions":[{"no":0,"total":100000}],"closedAt":"2026-12-09T01:00:00Z","closedBy":"00000000-0000-0000-0000-000000000001"}')));
+select pg_temp.as_user(2);
+select pg_temp.chk('ผู้คุมงบ','ปิดงบที่ยังรอเปิดใช้ไม่ได้','no',pg_temp.try_save('budget','rbp',1,pg_temp.bud('CAPEX','closed',5,'{"setup":true,"closedAt":"2026-12-09T01:00:00Z"}')));
+select pg_temp.chk('ผู้คุมงบ','สร้างงบใหม่เป็นสถานะปิดงบไม่ได้','no',pg_temp.try_save('budget','cl_new',0,pg_temp.bud('CAPEX','closed',5,'{"setup":true}')));
+select pg_temp.chk('ผู้คุมงบ','ปิดงบพร้อมแก้วงเงินไม่ได้','no',pg_temp.try_save('budget','cl1',1,pg_temp.bud('CAPEX','closed',5,'{"revisions":[{"no":0,"total":120000}],"items":[{"id":"i1","code":"C-01","amount":120000,"vat":0}],"closedAt":"2026-12-09T01:00:00Z"}')));
+select pg_temp.chk('ผู้คุมงบ','กดปิดงบที่เปิดใช้แล้ว (สถานะ → ปิดงบ)','ok',pg_temp.try_save('budget','cl1',1,pg_temp.bud('CAPEX','closed',5,'{"revisions":[{"no":0,"total":100000}],"closedAt":"2026-12-09T01:00:00Z","closedBy":"00000000-0000-0000-0000-000000000002","closeNote":"จบโครงการ"}')));
+select pg_temp.as_user(5);
+select pg_temp.chk('Business','ขอเบิกใช้งบที่ปิดงบแล้ว','no',pg_temp.try_save('request','newr_cl1',0,pg_temp.req('cl1',5,'direct','pending','{}'::jsonb)));
+select pg_temp.chk('Business','ขอเพิ่มงบที่ปิดงบแล้ว','no',pg_temp.try_save('change','newc_cl1',0,jsonb_build_object('budgetId','cl1','state','draft','createdBy','00000000-0000-0000-0000-000000000005','requesterId','00000000-0000-0000-0000-000000000005')));
+select pg_temp.chk('Business','เปิดงบอีกครั้งเอง (ปิดงบ → เปิดใช้งบ)','no',pg_temp.try_save('budget','cl1',2,pg_temp.bud('CAPEX','active',5,'{"revisions":[{"no":0,"total":100000}]}')));
+select pg_temp.chk('Business','แก้ชื่องบที่ปิดงบแล้ว','no',pg_temp.try_save('budget','cl1',2,pg_temp.bud('CAPEX','closed',5,'{"revisions":[{"no":0,"total":100000}],"closedAt":"2026-12-09T01:00:00Z","closedBy":"00000000-0000-0000-0000-000000000002","name":"ชื่อใหม่"}')));
+select pg_temp.as_user(2);
+select pg_temp.chk('ผู้คุมงบ','ปรับวงเงินงบที่ปิดงบแล้ว','no',pg_temp.try_save('budget','cl1',2,pg_temp.bud('CAPEX','closed',5,'{"revisions":[{"no":0,"total":120000}],"items":[{"id":"i1","code":"C-01","amount":120000,"vat":0}],"closedAt":"2026-12-09T01:00:00Z"}')));
+select pg_temp.chk('ผู้คุมงบ','บันทึก Asset ตอนปิดงบ / แก้ Asset ของงบที่ปิดแล้ว','ok',pg_temp.try_save('budget','cl1',2,pg_temp.bud('CAPEX','closed',5,'{"revisions":[{"no":0,"total":100000}],"closedAt":"2026-12-09T01:00:00Z","closedBy":"00000000-0000-0000-0000-000000000002","closeAssets":[{"code":"FA-1","name":"เครื่องจักร","amount":60000},{"code":"FA-2","name":"ติดตั้ง","amount":15000.5}]}')));
+select pg_temp.chk('ผู้คุมงบ','Asset รหัสซ้ำ','no',pg_temp.try_save('budget','cl1',3,pg_temp.bud('CAPEX','closed',5,'{"revisions":[{"no":0,"total":100000}],"closedAt":"2026-12-09T01:00:00Z","closedBy":"00000000-0000-0000-0000-000000000002","closeAssets":[{"code":"FA-1","name":"A","amount":1},{"code":"FA-1","name":"B","amount":2}]}')));
+select pg_temp.chk('ผู้คุมงบ','Asset ไม่มีชื่อ','no',pg_temp.try_save('budget','cl1',3,pg_temp.bud('CAPEX','closed',5,'{"revisions":[{"no":0,"total":100000}],"closedAt":"2026-12-09T01:00:00Z","closedBy":"00000000-0000-0000-0000-000000000002","closeAssets":[{"code":"FA-1","name":"","amount":1}]}')));
+select pg_temp.chk('ผู้คุมงบ','Asset จำนวนเงิน 0','no',pg_temp.try_save('budget','cl1',3,pg_temp.bud('CAPEX','closed',5,'{"revisions":[{"no":0,"total":100000}],"closedAt":"2026-12-09T01:00:00Z","closedBy":"00000000-0000-0000-0000-000000000002","closeAssets":[{"code":"FA-1","name":"A","amount":0}]}')));
+select pg_temp.chk('ผู้คุมงบ','Asset จำนวนเงินไม่ใช่ตัวเลข','no',pg_temp.try_save('budget','cl1',3,pg_temp.bud('CAPEX','closed',5,'{"revisions":[{"no":0,"total":100000}],"closedAt":"2026-12-09T01:00:00Z","closedBy":"00000000-0000-0000-0000-000000000002","closeAssets":[{"code":"FA-1","name":"A","amount":"abc"}]}')));
+select pg_temp.chk('ผู้คุมงบ','Asset ไม่ใช่อาร์เรย์','no',pg_temp.try_save('budget','cl1',3,pg_temp.bud('CAPEX','closed',5,'{"revisions":[{"no":0,"total":100000}],"closedAt":"2026-12-09T01:00:00Z","closedBy":"00000000-0000-0000-0000-000000000002","closeAssets":"x"}')));
+select pg_temp.as_user(5);
+select pg_temp.chk('Business','แก้ Asset ของงบที่ปิดแล้ว','no',pg_temp.try_save('budget','cl1',3,pg_temp.bud('CAPEX','closed',5,'{"revisions":[{"no":0,"total":100000}],"closedAt":"2026-12-09T01:00:00Z","closedBy":"00000000-0000-0000-0000-000000000002","closeAssets":[{"code":"FA-9","name":"แอบแก้","amount":5}]}')));
+select pg_temp.as_user(2);
+select pg_temp.chk('ผู้คุมงบ','เปิดงบอีกครั้ง (ปิดงบ → เปิดใช้งบ)','ok',pg_temp.try_save('budget','cl1',3,pg_temp.bud('CAPEX','active',5,'{"revisions":[{"no":0,"total":100000}]}')));
+select pg_temp.as_user(5);
+select pg_temp.chk('Business','ขอเบิกใช้งบหลังเปิดงบอีกครั้ง','ok',pg_temp.try_save('request','newr_cl2',0,pg_temp.req('cl1',5,'direct','pending','{}'::jsonb)));
+reset role;
 \echo ALL V2D TESTS PASSED
