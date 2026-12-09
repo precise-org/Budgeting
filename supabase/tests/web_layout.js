@@ -149,7 +149,7 @@ function scanInPage() {
   await putReq(req('rq2', 'prpo', 'approved'));
   await putReq(req('rq3', 'advance', 'approved', { advance: { amount: 5000, auto: true } }));
 
-  const ROUTES = ['#/dashboard', '#/budgets', '#/my-budgets', '#/budget/new', '#/budget/import', '#/requests', '#/tasks', '#/tasks?tab=cashflow', '#/tasks?tab=open', '#/tasks?tab=waiting', '#/history', '#/log', '#/gl', '#/export', '#/account',
+  const ROUTES = ['#/dashboard', '#/budget-summary', '#/budgets', '#/my-budgets', '#/budget/new', '#/budget/import', '#/requests', '#/tasks', '#/tasks?tab=cashflow', '#/tasks?tab=open', '#/tasks?tab=waiting', '#/history', '#/log', '#/gl', '#/export', '#/account',
     '#/adjust', '#/admin', '#/admin?tab=roles', '#/master/companies', '#/master/departments', '#/master/suppliers', '#/master/listGroups', '#/master/priorityGroups',
     ...['oa', 'orv', 'odr', 'ca', 'cpo', 'cor', 'ccl'].flatMap((id) => ['#/budget/' + id, '#/budget/' + id + '/close', '#/budget/' + id + '/edit', '#/budget/' + id + '/items', '#/budget/' + id + '/cashflow', '#/budget/' + id + '/memo', '#/budget/' + id + '/gl', '#/budget/' + id + '/info', '#/timeline/budget/' + id, '#/request/new/' + id, '#/change/new/' + id]),
     ...['rq1', 'rq2', 'rq3'].flatMap((id) => ['#/request/' + id, '#/request/' + id + '/edit', '#/request/' + id + '/memo', '#/timeline/request/' + id, '#/doc/' + id])];

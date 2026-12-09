@@ -1139,6 +1139,8 @@ button.link { color: var(--brand); }
 .crumb { margin-bottom: var(--s-1); font-size: var(--fs-xs); color: var(--ink-soft); }
 .rp-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); padding: var(--s-4) var(--s-5); margin-bottom: var(--s-5); }
 .rp-filters .field { margin: 0; }
+.rp-filters.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.rp-filters .bud-pick { margin-top: 0; max-width: none; }
 /* ตัวกรองบนสุดของหน้ารายงานติดใต้แถบหัวเว็บตอนเลื่อน (ตามมาตลอด) — จอแคบ (≤ 760px) ไม่ติดเพราะเรียงเป็นคอลัมน์เดียวกินที่จอ */
 @media (min-width: 761px) { section.rp-filters { position: sticky; top: var(--topbar-h); z-index: 20; } }
 .rp-sec { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: var(--s-2) var(--s-4); margin: 0 0 var(--s-3); }
@@ -1171,6 +1173,7 @@ button.link { color: var(--brand); }
 .rp-table td { vertical-align: middle; }
 .rp-table tr.co-row td { background: var(--paper); }
 .rp-table tr.dept-row td:first-child { padding-left: 64px; }
+.rp-table tr.bud-row td:first-child { padding-left: 96px; }
 .rp-table .num.is-ok { color: var(--ok); }
 .rp-table tfoot td { background: var(--surface-2); font-weight: 600; font-variant-numeric: tabular-nums; }
 .rp-table tfoot tr.rp-note td { background: var(--surface); font-weight: 400; font-size: var(--fs-xs); }
@@ -1183,14 +1186,16 @@ button.link { color: var(--brand); }
 .rp-banner p { margin: 0; }
 @media (max-width: 1100px) {
   .stat-tiles.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rp-filters.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .type-cards { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
-  .rp-filters, .stat-tiles.cols-3 { grid-template-columns: minmax(0, 1fr); }
+  .rp-filters, .rp-filters.cols-4, .stat-tiles.cols-3 { grid-template-columns: minmax(0, 1fr); }
   .type-card, .rp-banner { padding: var(--s-4); }
   .type-pct { font-size: 28px; }
   .type-vals { grid-template-columns: minmax(0, 1fr); }
   .rp-table tr.dept-row td:first-child { padding-left: var(--s-6); }
+  .rp-table tr.bud-row td:first-child { padding-left: var(--s-7); }
 }
 
 /* ---- หน้าปรับปรุงงบ (#/adjust): การ์ดแท็บ โยก / เพิ่ม / ลดงบ + การ์ดสรุปด้านขวา + แผงประวัติ */
@@ -1409,6 +1414,7 @@ button.link { color: var(--brand); }
 .bud-pick-btn { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); width: 100%; min-height: var(--control-h); padding: var(--s-2) var(--s-3); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-base); text-align: left; cursor: pointer; }
 .bud-pick-btn:focus-visible, .bud-pick-btn[aria-expanded="true"] { outline: 3px solid var(--brand-soft); border-color: var(--brand); }
 .bud-pick-btn .ico { color: var(--ink-soft); }
+.bud-pick-btn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bud-pick-pop { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + var(--s-1)); padding: var(--s-2); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
 .bud-pick-pop .input-wrap { margin-bottom: var(--s-2); }
 .bud-pick-opts { max-height: 18rem; overflow-y: auto; display: flex; flex-direction: column; }

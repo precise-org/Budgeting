@@ -1638,8 +1638,8 @@
     const count = (n) => (n ? '<span class="count">' + n + '</span>' : '');
     const links = [];
     // [ไอคอน, href, ข้อความ, เส้นทางที่ให้ไฮไลต์เมนูนี้]
-    if (canViewAll()) links.push(['budgets', '#/budgets', 'งบประมาณ', ['#/budgets', '#/budget/', '#/change/', '#/adjust']]);
-    else if (can('request.create') || can('budget.create')) links.push(['budgets', '#/my-budgets', 'งบประมาณ', ['#/my-budgets', '#/budget/', '#/request/new', '#/change/', '#/adjust']]);
+    if (canViewAll()) links.push(['budgets', '#/budgets', 'งบประมาณ', ['#/budgets', '#/budget/', '#/budget-summary', '#/change/', '#/adjust']]);
+    else if (can('request.create') || can('budget.create')) links.push(['budgets', '#/my-budgets', 'งบประมาณ', ['#/my-budgets', '#/budget/', '#/budget-summary', '#/request/new', '#/change/', '#/adjust']]);
     const tabs = taskTabs(u);
     updateTaskNotice(u, tabs);
     if (tabs.length) links.push(['tasks', '#/tasks', 'งานทั้งหมด' + count(tabs.reduce((n, t) => n + (t.act ? t.n : 0), 0)), ['#/tasks', '#/approvals', '#/po', '#/cuts', '#/accounting', '#/payments']]);
@@ -1713,7 +1713,8 @@
       : can('budget.manage') && !mine
         ? '<a class="btn primary tall" href="#/budget/new"><span aria-hidden="true">+</span> สร้างงบประมาณ</a><a class="btn tall" href="#/budget/import">Import งบ</a>'
         : '';
-    let html = '<div class="page-head"><h1>งบประมาณ</h1>' + (actions ? '<div class="head-actions">' + actions + '</div>' : '') + '</div>' + takeFlash();
+    const sumBtn = all.some(isLive) ? '<a class="btn tall" href="#/budget-summary">สรุปการใช้งบ</a>' : '';
+    let html = '<div class="page-head"><h1>งบประมาณ</h1>' + (actions || sumBtn ? '<div class="head-actions">' + actions + sumBtn + '</div>' : '') + '</div>' + takeFlash();
 
     if (!all.length) {
       return html + '<div class="card empty">' + (mine ? 'ยังไม่มีงบของคุณ — กด "ขออนุมัติงบใหม่" เพื่อเริ่ม' : 'ยังไม่มีงบประมาณ') + '</div>';
@@ -6848,6 +6849,166 @@
       summary + usageTiles + overview + table + banner;
   }
 
+  // ---------------------------------------------------------------- สรุปการใช้งบประมาณ (บริษัท → หน่วยงาน → งบ)
+
+  /** ตัวกรองหน้าสรุปการใช้งบ (จำไว้ตลอดการใช้งาน — กลับมาหน้านี้แล้วยังเป็นค่าเดิม) · cos / depts ว่าง = ทั้งหมดที่มีสิทธิ์ */
+  const bsFilter = { year: null, type: 'all', cos: [], depts: [] };
+  /** งบที่ผู้ใช้มีสิทธิ์ดู: เฉพาะงบที่เปิดใช้แล้ว / ปิดงบแล้ว · ผู้คุมงบ / ผู้ดูทุกงบ = ทุกงบในบริษัทที่ดูแล · Business / ธุรการ = งบของตัวเอง / ที่ดูแลแทน */
+  const bsVisible = () => db.budgets.filter((b) => isLive(b) && (canViewAll() ? budgetScoped(b) : actsFor(b)));
+  /** วงเงินตอนเปิดใช้งบ (ฉบับแรกของประวัติการปรับงบ) — ไม่มีประวัติ = วงเงินปัจจุบัน */
+  const bsOpened = (b) => { const r = b.revisions && b.revisions[0]; return r && Number.isFinite(Number(r.total)) ? round2(Number(r.total)) : budgetTotal(b); };
+  function bsSums(list) {
+    const t = { n: 0, opened: 0, adjust: 0, avail: 0, spent: 0, remaining: 0 };
+    list.forEach((b) => {
+      const u = usage(b), o = bsOpened(b);
+      t.n += 1;
+      t.opened = round2(t.opened + o); t.adjust = round2(t.adjust + u.approved - o); t.avail = round2(t.avail + u.approved);
+      t.spent = round2(t.spent + u.used + u.reserved); t.remaining = round2(t.remaining + u.remaining);
+    });
+    return t;
+  }
+  /** ขอบเขตตามตัวกรอง: ตัวเลือกบริษัท / หน่วยงาน มาจากงบที่มีสิทธิ์ดูเท่านั้น (ตัดค่าที่เลือกไว้แต่ไม่มีสิทธิ์ / ไม่มีงบออก) */
+  function bsScope() {
+    const all = bsVisible();
+    const years = uniq(all.map((b) => String(b.fiscalYear))).sort().reverse();
+    const thisYear = String(new Date().getFullYear());
+    if (bsFilter.year === null || (bsFilter.year !== 'all' && !years.includes(bsFilter.year))) bsFilter.year = years.includes(thisYear) ? thisYear : 'all';
+    if (!RP_TYPES.some(([k]) => k === bsFilter.type)) bsFilter.type = 'all';
+    const inYear = all.filter((b) => (bsFilter.year === 'all' || String(b.fiscalYear) === bsFilter.year) && (bsFilter.type === 'all' || b.type === bsFilter.type));
+    const cos = uniq(all.map((b) => b.company)).sort();
+    bsFilter.cos = bsFilter.cos.filter((c) => cos.includes(c));
+    const inCos = all.filter((b) => !bsFilter.cos.length || bsFilter.cos.includes(b.company));
+    const depts = uniq(inCos.map((b) => b.department || '')).sort();
+    bsFilter.depts = bsFilter.depts.filter((d) => depts.includes(d));
+    const list = inYear.filter((b) => (!bsFilter.cos.length || bsFilter.cos.includes(b.company)) && (!bsFilter.depts.length || bsFilter.depts.includes(b.department || '')));
+    return { all, years, cos, depts, list };
+  }
+  const bsDeptText = (d) => (d ? deptLabel(d) : 'ไม่ระบุหน่วยงาน');
+  const bsPickLabel = (key, s) => {
+    const cur = bsFilter[key];
+    if (!cur.length) return key === 'cos' ? 'ทุกบริษัท' : 'ทุกหน่วยงาน';
+    if (cur.length === 1) return key === 'cos' ? cur[0] : bsDeptText(cur[0]);
+    return 'เลือก ' + cur.length + (key === 'cos' ? ' บริษัท: ' + cur.join(', ') : ' หน่วยงาน: ' + cur.map((d) => d || 'ไม่ระบุ').join(', '));
+  };
+  /** ช่องเลือกหลายรายการ (ใช้ bud-pick เดียวกับหน้าส่งออก) */
+  const bsPick = (key, label, s) => '<div class="field"><span id="bsLbl-' + key + '">' + label + '</span><div class="bud-pick" data-bs-pick="' + key + '">' +
+    '<button type="button" class="bud-pick-btn" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="bsLbl-' + key + ' bsVal-' + key + '"><span id="bsVal-' + key + '" data-bs-label>' + esc(bsPickLabel(key, s)) + '</span>' + ICO.down + '</button>' +
+    '<div class="bud-pick-pop" hidden><label class="input-wrap search">' + ICON_SEARCH + '<input type="search" data-bs-search placeholder="ค้นหารหัส / ชื่อ' + label + '" aria-label="ค้นหา' + label + '" autocomplete="off"></label>' +
+    '<div class="bud-pick-opts" role="listbox" aria-multiselectable="true" aria-label="' + label + '"></div></div></div></div>';
+  function bsOpts(key, s, q) {
+    const cur = bsFilter[key];
+    const vals = key === 'cos' ? s.cos : s.depts;
+    const name = (v) => (key === 'cos' ? companyMap()[v] || '' : deptName(v) && deptName(v) !== v ? deptName(v) : '');
+    const shown = vals.filter((v) => !q || ((v || 'ไม่ระบุหน่วยงาน') + ' ' + name(v)).toLowerCase().includes(q));
+    const all = key === 'cos' ? 'ทุกบริษัท' : 'ทุกหน่วยงาน';
+    return '<button type="button" class="bud-opt" role="option" data-bs-all aria-selected="' + !cur.length + '"><strong>' + all + '</strong><small>' +
+      (key === 'cos' ? 'ทุกบริษัทที่คุณมีสิทธิ์ดู (' + vals.length + ' บริษัท)' : 'ทุกหน่วยงานของบริษัทที่เลือก (' + vals.length + ' หน่วยงาน)') + '</small><em>' + (cur.length ? '' : ICO.check) + '</em></button>' +
+      (shown.length ? shown.map((v) => {
+        const on = cur.includes(v);
+        return '<button type="button" class="bud-opt" role="option" data-bs-val="' + esc(v) + '" aria-selected="' + on + '"><strong>' + esc(v || 'ไม่ระบุหน่วยงาน') + '</strong>' +
+          (name(v) ? '<small>' + esc(name(v)) + '</small>' : '') + '<em>' + (on ? ICO.check : '') + '</em></button>';
+      }).join('') : '<p class="muted small-note bud-none">' + (vals.length ? 'ไม่พบรายการที่ค้นหา' : 'ไม่มีรายการ') + '</p>');
+  }
+  function bsTable(s) {
+    const cells = (t, count) => '<td class="num">' + (count ? t.n : '-') + '</td><td class="num">' + money(t.opened) + '</td><td class="num' + (t.adjust > 0.005 ? ' pos' : t.adjust < -0.005 ? ' neg' : '') + '">' +
+      (t.adjust > 0.005 ? '+' : '') + money(t.adjust) + '</td><td class="num">' + money(t.avail) + '</td><td class="num">' + money(t.spent) + '</td>';
+    const cos = uniq(s.list.map((b) => b.company)).sort();
+    let deptN = 0;
+    const body = cos.map((co) => {
+      const inCo = s.list.filter((b) => b.company === co);
+      const sc = bsSums(inCo);
+      const depts = uniq(inCo.map((b) => b.department || '')).sort();
+      deptN += depts.length;
+      return '<tbody class="rp-co" data-co="' + esc(co) + '"><tr class="co-row"><td><div class="rp-name"><button type="button" class="btn small rp-toggle" data-rp-toggle aria-expanded="true" aria-label="ซ่อน / แสดงหน่วยงานของ ' + esc(co) + '">' + ICO.down + '</button>' +
+        '<div><strong>' + esc(co) + '</strong><div class="muted">' + esc(companyMap()[co] || '') + '</div></div></div></td>' + cells(sc, true) +
+        '<td class="num is-ok"><strong>' + moneyCell(sc.remaining) + '</strong></td></tr>' +
+        depts.map((d) => {
+          const inD = inCo.filter((b) => (b.department || '') === d).sort((a, b) => String(a.code).localeCompare(String(b.code)));
+          const sd = bsSums(inD);
+          return '<tr class="dept-row parent-row"><td><strong>' + esc(bsDeptText(d)) + '</strong></td>' + cells(sd, false) + '<td class="num">' + moneyCell(sd.remaining) + '</td></tr>' +
+            inD.map((b) => {
+              const sb = bsSums([b]);
+              return '<tr class="bud-row"><td><a href="#/budget/' + esc(b.id) + '"><strong>' + esc(b.code) + '</strong></a> ' + esc(b.name) + (isClosedBudget(b) ? ' ' + badge('closed', BUDGET_STATE.closed) : '') + '</td>' +
+                cells(sb, false) + '<td class="num">' + moneyCell(sb.remaining) + '</td></tr>';
+            }).join('');
+        }).join('') + '</tbody>';
+    }).join('');
+    const t = bsSums(s.list);
+    return cos.length
+      ? '<div class="rr-table-scroll"><table class="rr-data-table rp-table"><thead><tr><th>บริษัท / งบประมาณ</th><th class="num">จำนวนงบ</th><th class="num">งบที่เปิดใช้ทั้งหมด</th>' +
+        '<th class="num">การปรับปรุงงบ</th><th class="num">งบที่ใช้ได้</th><th class="num">งบใช้แล้ว</th><th class="num">งบคงเหลือ</th></tr></thead>' + body +
+        '<tfoot><tr><td>รวมทั้งหมด</td>' + cells(t, true) + '<td class="num is-ok">' + moneyCell(t.remaining) + '</td></tr>' +
+        '<tr class="rp-note"><td colspan="7" class="muted">ยอดรายหน่วยงานรวมอยู่ในยอดบริษัทแล้ว ไม่ต้องบวกซ้ำ · งบใช้แล้ว = ตัดงบแล้ว + จองไว้</td></tr></tfoot></table></div>' +
+        '<div class="rr-panel-foot rp-foot muted"><span data-bs-count>แสดง ' + cos.length + ' บริษัท · ' + deptN + ' หน่วยงาน · รวม ' + t.n + ' งบที่เปิดใช้</span><span>คงเหลือใช้ได้ = งบเปิดใช้ − ตัดงบแล้ว − จองไว้</span></div>'
+      : '<div class="empty">ไม่มีงบที่เปิดใช้แล้วตามเงื่อนไขที่เลือก</div>';
+  }
+
+  function viewBudgetSummary() {
+    const s = bsScope();
+    const sel = (name, label, options, cur) => '<label class="field"><span>' + label + '</span><div class="select-wrap"><select data-bs="' + name + '" aria-label="' + label + '">' +
+      options.map(([v, t]) => opt(v, t, cur)).join('') + '</select></div></label>';
+    return '<div class="crumb">งบประมาณ / สรุปการใช้งบ</div>' +
+      '<div class="page-head"><div><h1>สรุปการใช้งบประมาณ</h1><div class="page-sub">' + (canViewAll() ? 'งบที่เปิดใช้แล้วในบริษัทที่คุณดูแล' : 'งบที่เปิดใช้แล้วของคุณ') + ' — ติดตามวงเงิน การตัดงบ และยอดคงเหลือ</div></div></div>' +
+      '<section class="card rp-filters cols-4" id="bsFilters">' +
+      sel('year', 'ปีงบประมาณ', [['all', 'ทุกปี']].concat(s.years.map((y) => [y, y])), bsFilter.year) +
+      bsPick('cos', 'บริษัท', s) + bsPick('depts', 'หน่วยงาน', s) +
+      sel('type', 'ประเภทงบ', [['all', 'ทั้งหมด']].concat(RP_TYPES), bsFilter.type) + '</section>' +
+      '<section class="rr-panel rp-panel"><div class="rr-panel-head"><div><h2 class="rr-panel-title">สรุปงบตามบริษัท / หน่วยงาน</h2><div class="muted section-hint">วงเงินที่เปิดใช้ การปรับปรุงงบ ยอดที่ใช้แล้ว และยอดคงเหลือของแต่ละงบ</div></div></div>' +
+      '<div id="bsTable">' + bsTable(s) + '</div></section>';
+  }
+
+  function bindBudgetSummary() {
+    const box = document.getElementById('bsFilters');
+    if (!box) return;
+    const table = document.getElementById('bsTable');
+    let s = bsScope();
+    const pickEl = (key) => box.querySelector('[data-bs-pick="' + key + '"]');
+    const fillOpts = (key) => {
+      const p = pickEl(key);
+      p.querySelector('.bud-pick-opts').innerHTML = bsOpts(key, s, p.querySelector('[data-bs-search]').value.trim().toLowerCase());
+    };
+    const refresh = () => {
+      s = bsScope();
+      ['cos', 'depts'].forEach((k) => { pickEl(k).querySelector('[data-bs-label]').textContent = bsPickLabel(k, s); if (!pickEl(k).querySelector('.bud-pick-pop').hidden) fillOpts(k); });
+      table.innerHTML = bsTable(s);
+    };
+    const popOpen = (key, on) => {
+      const p = pickEl(key), pop = p.querySelector('.bud-pick-pop');
+      pop.hidden = !on; p.querySelector('.bud-pick-btn').setAttribute('aria-expanded', String(on));
+      if (on) { p.querySelector('[data-bs-search]').value = ''; fillOpts(key); p.querySelector('[data-bs-search]').focus(); }
+    };
+    box.querySelectorAll('[data-bs]').forEach((el) => el.addEventListener('change', () => { bsFilter[el.dataset.bs] = el.value; refresh(); }));
+    box.querySelectorAll('[data-bs-search]').forEach((el) => el.addEventListener('input', () => fillOpts(el.closest('[data-bs-pick]').dataset.bsPick)));
+    box.addEventListener('click', (e) => {
+      const p = e.target.closest('[data-bs-pick]');
+      if (!p) return;
+      const key = p.dataset.bsPick;
+      if (e.target.closest('.bud-pick-btn')) { const on = p.querySelector('.bud-pick-pop').hidden; ['cos', 'depts'].forEach((k) => popOpen(k, k === key && on)); return; }
+      const val = e.target.closest('[data-bs-val]');
+      if (val) {
+        const v = val.dataset.bsVal, cur = bsFilter[key];
+        bsFilter[key] = cur.includes(v) ? cur.filter((x) => x !== v) : cur.concat(v);
+        refresh();
+      } else if (e.target.closest('[data-bs-all]')) { bsFilter[key] = []; refresh(); popOpen(key, false); }
+    });
+    box.addEventListener('keydown', (e) => {
+      const p = e.target.closest('[data-bs-pick]');
+      if (e.key === 'Escape' && p && !p.querySelector('.bud-pick-pop').hidden) { popOpen(p.dataset.bsPick, false); p.querySelector('.bud-pick-btn').focus(); }
+    });
+    // composedPath: ตัวเลือกที่กดถูกวาดใหม่จนหลุดจาก DOM แล้ว e.target.closest จะหาไม่เจอ
+    document.addEventListener('click', (e) => {
+      if (!document.body.contains(box)) return;
+      ['cos', 'depts'].forEach((k) => { if (!pickEl(k).querySelector('.bud-pick-pop').hidden && !e.composedPath().includes(pickEl(k))) popOpen(k, false); });
+    });
+    table.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-rp-toggle]');
+      if (!btn) return;
+      const open = btn.getAttribute('aria-expanded') !== 'true';
+      btn.setAttribute('aria-expanded', String(open));
+      btn.closest('tbody').querySelectorAll('tr.dept-row, tr.bud-row').forEach((tr) => { tr.hidden = !open; });
+    });
+  }
+
   /** แผน Cashflow (งบ CAPEX ทั้งหมดตามตัวกรอง) เทียบยอดตัดงบจริงรายเดือน */
   function viewReportCashflow(params) {
     if (!can('report.view')) return '<div class="alert error">ไม่มีสิทธิ์ดูรายงาน</div>';
@@ -8796,6 +8957,7 @@
     const budgetList = lastBudgetList || (canViewAll() ? '#/budgets' : '#/my-budgets');
     if (parts[0] === 'dashboard' && parts[1] === 'cashflow') return '#/dashboard';
     if (parts[0] === 'budget' && (parts[1] === 'new' || parts[1] === 'import')) return budgetList;
+    if (parts[0] === 'budget-summary') return budgetList;
     if (parts[0] === 'budget' && (parts[2] === 'edit' || parts[2] === 'form' || parts[2] === 'items' || parts[2] === 'cashflow' || parts[2] === 'gl' || parts[2] === 'info' || parts[2] === 'memo' || parts[2] === 'breakdown' || parts[2] === 'close')) return '#/budget/' + parts[1];
     if (parts[0] === 'budget') return budgetList;
     if (parts[0] === 'request' && parts[1] === 'new') return '#/budget/' + parts[2];
@@ -8852,6 +9014,7 @@
     if (outCo) html = '<div class="alert error">ไม่มีสิทธิ์ดูข้อมูลของบริษัท ' + esc(outCo) + ' — บัญชีของคุณดูได้เฉพาะบริษัท ' + esc(companyScope().join(', ') || '(ยังไม่ได้กำหนด)') + ' · ติดต่อผู้ดูแลระบบหากต้องการเพิ่มสิทธิ์</div>';
     else if (parts[0] === 'dashboard' && parts[1] === 'cashflow') html = viewReportCashflow(params);
     else if (parts[0] === 'dashboard') html = viewDashboard(params);
+    else if (parts[0] === 'budget-summary') html = viewBudgetSummary();
     else if (parts[0] === 'master') html = viewMaster(parts[1]);
     else if (parts[0] === 'admin') html = viewAdmin(params);
     else if (parts[0] === 'account') html = viewAccount();
@@ -8925,6 +9088,7 @@
     bindHistory();
     bindGuards();
     bindDashboard();
+    bindBudgetSummary();
     bindMaster();
     bindAdmin();
     bindAccount();
