@@ -101,6 +101,15 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   const mrows = await p.$$eval('.rr-panel:nth-of-type(1) tbody tr, section.rr-panel tbody tr', (rs) => rs.map((r) => Array.from(r.cells).map((c) => c.textContent.replace(/\s+/g, ' ').trim())));
   ok(mrows.some((r) => /เดือนนี้/.test(r[0]) && r[1] === '60,000.00' && r[2] === '30,000.00'), 'เดือนนี้: แผน 60,000 · ใช้จริง 30,000');
   ok(!!(await p.$('a[href="#/budget/b1/cashflow"]')) && !!(await p.$('a[href="#/budget/b3/cashflow"]')), 'ตารางรายงบลิงก์ไปหน้า Plan Cashflow ของแต่ละงบ');
+  // ตัวกรองสถานะของหน้างบ: "ยังไม่เปิดใช้งบ" มีรายการเดียว (ไม่มี "(ทุกสถานะ)" ซ้ำชื่อ)
+  await go('#/budgets');
+  const stOpts = await p.$$eval('#fState option', (o) => o.map((x) => x.textContent.trim()));
+  ok(stOpts.filter((t) => t === 'สถานะ: ยังไม่เปิดใช้งบ').length === 1 && !stOpts.some((t) => /ทุกสถานะ/.test(t)), 'ตัวกรองสถานะ: "ยังไม่เปิดใช้งบ" รายการเดียว ไม่มี "(ทุกสถานะ)" — ' + stOpts.join(' | '));
+  const pendingRows = () => p.$$eval('#budgetTable tbody tr', (rs) => rs.filter((r) => !r.hidden).length);
+  const allRows = await pendingRows();
+  await p.selectOption('#fState', 'notactive'); await p.waitForTimeout(300);
+  const notActiveRows = await pendingRows();
+  ok(notActiveRows > 0 && notActiveRows < allRows, 'เลือก "ยังไม่เปิดใช้งบ" แล้วเหลือเฉพาะงบที่ยังไม่เปิดใช้ (' + notActiveRows + ' จาก ' + allRows + ')');
   ok(errs.length === 0, 'ไม่มี JS error ' + JSON.stringify(errs));
   await ctx.close();
   // มือถือ: ไม่ล้นแนวนอน
