@@ -1139,7 +1139,8 @@ button.link { color: var(--brand); }
 .crumb { margin-bottom: var(--s-1); font-size: var(--fs-xs); color: var(--ink-soft); }
 .rp-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); padding: var(--s-4) var(--s-5); margin-bottom: var(--s-5); }
 .rp-filters .field { margin: 0; }
-.rp-filters.is-panel { padding: 0 28px 20px; margin: 0; }
+/* ตัวกรองบนสุดของหน้ารายงานติดใต้แถบหัวเว็บตอนเลื่อน (ตามมาตลอด) — จอแคบ (≤ 760px) ไม่ติดเพราะเรียงเป็นคอลัมน์เดียวกินที่จอ */
+@media (min-width: 761px) { section.rp-filters { position: sticky; top: var(--topbar-h); z-index: 20; } }
 .rp-sec { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: var(--s-2) var(--s-4); margin: 0 0 var(--s-3); }
 .rp-sec h2 { margin: 0; font-size: var(--fs-h2); }
 .rp-sec .muted { font-size: var(--fs-xs); }
@@ -1186,7 +1187,6 @@ button.link { color: var(--brand); }
 }
 @media (max-width: 760px) {
   .rp-filters, .stat-tiles.cols-3 { grid-template-columns: minmax(0, 1fr); }
-  .rp-filters.is-panel { padding: 0 var(--s-4) var(--s-4); }
   .type-card, .rp-banner { padding: var(--s-4); }
   .type-pct { font-size: 28px; }
   .type-vals { grid-template-columns: minmax(0, 1fr); }

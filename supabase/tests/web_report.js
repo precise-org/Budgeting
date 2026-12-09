@@ -80,9 +80,17 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok(/แสดง 2 บริษัท · 3 หน่วยงาน · รวม 3 งบที่เปิดใช้/.test(clean(await p.textContent('.rp-foot'))), 'ท้ายแผง: จำนวนบริษัท / หน่วยงาน / งบเปิดใช้');
   await p.click('.rp-co[data-co="PBI"] [data-rp-toggle]'); await p.waitForTimeout(200);
   ok(await p.$$eval('.rp-co[data-co="PBI"] tr.dept-row', (rs) => rs.every((r) => r.hidden)) && !(await p.$$eval('.rp-co[data-co="PCC"] tr.dept-row', (rs) => rs.some((r) => r.hidden))), 'ปุ่มซ่อนหน่วยงานของ PBI ซ่อนเฉพาะ PBI');
-  // ตัวกรองประเภท (จากแผงตาราง) → เหลือการ์ด OPEX ใบเดียว และตัวกรองด้านบนตามไปด้วย
-  await p.selectOption('.rp-panel [data-dash="type"]', 'CBS'); await p.waitForTimeout(900);
-  ok((await p.$$('.type-card')).length === 1 && /OPEX/.test(await p.textContent('.type-card')) && (await p.inputValue('section.rp-filters [data-dash="type"]')) === 'CBS', 'เลือกประเภท OPEX จากแผงตาราง → การ์ด OPEX ใบเดียว · ตัวกรองบนตรงกัน');
+  // ตัวกรองมีชุดเดียว (ด้านบนของหน้า · ไม่มีซ้ำในแผงตาราง) และติดใต้แถบหัวเว็บตอนเลื่อน
+  ok((await p.$$('[data-dash="year"]')).length === 1 && !(await p.$('.rp-panel [data-dash]')) && !(await p.$('.rp-filters.is-panel')), 'ตัวกรองมีชุดเดียวด้านบน ไม่มีตัวกรองซ้ำในแผง "สรุปงบตามบริษัท"');
+  ok((await p.$eval('section.rp-filters', (e) => getComputedStyle(e).position)) === 'sticky', 'กล่องตัวกรองเป็น sticky');
+  await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); await p.waitForTimeout(300);
+  const stickTop = await p.$eval('section.rp-filters', (e) => Math.round(e.getBoundingClientRect().top));
+  if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT + '/report-sticky.png' });
+  const barH = await p.$eval('.topbar', (e) => Math.round(e.getBoundingClientRect().height));
+  ok(stickTop >= barH - 2 && stickTop <= barH + 2, 'เลื่อนลงสุดแล้วกล่องตัวกรองยังติดใต้แถบหัวเว็บ (top ' + stickTop + ' / แถบหัว ' + barH + ')');
+  await p.evaluate(() => window.scrollTo(0, 0)); await p.waitForTimeout(200);
+  await p.selectOption('section.rp-filters [data-dash="type"]', 'CBS'); await p.waitForTimeout(900);
+  ok((await p.$$('.type-card')).length === 1 && /OPEX/.test(await p.textContent('.type-card')) && (await p.inputValue('section.rp-filters [data-dash="type"]')) === 'CBS', 'เลือกประเภท OPEX จากตัวกรองด้านบน → เหลือการ์ด OPEX ใบเดียว');
   ok((await tiles(p, 0))[0][1] === '80,000.00', 'ตัวกรองประเภทใช้กับการ์ดสรุป (OPEX 80,000)');
   // หน้า Cashflow รวม
   await go('#/dashboard?year=' + FY);
