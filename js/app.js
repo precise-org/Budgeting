@@ -6916,27 +6916,22 @@
       const c = bsReqUse(r);
       if (c) ev.push({ at: r.createdAt || r.submittedAt || '', k: 'req', amt: round2(c.used + c.reserved), c, r, seq: 1e6 });
     });
+    // รายการที่ตัวเลขไม่เปลี่ยน (เช่น โยกงบภายในโครงการที่วงเงินรวมเท่าเดิม · ใบเบิกที่ยอดเป็น 0) ไม่ต้องขึ้น — ลิสนี้สรุปตัวเลขของงบ
+    for (let i = ev.length - 1; i >= 0; i--) if (ev[i].k !== 'open' && Math.abs(ev[i].amt) < 0.005) ev.splice(i, 1);
     // เปิดใช้งบอยู่บนสุดเสมอ · ที่เหลือเรียงตามวันที่ (วันเดียวกัน: ปรับงบก่อนเบิก)
     ev.sort((x, y) => (y.k === 'open') - (x.k === 'open') || String(x.at).localeCompare(String(y.at)) || x.seq - y.seq);
     let bal = 0;
     ev.forEach((e) => { bal = round2(bal + (e.k === 'req' ? -e.amt : e.amt)); e.bal = bal; });
     return ev;
   }
+  /** แถวรายการดำเนินการ: แสดงเฉพาะตัวเลขในคอลัมน์ที่ตรงกัน (เปิดใช้ / ปรับปรุง / ใช้แล้ว / คงเหลือสะสม) — รายละเอียด (วันที่ · ชนิด · เลขที่ใบเบิก · หมายเหตุ) อยู่ใน tooltip ของแถว */
   function bsLedgerRow(b, e) {
     const sign = (v) => (v > 0.005 ? '+' : '') + money(v);
-    const detail = [e.at ? fmtDay(e.at) : '-'];
-    let what;
-    if (e.k === 'open') what = '<strong>เปิดใช้งบ</strong>';
-    else if (e.k === 'adj') what = '<strong>' + (e.amt > 0.005 ? 'ปรับเพิ่มงบ' : e.amt < -0.005 ? 'ปรับลดงบ' : 'ปรับปรุงงบ (วงเงินเท่าเดิม)') + '</strong>';
-    else {
-      const r = e.r, no = r.no || r.docNo || '';
-      what = (no ? (r._redacted ? '<strong>' + esc(no) + '</strong>' : '<a href="#/request/' + esc(r.id) + '"><strong>' + esc(no) + '</strong></a>') : '<strong>เบิกใช้งบ</strong>') + (r.purpose ? ' ' + esc(r.purpose) : '');
-      detail.push(esc(statusText(r)));
-      if (e.c.used > 0.005 && e.c.reserved > 0.005) detail.push('ตัดงบแล้ว ' + money(e.c.used) + ' · จองไว้ ' + money(e.c.reserved));
-      else if (e.c.reserved > 0.005) detail.push('จองไว้');
-    }
-    if (e.k !== 'req' && e.note) detail.push(esc(e.note));
-    return '<tr class="led-row" data-bud="' + esc(b.id) + '"><td><div>' + what + '</div><span class="muted">' + detail.join(' · ') + '</span></td>' +
+    const r = e.r || {};
+    const what = e.k === 'open' ? 'เปิดใช้งบ' : e.k === 'adj' ? (e.amt > 0.005 ? 'ปรับเพิ่มงบ' : e.amt < -0.005 ? 'ปรับลดงบ' : 'ปรับปรุงงบ (วงเงินเท่าเดิม)')
+      : [r.no || r.docNo || 'เบิกใช้งบ', r.purpose, statusText(r)].filter(Boolean).join(' · ');
+    const tip = [e.at ? fmtDay(e.at) : '', what, e.k !== 'req' ? e.note : ''].filter(Boolean).join(' · ');
+    return '<tr class="led-row" data-bud="' + esc(b.id) + '" title="' + esc(tip) + '"><td></td>' +
       '<td class="num"></td><td class="num">' + (e.k === 'open' ? money(e.amt) : '') + '</td>' +
       '<td class="num' + (e.k === 'adj' ? (e.amt > 0.005 ? ' pos' : e.amt < -0.005 ? ' neg' : '') : '') + '">' + (e.k === 'adj' ? sign(e.amt) : '') + '</td>' +
       '<td class="num"></td><td class="num">' + (e.k === 'req' ? money(e.amt) : '') + '</td><td class="num">' + moneyCell(e.bal) + '</td></tr>';

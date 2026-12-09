@@ -50,7 +50,9 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
       id, type: 'CAPEX', code: 'CPX-' + id.toUpperCase(), name: 'งบทดสอบ ' + id, company: co, fiscalYear: fy, department: dept, ownerId: ids[owner], structure: 'items', state,
       items: [{ id: id + 'i', code: 'C-01', name: 'รายการ', qty: '1', unit: 'งาน', amount: total, vat: 0 }], history: [], attachments: [], meeting: {}, createdBy: ids.ctrl, createdAt: now,
       submittedAt: now, setup: true, revisions: !live ? [] : [{ no: 0, at: day(3), by: ids.ctrl, note: 'เปิดใช้งบตามมติ', total: opened, items: [] }]
-        .concat(total !== opened ? [{ no: 1, at: day(2), by: ids.ctrl, note: total > opened ? 'เพิ่มงบตามมติที่ 2' : 'โยกงบไปงบอื่น', total, items: [] }] : []),
+        .concat(total !== opened ? [{ no: 1, at: day(2), by: ids.ctrl, note: total > opened ? 'เพิ่มงบตามมติที่ 2' : 'โยกงบไปงบอื่น', total, items: [] }] : [])
+        // ta: โยกงบภายในโครงการ วงเงินรวมเท่าเดิม → ไม่ต้องขึ้นในลิสรายการ
+        .concat(id === 'ta' ? [{ no: 2, at: day(1), by: ids.ctrl, note: 'โยกงบภายในโครงการ', total, items: [] }] : []),
       cashflow: { [now.slice(0, 7)]: total }
     };
     if (live) Object.assign(data, { activatedAt: now, activatedBy: ids.ctrl });
@@ -87,7 +89,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   const opts = (p, key) => p.$$eval('[data-bs-pick="' + key + '"] [data-bs-val]', (bs) => bs.map((x) => x.dataset.bsVal));
   const openPick = async (p, key) => { await p.click('[data-bs-pick="' + key + '"] .bud-pick-btn'); await p.waitForTimeout(150); };
   const pickVal = async (p, key, v) => { await p.click('[data-bs-pick="' + key + '"] [data-bs-val="' + v + '"]'); await p.waitForTimeout(150); };
-  const ledRows = (p, id) => p.$$eval('#bsTable tr.led-row[data-bud="' + id + '"]', (trs) => trs.filter((tr) => !tr.hidden).map((tr) => Array.from(tr.cells).map((td) => td.textContent.replace(/\s+/g, ' ').trim())));
+  const ledRows = (p, id) => p.$$eval('#bsTable tr.led-row[data-bud="' + id + '"]', (trs) => trs.filter((tr) => !tr.hidden).map((tr) => [tr.title].concat(Array.from(tr.cells).slice(1).map((td) => td.textContent.replace(/\s+/g, ' ').trim()))));
   const foot = (p) => p.$$eval('#bsTable tfoot tr:first-child td', (tds) => tds.map((td) => td.textContent.trim()));
 
   // ---- ผู้คุมงบ (PBI, OTH)
@@ -186,12 +188,14 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
     && la[1][0].includes('ปรับเพิ่มงบ') && la[1][0].includes('เพิ่มงบตามมติที่ 2') && la[1][3] === '+10,000.00' && la[1][6] === '60,000.00'
     && la[2][0].includes('REQ-rq1') && la[2][0].includes('ทดสอบ') && la[2][5] === '1,000.00' && la[2][6] === '59,000.00',
     'งบ ta: เปิดใช้งบ 50,000 → ปรับเพิ่ม +10,000 → เบิก REQ-rq1 1,000 · คงเหลือสะสม 50,000 / 60,000 / 59,000: ' + JSON.stringify(la));
-  ok(!!(await p.$('#bsTable tr.led-row[data-bud="ta"] a[href="#/request/rq1"]')), 'ใบเบิกของตัวเองกดไปหน้าใบเบิกได้');
+  ok(await p.$$eval('#bsTable tr.led-row td:first-child', (tds) => tds.every((td) => td.textContent.trim() === '')), 'แถวรายการดำเนินการไม่มีข้อความรายละเอียด — เหลือเฉพาะตัวเลขในคอลัมน์ (รายละเอียดอยู่ใน tooltip)');
+  ok(la.length === 3, 'โยกงบภายในโครงการที่วงเงินรวมเท่าเดิม (ta) ไม่ขึ้นในลิส: ' + la.length + ' แถว');
   const lc = await ledRows(p, 'tc');
   ok(lc.length === 2 && lc[1][0].includes('ปรับลดงบ') && lc[1][3] === '-5,000.00' && lc[1][6] === '20,000.00', 'งบ tc: ปรับลด / โยกงบออก -5,000 · คงเหลือ 20,000: ' + JSON.stringify(lc));
   const lg = await ledRows(p, 'tg');
   ok(lg.length === 2 && lg[1][0].includes('REQ-rq2') && lg[1][0].includes('ซื้อของ biz2') && lg[1][5] === '2,000.00' && lg[1][6] === '38,000.00'
-    && !(await p.$('#bsTable tr.led-row[data-bud="tg"] a[href^="#/request/"]')), 'งบ tg ของ biz2 เห็นใบเบิกแบบย่อ (เลขที่ / วัตถุประสงค์ / ยอด) ไม่มีลิงก์: ' + JSON.stringify(lg));
+    , 'งบ tg ของ biz2 เห็นใบเบิกแบบย่อ (ยอดใน tooltip: เลขที่ / วัตถุประสงค์): ' + JSON.stringify(lg));
+  ok((await txt(p, '#bsTable tr.bud-row:has(a[href="#/budget/ta"]) .muted')) === '3 รายการดำเนินการ', 'จำนวนรายการใต้ชื่องบนับเฉพาะรายการที่ตัวเลขเปลี่ยน (3 ไม่นับโยกงบที่เท่าเดิม)');
   const deptH = await p.$eval('#bsTable tr.dept-row', (tr) => tr.getBoundingClientRect().height);
   const budH = await p.$eval('#bsTable tr.bud-row', (tr) => tr.getBoundingClientRect().height);
   ok(deptH < budH && deptH <= 44, 'แถวหน่วยงานเตี้ยกว่าแถวงบ (' + deptH + 'px)');
