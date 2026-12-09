@@ -6712,10 +6712,31 @@
     const signs = '<div class="section approval-trail"><h2>การอนุมัติในระบบ</h2><table><thead><tr><th style="width:26%">ขั้นตอน</th><th>ผู้ดำเนินการ</th><th style="width:24%">วันที่ / เวลา</th></tr></thead><tbody>' +
       trail.map((t) => '<tr><td>' + t[0] + '</td><td>' + t[1] + '</td><td>' + t[2] + '</td></tr>').join('') + '</tbody></table></div>';   // ท้ายเอกสารไม่มีข้อความอธิบาย
 
+    // หน้าสุดท้าย (ขึ้นหน้าใหม่ตอนพิมพ์): รายการที่เคยเบิกใช้ไปแล้วของงบนี้ก่อนใบนี้ — ไว้ตรวจสอบเมื่อ Business นำเอกสารไปแนบต่อที่อื่น
+    // เงื่อนไขเดียวกับ "ใช้/จองไปแล้วก่อนหน้า" ใน balanceAt (ยอดรวมท้ายตารางจึงตรงกัน)
+    const prevReqs = db.requests
+      .filter((x) => x.budgetId === b.id && x.id !== r.id && (x.status === 'approved' || x.status === 'closed') && x.approvedAt <= r.approvedAt)
+      .sort((x, y) => String(x.approvedAt).localeCompare(String(y.approvedAt)) || String(x.docNo || '').localeCompare(String(y.docNo || '')));
+    const prevAmt = (x) => (x.status === 'closed' ? cutTotal(x) : linesAmount(x, null));
+    const prevText = (x) => esc(x.purpose || ((x.lines || [])[0] || {}).description || '-');
+    const prevPage = '<div class="section doc-prev"><h2>รายการที่เคยเบิกใช้ไปแล้วของงบนี้ (ก่อนใบเบิกเลขที่ ' + esc(r.docNo) + ')</h2>' +
+      '<table><tbody>' + tr('รหัสโครงการ (Project No.)', esc(b.code + ' ' + b.name)) +
+      tr('จำนวนเงินงบประมาณ (รวม VAT)', '<span class="num-cell">' + money(proj.approved) + ' บาท</span>') + '</tbody></table>' +
+      (prevReqs.length
+        ? '<table style="margin-top:.75rem"><thead><tr><th style="width:2rem">#</th><th>เลขที่เบิกใช้งบ</th><th>วันที่อนุมัติ</th><th>วัตถุประสงค์ / รายการ</th><th>ผู้รับเงิน</th><th class="num">จำนวนเงิน (รวม VAT)</th></tr></thead><tbody>' +
+          prevReqs.map((x, i) => '<tr><td>' + (i + 1) + '</td><td>' + esc(x.docNo || x.no || '-') + (x.status === 'closed' ? '<br><small>ปิดยอดแล้ว</small>' : '') + '</td><td>' + fmtDay(x.approvedAt) + '</td><td>' + prevText(x) +
+            '</td><td>' + esc(x.payee || '-') + '</td><td class="num">' + money(prevAmt(x)) + '</td></tr>').join('') +
+          '<tr><th colspan="5" class="right">รวมใช้/จองไปแล้วก่อนหน้า</th><td class="num"><strong>' + money(proj.before) + '</strong></td></tr></tbody></table>'
+        : '<p style="margin-top:.75rem">ยังไม่เคยมีการเบิกใช้งบนี้มาก่อนใบนี้</p>') +
+      '<table style="margin-top:.75rem"><tbody>' +
+      tr('ใช้/จองไปแล้วก่อนหน้า', '<span class="num-cell">' + money(proj.before) + ' บาท</span>') +
+      tr('ใบเบิกนี้ (เลขที่ ' + esc(r.docNo) + ')', '<span class="num-cell">' + money(proj.now) + ' บาท</span>') +
+      tr('งบประมาณคงเหลือ (หลังใช้ครั้งนี้)', '<span class="num-cell"><strong>' + moneyCell(proj.after) + ' บาท</strong></span>') + '</tbody></table></div>';
+
     return '<div class="actions no-print" style="margin:0 0 1rem">' +
       '<button class="btn primary" onclick="window.print()">พิมพ์ / บันทึกเป็น PDF</button></div>' +
       '<article class="doc">' + head + info + detail + lines +
-      signs +
+      signs + prevPage +
       '</article>';
   }
 

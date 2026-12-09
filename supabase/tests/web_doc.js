@@ -24,6 +24,14 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
     lines: [{ itemId: 'i1', description: 'ค่าบริการทดสอบ', amountBeforeVat: 1000, vat: 70, amount: 1070 }], amount: 1070, amountBeforeVat: 1000, vat: 70, useType: 'direct', cuts: [], history: [], attachments: [] };
   await sql("insert into public.v2_docs (kind,id,company,owner_id,requester_id,budget_id,department,data) values ('budget','b1','PBI',$1,'','','ฝ่ายวิศวกรรม',$2)", [bizId, JSON.stringify(budget)]);
   await sql("insert into public.v2_docs (kind,id,company,owner_id,requester_id,budget_id,department,data) values ('request','r1','PBI',$1,$1,'b1','ฝ่ายวิศวกรรม',$2)", [bizId, JSON.stringify(req)]);
+  // ใบอื่นของงบเดียวกัน: อนุมัติก่อน (แสดง) · ปิดยอดแล้วก่อน (แสดงยอดที่ตัดจริง) · อนุมัติทีหลัง / รออนุมัติ (ไม่แสดง)
+  const mkReq = (id, status, docNo, approvedAt, amount, extra) => Object.assign({ id, budgetId: 'b1', type: 'CBS', status, docNo, requesterId: bizId, createdAt: approvedAt, approvedAt, steps: [],
+    lines: [{ itemId: 'i1', description: 'รายการ ' + id, amountBeforeVat: amount, vat: 0, amount }], amount, amountBeforeVat: amount, vat: 0, useType: 'direct', cuts: [], history: [] }, extra || {});
+  for (const x of [mkReq('r0', 'approved', 'OPEX-2026-0000', '2026-10-10T03:00:00.000Z', 5000, { purpose: 'ซื้ออุปกรณ์ก่อนหน้า', payee: 'บริษัท เอ' }),
+    mkReq('r2', 'closed', 'OPEX-2026-0002', '2026-10-12T03:00:00.000Z', 700, { payee: 'บริษัท บี', cuts: [{ kind: 'cut', amount: 300 }] }),
+    mkReq('r3', 'approved', 'OPEX-2026-0003', '2026-10-25T03:00:00.000Z', 999),
+    mkReq('r4', 'pending', '', '', 888)])
+    await sql("insert into public.v2_docs (kind,id,company,owner_id,requester_id,budget_id,department,data) values ('request',$1,'PBI',$2,$2,'b1','ฝ่ายวิศวกรรม',$3)", [x.id, bizId, JSON.stringify(x)]);
   const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1000, height: 1400 } });
   await ctx.addInitScript((c) => { window.PROCUREMENT_CONFIG = c; }, { supabaseUrl: fake.url, supabaseAnonKey: fake.anonKey });
   const p = await ctx.newPage(); p.setDefaultTimeout(5000); p.on('pageerror', e => console.log('PAGEERR', e.message));
@@ -40,7 +48,18 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok(!(await p.$('.doc .signs')), 'no signature lines');
   const docTxt = (await p.textContent('.doc')).replace(/\s+/g, ' ');
   ok(!/ตัดงบทันที|ตัดงบเมื่อ|ผู้คุมงบอนุมัติ =|ส่งหลักฐานเคลียร์/.test(docTxt), 'เอกสารบอกแค่ประเภทการใช้งบ ไม่อธิบายขั้นตอนการทำงาน');
+  // หน้าท้าย: รายการที่เคยเบิกใช้ไปของงบนี้
+  const prev = ((await p.textContent('.doc .doc-prev').catch(() => '')) || '').replace(/\s+/g, ' ');
+  console.log(prev);
+  ok(/รายการที่เคยเบิกใช้ไปแล้วของงบนี้/.test(prev), 'previous page present');
+  ok(/OPEX-2026-0000/.test(prev) && /ซื้ออุปกรณ์ก่อนหน้า/.test(prev) && /บริษัท เอ/.test(prev) && /5,000\.00/.test(prev), 'earlier approved request listed');
+  ok(/OPEX-2026-0002/.test(prev) && /ปิดยอดแล้ว/.test(prev) && /300\.00/.test(prev) && !/700\.00/.test(prev), 'closed request shows cut amount');
+  ok(!/OPEX-2026-0003/.test(prev) && !/OPEX-2026-0001 /.test(prev.replace(/ก่อนใบเบิกเลขที่ OPEX-2026-0001/, '').replace(/ใบเบิกนี้ \(เลขที่ OPEX-2026-0001\)/, '')), 'later / current requests not in list');
+  ok(/5,300\.00/.test(prev) && /1,070\.00/.test(prev) && /93,630\.00/.test(prev), 'totals: before 5,300 · now 1,070 · remaining 93,630');
+  ok(await p.$eval('.doc-prev', (e) => getComputedStyle(e).breakBefore === 'auto'), 'screen: no forced break');
   await p.emulateMedia({ media: 'print' });
+  ok(await p.$eval('.doc-prev', (e) => getComputedStyle(e).breakBefore === 'page'), 'print: starts on a new page');
+
   await p.screenshot({ path: require('os').tmpdir() + '/trail.png', fullPage: true });
   console.log('pass', pass, 'fail', fail);
   await b.close(); process.exit(fail ? 1 : 0);
