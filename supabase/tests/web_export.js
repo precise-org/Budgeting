@@ -71,18 +71,20 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
 
   const popShown = async () => !(await p.$eval('#budPop', (e) => e.hidden));
   const optN = () => p.$$eval('#budOpts [data-bud-add]', (e) => e.length);
-  const selN = () => p.$$eval('#budSelected li', (e) => e.length);
-  ok(!!(await p.$('#exportBudgetsSec')) && /โครงการ \(งบ\)/.test(await txt('#exportBudgetsSec')), 'ui: มีส่วนเลือกโครงการ (งบ) ในหน้าส่งออก');
+  const selN = () => p.$$eval('#budOpts [data-bud-add][aria-selected="true"]', (e) => e.length);
+  // ช่องเลือกโครงการอยู่รวมกับตัวกรองอื่น (ช่องที่ 4 ใน .form-grid เดียวกับ ปี / บริษัท / ประเภท) ไม่ใช่กล่องแยก
+  ok(!!(await p.$('.form-grid #budPick')) && (await p.$$eval('.form-grid .field', (e) => e.length)) === 4 && !(await p.$('#exportBudgetsSec')) && !(await p.$('.bud-selected')), 'ui: ช่องเลือกโครงการ (งบ) อยู่รวมกับตัวกรองอื่น ไม่มีกล่องแยก / ลิสต์ยาวด้านล่าง');
+  ok(/โครงการ \(งบ\)/.test(await txt('.form-grid')), 'ui: มีป้ายโครงการ (งบ)');
   ok((await txt('#budBtn')) === 'ทั้งหมด' && !(await popShown()), 'ui: เริ่มต้น Dropdown แสดง "ทั้งหมด" และยังไม่เปิดรายการ — ' + (await txt('#budBtn')));
-  ok(/ทั้งหมด \(4 งบ\)/.test(await txt('[data-bud-count]')) && (await selN()) === 0, 'ui: ไม่เลือก = ทั้งหมด (4 งบ) ไม่มีลิสต์ด้านล่าง — ' + (await txt('[data-bud-count]')));
   ok(await budgetsN() === 4, 'biz: ทั้งหมด ชีตงบประมาณมี 4 แถว (ร่างของ Business ผู้คุมงบยังไม่เห็น) — ' + (await cnt('budgets')));
 
-  // เปิด Dropdown → เลือกทีละงบ → ขึ้นเป็นลิสต์ใต้ Dropdown (รายการที่เลือกแล้วหายจากตัวเลือก)
+  // เปิด Dropdown → ติ๊กทีละงบ (งบที่เลือกแล้วยังอยู่ในรายการ ติ๊กถูก · Dropdown ยังเปิด) · ป้ายในช่องบอกรหัสงบ
   await p.click('#budBtn');
-  ok((await popShown()) && (await optN()) === 4 && !!(await p.$('#budOpts [data-bud-all]')), 'ui: เปิด Dropdown เห็น "ทั้งหมด" + 4 งบ');
+  ok((await popShown()) && (await optN()) === 4 && (await selN()) === 0 && !!(await p.$('#budOpts [data-bud-all]')), 'ui: เปิด Dropdown เห็น "ทั้งหมด" + 4 งบ');
   await p.click('#budOpts [data-bud-add="b1"]'); await p.click('#budOpts [data-bud-add="b3"]');
-  ok((await selN()) === 2 && (await optN()) === 2 && (await popShown()), 'ui: เลือก 2 งบ ขึ้นในลิสต์ใต้ Dropdown · ตัวเลือกเหลือ 2 · Dropdown ยังเปิด');
-  ok(/เลือกแล้ว 2 จาก 4 งบ/.test(await txt('[data-bud-count]')) && /เลือกแล้ว 2 งบ/.test(await txt('#budBtn')), 'ui: ตัวนับ / ป้าย Dropdown เลือกแล้ว 2 งบ — ' + (await txt('[data-bud-count]')));
+  ok((await selN()) === 2 && (await optN()) === 4 && (await popShown()), 'ui: เลือก 2 งบ ติ๊กถูก 2 · ยังเห็นครบ 4 งบ · Dropdown ยังเปิด');
+  const lbl = await txt('#budBtn');
+  ok(/^เลือก 2 งบ:/.test(lbl) && lbl.includes('R-B1') && lbl.includes('R-B3'), 'ui: ป้ายในช่องบอกจำนวน + รหัสงบ — ' + lbl);
   if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT + '/export.png', fullPage: true });
   ok(await budgetsN() === 2, 'biz: เลือก 2 งบ ชีตงบประมาณมี 2 แถว — ' + (await cnt('budgets')));
   ok(/^1\b/.test(await cnt('requests')), 'biz: ใบเบิกนับเฉพาะงบที่เลือก (b1 มี 1 ใบ) — ' + (await cnt('requests')));
@@ -92,13 +94,14 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
 
   // ตัวกรองบริษัทเปลี่ยน → งบที่ไม่อยู่ในขอบเขตถูกถอดออก
   await p.selectOption('select[name=company]', 'PCC');
-  ok((await selN()) === 1 && /เลือกแล้ว 1 จาก 2 งบ/.test(await txt('[data-bud-count]')) && await budgetsN() === 1, 'ui: กรองบริษัท PCC เหลืองบที่เลือก 1 (b3) — ' + (await txt('[data-bud-count]')));
+  ok((await txt('#budBtn')) === 'R-B3' && await budgetsN() === 1, 'ui: กรองบริษัท PCC เหลืองบที่เลือก 1 (b3) — ' + (await txt('#budBtn')));
   await p.selectOption('select[name=company]', '');
-  ok(/เลือกแล้ว 1 จาก 4 งบ/.test(await txt('[data-bud-count]')), 'ui: ล้างตัวกรองบริษัท งบที่ถูกถอดไม่กลับมาเอง — ' + (await txt('[data-bud-count]')));
+  ok((await txt('#budBtn')) === 'R-B3', 'ui: ล้างตัวกรองบริษัท งบที่ถูกถอดไม่กลับมาเอง — ' + (await txt('#budBtn')));
 
-  // เอาออกทีละงบ → ไม่เหลือ = ทั้งหมด
-  await p.click('#budSelected [data-bud-remove="b3"]');
-  ok((await txt('#budBtn')) === 'ทั้งหมด' && (await selN()) === 0 && /ทั้งหมด \(4 งบ\)/.test(await txt('[data-bud-count]')) && await budgetsN() === 4, 'ui: เอางบออกจนหมด กลับเป็น "ทั้งหมด"');
+  // กดงบที่ติ๊กอยู่ซ้ำ = เอาออก → ไม่เหลือ = ทั้งหมด
+  await p.click('#budBtn'); await p.click('#budOpts [data-bud-add="b3"]');
+  ok((await txt('#budBtn')) === 'ทั้งหมด' && (await selN()) === 0 && await budgetsN() === 4, 'ui: กดซ้ำเอางบออกจนหมด กลับเป็น "ทั้งหมด"');
+  await p.keyboard.press('Escape');
 
   // ค้นหา → เลือกทั้งหมดที่ค้นเจอ
   await p.click('#budBtn');
@@ -107,15 +110,15 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   await p.fill('#budSearch', 'R-B2');
   ok((await optN()) === 1, 'ui: ค้นหา R-B2 เหลือ 1 ตัวเลือก');
   await p.click('#budOpts [data-bud-found]');
-  ok((await selN()) === 1 && await budgetsN() === 1 && /^$/.test(await p.inputValue('#budSearch')), 'ui: เลือกทั้งหมดที่ค้นเจอ → ขึ้นลิสต์ 1 งบ ช่องค้นหาถูกล้าง — ' + (await txt('[data-bud-count]')));
+  ok((await txt('#budBtn')) === 'R-B2' && await budgetsN() === 1 && /^$/.test(await p.inputValue('#budSearch')), 'ui: เลือกทั้งหมดที่ค้นเจอ → เลือก 1 งบ ช่องค้นหาถูกล้าง — ' + (await txt('#budBtn')));
   await p.click('#budOpts [data-bud-add="b4"]');
   ok((await selN()) === 2, 'ui: เพิ่ม b4 เป็นงบที่ 2');
   // "ทั้งหมด" ใน Dropdown = ล้างที่เลือก + ปิด
   await p.click('#budOpts [data-bud-all]');
-  ok((await selN()) === 0 && !(await popShown()) && (await txt('#budBtn')) === 'ทั้งหมด', 'ui: เลือก "ทั้งหมด" ใน Dropdown ล้างลิสต์และปิด');
+  ok((await selN()) === 0 && !(await popShown()) && (await txt('#budBtn')) === 'ทั้งหมด', 'ui: เลือก "ทั้งหมด" ใน Dropdown ล้างที่เลือกและปิด');
   await p.click('#budBtn'); await p.click('#budOpts [data-bud-add="b2"]'); await p.click('#budOpts [data-bud-add="b4"]');
   await p.keyboard.press('Escape');
-  ok(!(await popShown()) && (await selN()) === 2, 'ui: กด Esc ปิด Dropdown');
+  ok(!(await popShown()) && /^เลือก 2 งบ:/.test(await txt('#budBtn')), 'ui: กด Esc ปิด Dropdown');
   ok(await budgetsN() === 2, 'biz: เหลือ b2 + b4');
 
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#exportForm button[type=submit]')]);
@@ -125,7 +128,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   const xml = execFileSync('unzip', ['-p', f, 'xl/worksheets/*.xml'], { maxBuffer: 1 << 26 }).toString('utf8');
   ok(xml.includes('R-B2') && xml.includes('R-B4') && !xml.includes('R-B1') && !xml.includes('R-B3') && !xml.includes('R-B5'), 'biz: ไฟล์ Excel มีเฉพาะงบที่เลือก (R-B2, R-B4)');
 
-  await p.click('#budSelected [data-bud-clear]'); await p.click('#budBtn'); await p.click('#budOpts [data-bud-add="b1"]'); await p.keyboard.press('Escape');
+  await p.click('#budBtn'); await p.click('#budOpts [data-bud-all]'); await p.click('#budBtn'); await p.click('#budOpts [data-bud-add="b1"]'); await p.keyboard.press('Escape');
   const [dl2] = await Promise.all([p.waitForEvent('download'), p.click('#exportForm button[type=submit]')]);
   ok(/R-B1/.test(dl2.suggestedFilename()), 'biz: เลือกงบเดียว ชื่อไฟล์มีรหัสงบ — ' + dl2.suggestedFilename());
 

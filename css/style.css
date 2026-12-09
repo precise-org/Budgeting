@@ -1415,8 +1415,8 @@ button.link { color: var(--brand); }
 .cut-step .ico { color: var(--ok); margin-right: 2px; }
 
 /* หน้าส่งออกข้อมูล: เลือกโครงการ (งบ) หลายงบ — Dropdown ค้นหาได้ (ใช้ .input-wrap.search / .btn.small / .row-x เดิม) เลือกแล้วขึ้นเป็นลิสต์ใต้ Dropdown */
-.export-bud-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: var(--s-2); }
 .bud-pick { position: relative; max-width: 36rem; margin-top: var(--s-3); }
+.form-grid .bud-pick { margin-top: 0; max-width: none; }
 .bud-pick-btn { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); width: 100%; min-height: var(--control-h); padding: var(--s-2) var(--s-3); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-base); text-align: left; cursor: pointer; }
 .bud-pick-btn:focus-visible, .bud-pick-btn[aria-expanded="true"] { outline: 3px solid var(--brand-soft); border-color: var(--brand); }
 .bud-pick-btn .ico { color: var(--ink-soft); }
@@ -1428,13 +1428,8 @@ button.link { color: var(--brand); }
 .bud-opt:hover, .bud-opt:focus-visible { background: var(--surface-2); }
 .bud-opt[aria-selected="true"] { background: var(--brand-soft); }
 .bud-opt small { grid-column: 1; color: var(--ink-soft); font-size: var(--fs-xs); overflow-wrap: anywhere; }
-.bud-opt em, .bud-selected em { font-style: normal; color: var(--ink-soft); font-size: var(--fs-xs); white-space: nowrap; }
+.bud-opt em { font-style: normal; color: var(--ink-soft); font-size: var(--fs-xs); white-space: nowrap; }
 .bud-opt em { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
 .bud-none { margin: var(--s-2); }
-.bud-selected-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-4); }
-.bud-selected-head .small-note { margin: 0; }
-.bud-selected { list-style: none; margin: var(--s-2) 0 0; padding: 0; max-height: 20rem; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); }
-.bud-selected li { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--line); }
-.bud-selected li:last-child { border-bottom: 0; }
 .bud-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .bud-name small { color: var(--ink-soft); font-size: var(--fs-xs); overflow-wrap: anywhere; }
