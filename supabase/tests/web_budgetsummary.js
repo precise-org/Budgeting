@@ -143,6 +143,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   // ปี / ประเภท
   await p.selectOption('[data-bs="year"]', 'all'); await p.waitForTimeout(200);
   ok((await budRows(p)).includes('CPX-TF') && (await budRows(p)).length === 5, 'ปีงบ "ทุกปี" รวมงบปีก่อน');
+  ok((await p.$$eval('[data-bs="type"] option', (os) => os.map((o) => o.textContent.trim()))).includes('OPEX (เฉพาะโครงการ)'), 'ตัวเลือกประเภทงบ: OPEX ระบุว่า "เฉพาะโครงการ"');
   await p.selectOption('[data-bs="type"]', 'CBS'); await p.waitForTimeout(200);
   ok(!!(await p.$('#bsTable .empty')), 'ประเภท OPEX (ไม่มีงบ) → แสดงว่าไม่มีข้อมูล');
   await p.selectOption('[data-bs="type"]', 'all'); await p.waitForTimeout(200);
