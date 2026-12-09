@@ -1019,6 +1019,9 @@ begin
       if not (st_n in ('draft', 'review') or (st_n = 'pending_open' and coalesce(p_new ->> 'setup', '') = 'true' and can_manage)) then
         raise exception 'สร้างงบด้วยสถานะ "%" ไม่ได้ — งบใหม่ต้องเป็นร่าง/ส่งอนุมัติ หรือผู้คุมงบลงไว้ (รอเปิดใช้)', st_n using errcode = '42501';
       end if;
+      if coalesce(p_new ->> 'closedAt', '') <> '' then
+        raise exception 'ปิดงบได้เฉพาะงบที่เปิดใช้แล้ว โดยผู้คุมงบ' using errcode = '42501';
+      end if;
       return;
     end if;
 
@@ -1071,6 +1074,24 @@ begin
     -- ระหว่างรอผู้คุมงบตรวจ แก้รายการ/วงเงินไม่ได้
     if st_o in ('review', 'open_review') and public._v2_items_nogl(p_new -> 'items') is distinct from public._v2_items_nogl(p_old -> 'items') then
       raise exception 'งบที่ส่งตรวจแล้วแก้รายการ/วงเงินไม่ได้ — รอผู้คุมงบตรวจหรือส่งกลับก่อน' using errcode = '42501';
+    end if;
+
+    -- ปิดงบ (v35): งบหมดไม่ปิดเอง — ผู้คุมงบ (budget.verify) เท่านั้นที่กดปิดงบ / เปิดงบอีกครั้งได้ · ปิดได้เฉพาะงบที่เปิดใช้แล้ว
+    if (coalesce(p_old ->> 'closedAt', '') is distinct from coalesce(p_new ->> 'closedAt', '')
+        or coalesce(p_old ->> 'closedBy', '') is distinct from coalesce(p_new ->> 'closedBy', '')
+        or coalesce(p_old ->> 'closeNote', '') is distinct from coalesce(p_new ->> 'closeNote', '')) then
+      if not can_verify then
+        raise exception 'ปิดงบ / เปิดงบอีกครั้งได้เฉพาะผู้คุมงบ' using errcode = '42501';
+      end if;
+      if coalesce(p_new ->> 'closedAt', '') <> '' and not (st_o = 'active' and st_n = 'active') then
+        raise exception 'ปิดงบได้เฉพาะงบที่เปิดใช้แล้ว' using errcode = '42501';
+      end if;
+    end if;
+    -- งบที่ปิดแล้ว: ปรับวงเงิน / แก้รายการไม่ได้ (เปิดงบอีกครั้งก่อน) — ใบเบิกที่ออกเอกสารไปแล้วยังตัดงบ / ปิดยอดต่อได้
+    if coalesce(p_old ->> 'closedAt', '') <> '' and coalesce(p_new ->> 'closedAt', '') <> '' and (
+         abs(public._v2_ledger_total(p_new) - public._v2_ledger_total(p_old)) > 0.005
+         or public._v2_items_nogl(p_new -> 'items') is distinct from public._v2_items_nogl(p_old -> 'items')) then
+      raise exception 'งบนี้ปิดงบแล้ว แก้วงเงิน / รายการไม่ได้ — ให้ผู้คุมงบเปิดงบอีกครั้งก่อน' using errcode = '42501';
     end if;
 
     -- งบที่เปิดใช้แล้ว: เปลี่ยนวงเงินรวมได้เฉพาะ ปรับงบ (budget.adjust: โยก / เพิ่ม / ลด) หรือผู้คุมงบยืนยันเพิ่มงบ (budget.verify: เพิ่มเท่านั้น — ลด / โยกออกต้องมีสิทธิ์ปรับปรุงงบ)
@@ -1150,6 +1171,9 @@ begin
       end if;
       if coalesce(p_budget ->> 'state', 'active') <> 'active' then
         raise exception 'ขอเบิกใช้งบได้เฉพาะงบที่เปิดใช้แล้ว' using errcode = '42501';
+      end if;
+      if coalesce(p_budget ->> 'closedAt', '') <> '' then
+        raise exception 'งบนี้ปิดงบแล้ว ขอเบิกใช้งบไม่ได้ — ให้ผู้คุมงบเปิดงบอีกครั้งก่อน' using errcode = '42501';
       end if;
       if not (req_ok and can_req) then
         raise exception 'ขอเบิกใช้งบได้เฉพาะเจ้าของงบ หรือธุรการที่ดูแลหน่วยงานของงบนั้น (และต้องมีสิทธิ์ "ขอเบิกใช้งบ" request.create)' using errcode = '42501';
@@ -1334,6 +1358,9 @@ begin
       end if;
       if coalesce(p_budget ->> 'state', 'active') <> 'active' then
         raise exception 'ขอเพิ่มงบได้เฉพาะงบที่เปิดใช้แล้ว' using errcode = '42501';
+      end if;
+      if coalesce(p_budget ->> 'closedAt', '') <> '' then
+        raise exception 'งบนี้ปิดงบแล้ว ขอเพิ่มงบไม่ได้ — ให้ผู้คุมงบเปิดงบอีกครั้งก่อน' using errcode = '42501';
       end if;
       if not ((req_ok and can_req) or can_verify or (st_n = 'approved' and can_adjust)) then   -- v29: ผู้คุมงบบันทึกแทนหน่วยงานได้ (หน่วยงานแจ้งผลที่อนุมัติแล้วมาทางผู้คุมงบ)
         raise exception 'ขอเพิ่มงบได้เฉพาะเจ้าของงบ ธุรการที่ดูแลหน่วยงานของงบนั้น หรือผู้คุมงบ' using errcode = '42501';
@@ -1663,6 +1690,6 @@ grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(time
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 34 $$;
+language sql immutable set search_path = public as $$ select 35 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;
