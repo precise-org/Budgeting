@@ -1514,6 +1514,8 @@
     window.scrollTo(0, 0);
   }
 
+  /** ตั้งค่าก่อน go() เมื่ออยากให้หน้าที่วาดใหม่คงตำแหน่งเลื่อนเดิม (ใช้ครั้งเดียว) */
+  let keepScrollY = null;
   function go(hash) {
     if (location.hash === hash) render();
     else location.hash = hash;
@@ -6690,6 +6692,8 @@
       const [path, qs] = location.hash.split('?');
       const cur = new URLSearchParams(qs || '');
       cur.set(el.dataset.dash, el.value);
+      keepScrollY = window.scrollY;
+      setTimeout(() => { keepScrollY = null; }, 1500); // กันค้างถ้าครั้งนี้ไม่ได้วาดหน้าใหม่
       go(path + '?' + cur.toString());
     }));
     document.querySelectorAll('[data-rp-toggle]').forEach((btn) => btn.addEventListener('click', () => {
@@ -8705,7 +8709,8 @@
     bindRequestDetail();
     bindBudgetFilters();
     document.body.classList.remove('nav-open');
-    window.scrollTo(0, 0);
+    window.scrollTo(0, keepScrollY == null ? 0 : keepScrollY); // เปลี่ยนตัวกรองหน้ารายงาน: คงตำแหน่งเลื่อนเดิม ไม่เด้งขึ้นบนสุด
+    keepScrollY = null;
   }
 
   /**

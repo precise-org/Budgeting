@@ -88,8 +88,10 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT + '/report-sticky.png' });
   const barH = await p.$eval('.topbar', (e) => Math.round(e.getBoundingClientRect().height));
   ok(stickTop >= barH - 2 && stickTop <= barH + 2, 'เลื่อนลงสุดแล้วกล่องตัวกรองยังติดใต้แถบหัวเว็บ (top ' + stickTop + ' / แถบหัว ' + barH + ')');
-  await p.evaluate(() => window.scrollTo(0, 0)); await p.waitForTimeout(200);
+  const yBefore = await p.evaluate(() => Math.round(window.scrollY));
   await p.selectOption('section.rp-filters [data-dash="type"]', 'CBS'); await p.waitForTimeout(900);
+  const yAfter = await p.evaluate(() => Math.round(window.scrollY));
+  ok(yBefore > 200 && yAfter > 100, 'เปลี่ยนตัวกรองแล้วไม่เด้งกลับขึ้นบนสุด คงตำแหน่งเลื่อน (ก่อน ' + yBefore + ' / หลัง ' + yAfter + ')');
   ok((await p.$$('.type-card')).length === 1 && /OPEX/.test(await p.textContent('.type-card')) && (await p.inputValue('section.rp-filters [data-dash="type"]')) === 'CBS', 'เลือกประเภท OPEX จากตัวกรองด้านบน → เหลือการ์ด OPEX ใบเดียว');
   ok((await tiles(p, 0))[0][1] === '80,000.00', 'ตัวกรองประเภทใช้กับการ์ดสรุป (OPEX 80,000)');
   // หน้า Cashflow รวม
