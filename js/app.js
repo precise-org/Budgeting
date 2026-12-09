@@ -4476,10 +4476,12 @@
   const exportYears = () => uniq(withExportDb(() => db.budgets.filter(budgetScoped)).map((b) => String(b.fiscalYear))).sort().reverse();
 
   const exportData = (f) => withExportDb(() => exportDataRaw(f));
+  /** งบที่อยู่ในขอบเขตตัวกรอง ปี / บริษัท / ประเภท (ยังไม่นับตัวเลือกรายโครงการ) — เรียกภายใน withExportDb */
+  const exportBudgets = (f) => db.budgets.filter((b) => b && (!f.year || String(b.fiscalYear) === f.year) && (!f.company || b.company === f.company) && (!f.type || b.type === f.type) && budgetScoped(b));
   function exportDataRaw(f) {
     f = Object.assign({}, f, { sheets: (f.sheets || []).filter((k) => exportSheets().some((x) => x[0] === k)) });
-    const inB = (b) => b && (!f.year || String(b.fiscalYear) === f.year) && (!f.company || b.company === f.company) && (!f.type || b.type === f.type);
-    const budgets = db.budgets.filter((b) => inB(b) && budgetScoped(b));
+    const pickIds = f.budgetIds || [];
+    const budgets = exportBudgets(f).filter((b) => !pickIds.length || pickIds.includes(b.id)); // เลือกโครงการ (งบ) ได้หลายงบ — ไม่เลือก = ทุกงบตามตัวกรอง
     const bIds = new Set(budgets.map((b) => b.id));
     const reqs = db.requests.filter((r) => bIds.has(r.budgetId));
     const day = (v) => (v ? String(v).slice(0, 10) : '');
@@ -4557,7 +4559,12 @@
       sel('year', 'ปีงบประมาณ', '<option value="">ทุกปี</option>' + years.map((y) => opt(y, y, String(new Date().getFullYear()))).join('')) +
       sel('company', 'บริษัท', '<option value="">ทุกบริษัท</option>' + optList(db.master.companies, 'code', (c) => c.code + (c.name ? ' — ' + c.name : ''), '')) +
       sel('type', 'ประเภทงบ', '<option value="">ทั้ง CAPEX และ OPEX</option>' + opt('CAPEX', TYPE_LABEL.CAPEX, '') + opt('CBS', TYPE_LABEL.CBS, '')) +
-      '</div></section><section class="card form-section"><h2 class="section-title">ข้อมูลที่ต้องการ</h2><div class="export-list">' +
+      '</div></section><section class="card form-section" id="exportBudgetsSec"><div class="export-bud-head"><h2 class="section-title">โครงการ (งบ)</h2><span class="small-note" data-bud-count></span></div>' +
+      '<p class="muted section-hint">เลือกได้หลายงบเพื่อดึงเฉพาะงบนั้นๆ · ถ้าไม่เลือกเลย = ทุกงบตามปี / บริษัท / ประเภทด้านบน</p>' +
+      '<div class="export-bud-tools"><label class="input-wrap search">' + ICON_SEARCH + '<input id="budSearch" type="search" placeholder="ค้นหารหัส / ชื่อโครงการ" aria-label="ค้นหาโครงการ"></label>' +
+      '<div class="actions"><button type="button" class="btn small" data-bud-all>เลือกทั้งหมดที่แสดง</button><button type="button" class="btn small" data-bud-clear>ล้างที่เลือก</button></div></div>' +
+      '<div class="export-list export-bud-list" id="budList"></div></section>' +
+      '<section class="card form-section"><h2 class="section-title">ข้อมูลที่ต้องการ</h2><div class="export-list">' +
       exportSheets().map(([k, t, hint]) => '<label class="export-opt"><input type="checkbox" name="sheet" value="' + k + '" checked><span><strong>' + t + '</strong><small>' + hint + '</small></span><em data-count="' + k + '"></em></label>').join('') +
       '</div></section><div class="actions"><button class="btn primary" type="submit">ดาวน์โหลดไฟล์ Excel</button></div></form>';
   }
@@ -4567,8 +4574,27 @@
     if (!form) return;
     exportDb = null;
     let loading = AUTH_REMOTE; // โหมด Supabase: รอโหลดชุดข้อมูลเต็มก่อนจึงนับ / ดาวน์โหลดได้
-    const filters = () => ({ year: form.elements.year.value, company: form.elements.company.value, type: form.elements.type.value,
-      sheets: Array.from(form.querySelectorAll('[name="sheet"]:checked')).map((x) => x.value) });
+    const picked = new Set(); // รหัสงบที่เลือกไว้ (เก็บแยกจากช่องติ๊ก เพราะรายการถูกกรอง / ซ่อนด้วยการค้นหาได้)
+    const scope = () => ({ year: form.elements.year.value, company: form.elements.company.value, type: form.elements.type.value });
+    const filters = () => Object.assign(scope(), { budgetIds: Array.from(picked), sheets: Array.from(form.querySelectorAll('[name="sheet"]:checked')).map((x) => x.value) });
+    const budList = form.querySelector('#budList'), budSearch = form.querySelector('#budSearch');
+    let shownIds = [];
+    const budCount = () => {
+      form.querySelector('[data-bud-count]').textContent = picked.size ? 'เลือกแล้ว ' + picked.size + ' จาก ' + shownIds.length + ' งบ' : 'ไม่ได้เลือก = ทุกงบ (' + shownIds.length + ' งบ)';
+    };
+    const filterBuds = () => {
+      const q = budSearch.value.trim().toLowerCase();
+      budList.querySelectorAll('[data-q]').forEach((r) => { r.hidden = !!q && !r.dataset.q.includes(q); });
+    };
+    const renderBuds = () => {
+      const list = withExportDb(() => exportBudgets(scope())).slice().sort((a, b) => (a.company + a.code).localeCompare(b.company + b.code));
+      shownIds = list.map((b) => b.id);
+      Array.from(picked).forEach((id) => { if (!shownIds.includes(id)) picked.delete(id); });
+      budList.innerHTML = list.length ? list.map((b) => '<label class="export-opt" data-q="' + esc((b.code + ' ' + b.name + ' ' + b.company).toLowerCase()) + '"><input type="checkbox" name="bud" value="' + esc(b.id) + '"' + (picked.has(b.id) ? ' checked' : '') + '>' +
+        '<span><strong>' + esc(b.code) + '</strong><small>' + esc(b.name) + '</small></span><em>' + esc(b.company) + ' · ' + esc(TYPE_SHORT[b.type] || b.type) + '</em></label>').join('') : '<p class="muted small-note">ไม่มีงบตามตัวกรองนี้</p>';
+      filterBuds();
+      budCount();
+    };
     const counts = () => {
       const all = exportData(Object.assign(filters(), { sheets: exportSheets().map((x) => x[0]) }));
       exportSheets().forEach(([k, t]) => {
@@ -4576,7 +4602,17 @@
         form.querySelector('[data-count="' + k + '"]').textContent = n.toLocaleString('th-TH') + (k === 'gov' ? ' งบ' : ' แถว');
       });
     };
-    form.addEventListener('change', counts);
+    form.addEventListener('change', (e) => {
+      if (e.target.name === 'bud') { if (e.target.checked) picked.add(e.target.value); else picked.delete(e.target.value); budCount(); }
+      else if (['year', 'company', 'type'].includes(e.target.name)) renderBuds();
+      counts();
+    });
+    budSearch.addEventListener('input', filterBuds);
+    form.addEventListener('click', (e) => {
+      if (e.target.closest('[data-bud-all]')) { budList.querySelectorAll('[data-q]:not([hidden]) input').forEach((i) => { i.checked = true; picked.add(i.value); }); budCount(); counts(); }
+      if (e.target.closest('[data-bud-clear]')) { picked.clear(); budList.querySelectorAll('input').forEach((i) => { i.checked = false; }); budCount(); counts(); }
+    });
+    renderBuds();
     counts();
     guard(form, [{ btn: 'button[type="submit"]', missing: (f) => [loading && 'กำลังโหลดข้อมูลทั้งหมดสำหรับส่งออก', !f.querySelector('[name="sheet"]:checked') && 'เลือกข้อมูลอย่างน้อย 1 หัวข้อ'] }]);
     if (AUTH_REMOTE) {
@@ -4584,6 +4620,7 @@
         const ys = form.elements.year, cur = ys.value;
         ys.innerHTML = '<option value="">ทุกปี</option>' + exportYears().map((y) => opt(y, y, cur)).join('');
         if (Array.from(ys.options).some((o) => o.value === cur)) ys.value = cur;
+        renderBuds();
       }).catch((ex) => {
         const box = document.createElement('div'); box.className = 'alert error'; box.setAttribute('role', 'alert');
         box.textContent = 'โหลดข้อมูลสำหรับส่งออกไม่สำเร็จ: ' + ((ex && ex.message) || 'ไม่ทราบสาเหตุ') + ' — ถ้าเพิ่งอัปเดตเว็บ ให้ผู้ดูแลระบบรันไฟล์ schema_v2_all.sql ใหม่';
@@ -4595,7 +4632,8 @@
       const fl = filters();
       if (!fl.sheets.length) return;
       const bytes = buildXlsx(exportData(fl));
-      const name = 'budget-export-' + [fl.year || 'all', fl.company, fl.type ? TYPE_SHORT[fl.type] : ''].filter(Boolean).join('-') + '-' + new Date().toISOString().slice(0, 10) + '.xlsx';
+      const one = fl.budgetIds.length === 1 ? (withExportDb(() => budgetById(fl.budgetIds[0])) || {}).code : '';
+      const name = 'budget-export-' + [fl.year || 'all', fl.company, fl.type ? TYPE_SHORT[fl.type] : '', one, fl.budgetIds.length > 1 ? fl.budgetIds.length + '-budgets' : ''].filter(Boolean).join('-') + '-' + new Date().toISOString().slice(0, 10) + '.xlsx';
       const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
@@ -4603,7 +4641,7 @@
       document.body.appendChild(a);
       a.click();
       setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-      logAction('ส่งออกข้อมูล (Excel)', '', name + ' · ' + fl.sheets.length + ' หัวข้อ');
+      logAction('ส่งออกข้อมูล (Excel)', '', name + ' · ' + fl.sheets.length + ' หัวข้อ' + (fl.budgetIds.length ? ' · เลือก ' + fl.budgetIds.length + ' งบ' : ''));
       save();
     });
   }

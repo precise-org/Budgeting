@@ -1402,3 +1402,9 @@ button.link { color: var(--brand); }
 .th-sort.on .sort-ind { color: var(--brand); }
 .row-x { display: inline-grid; place-items: center; }
 .cut-step .ico { color: var(--ok); margin-right: 2px; }
+
+/* หน้าส่งออกข้อมูล: เลือกโครงการ (งบ) หลายงบ — ใช้ .export-opt / .input-wrap.search / .btn.small เดิม */
+.export-bud-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: var(--s-2); }
+.export-bud-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); margin-top: var(--s-3); }
+.export-bud-tools .input-wrap { flex: 1 1 16rem; max-width: 24rem; margin: 0; }
+.export-bud-list { max-height: 22rem; overflow-y: auto; padding: var(--s-1); }
