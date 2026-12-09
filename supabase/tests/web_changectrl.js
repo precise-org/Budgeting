@@ -62,7 +62,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   const ctrl = await login('ctrl@example.com');
   const p = ctrl.p;
   await ctrl.go('#/budget/ta');
-  ok(/เพิ่มงบ \(หน่วยงานแจ้งผ่านผู้คุมงบ\)/.test(await p.textContent('#app')), 'ผู้คุมงบเห็นปุ่ม "เพิ่มงบ (หน่วยงานแจ้งผ่านผู้คุมงบ)" ที่หน้างบที่เปิดใช้แล้ว');
+  ok(!/เพิ่มงบ \(หน่วยงานแจ้งผ่านผู้คุมงบ\)/.test(await p.textContent('#app')) && !(await p.$('a[href="#/change/new/ta"]')) && !!(await p.$('a[href="#/adjust?budget=ta"]')), 'ผู้คุมงบไม่มีปุ่ม "เพิ่มงบ (หน่วยงานแจ้งผ่านผู้คุมงบ)" ที่หน้างบแล้ว (เพิ่มงบที่ปุ่ม "ปรับปรุงงบ" แท็บเพิ่มงบ)');
   ok(!(await p.$('a[href="#/request/new/ta"]')), 'ผู้คุมงบไม่ได้ปุ่มขอเบิกใช้งบ (ยังเป็นของ Business)');
 
   // บันทึกร่าง

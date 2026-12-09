@@ -2416,9 +2416,7 @@
     if (canRequest) {
       actions.push('<a class="btn primary" href="#/request/new/' + b.id + '">ขอเบิกใช้งบ</a>');
       actions.push('<a class="btn" href="#/change/new/' + b.id + '">ขอเพิ่มงบ</a>');
-    } else if (active && controllerOf(b)) {
-      actions.push('<a class="btn" href="#/change/new/' + b.id + '">เพิ่มงบ (หน่วยงานแจ้งผ่านผู้คุมงบ)</a>');
-    }
+    } // ผู้คุมงบเพิ่มงบที่ปุ่ม "ปรับปรุงงบ" (แท็บเพิ่มงบ) ไม่มีปุ่มเพิ่มงบแยกที่หน้างบ
     if (editable) actions.push('<a class="btn" href="#/budget/' + b.id + '/edit">แก้ไขร่าง</a>');
     // คัดลอกเป็นงบใหม่: Business เจ้าของงบ (ทุกประเภท) · ผู้คุมงบ (ทุกงบ — ลงให้ Business)
     if (state !== 'cancelled' && ((acts && can('budget.create') && !proxyOnly()) || (!can('budget.create') && can('budget.manage')))) {
@@ -6608,7 +6606,6 @@
         }).join('') + '</tbody>';
     }).join('');
     const table = '<section class="rr-panel rp-panel"><div class="rr-panel-head"><div><h2 class="rr-panel-title">สรุปงบตามบริษัท</h2><div class="muted section-hint">เปรียบเทียบวงเงิน ยอดคงเหลือ และสัดส่วนที่ตัดงบหรือจองไว้</div></div></div>' +
-      '<div class="rp-filters is-panel">' + reportFilters(f) + '</div>' +
       (cos.length
         ? '<div class="rr-table-scroll"><table class="rr-data-table rp-table"><thead><tr><th>บริษัท / หน่วยงานที่ใช้งบ</th><th class="num">งบเปิดใช้</th><th class="num">งบที่อนุมัติทั้งหมด</th>' +
           '<th class="num">งบที่เปิดใช้แล้ว</th><th class="num">ตัดงบแล้ว</th><th class="num">จองไว้</th><th class="num">คงเหลือใช้ได้</th></tr></thead>' + body +
