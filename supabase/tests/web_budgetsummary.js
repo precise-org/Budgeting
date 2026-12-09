@@ -2,7 +2,8 @@
  * ทดสอบหน้า "สรุปการใช้งบประมาณ" (#/budget-summary) บนหน้าเว็บจริง
  *   - ปุ่ม "สรุปการใช้งบ" ที่หน้างบประมาณ · ตาราง บริษัท → หน่วยงาน → งบ · เฉพาะงบที่เปิดใช้แล้ว / ปิดงบ
  *   - เลือกบริษัท / หน่วยงานได้หลายรายการ · ตัวเลือกมาจากงบที่มีสิทธิ์ดูเท่านั้น
- *     ผู้คุมงบ = ทุกหน่วยงานในบริษัทที่ดูแล · Business = เฉพาะงบ (บริษัท / หน่วยงาน) ของตัวเอง
+ *     ผู้คุมงบ = ทุกหน่วยงานในบริษัทที่ดูแล · Business = ทุกงบของหน่วยงานตัวเอง (v2_summary_load — หน้ารายการงบยังเห็นเฉพาะของตัวเอง)
+ *   - รายการดำเนินการของงบ (กดขยาย): เปิดใช้งบ / ปรับเพิ่ม / ปรับลด / เบิกใช้ + คงเหลือสะสม · ใบเบิกของคนอื่นแบบย่อ
  *   - ยอด: งบที่เปิดใช้ (ฉบับแรก) · การปรับปรุงงบ · งบที่ใช้ได้ · งบใช้แล้ว (ตัด + จอง) · คงเหลือ
  *   PGDATABASE=<db> node web_budgetsummary.js   (ฐานข้อมูลต้องรัน shim.sql + schema_v2_all.sql แล้ว)
  */
@@ -39,14 +40,17 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
     ['tc', 'OTH', 'D1', 'biz', 'active', 20000, 25000, FY],
     ['td', 'ZZZ', 'D2', 'biz2', 'active', 70000, 70000, FY],
     ['te', 'PBI', 'D1', 'biz', 'draft', 90000, 0, FY],
-    ['tf', 'PBI', 'D1', 'biz', 'active', 10000, 10000, FY - 1]
+    ['tf', 'PBI', 'D1', 'biz', 'active', 10000, 10000, FY - 1],
+    ['tg', 'PBI', 'D1', 'biz2', 'active', 40000, 40000, FY] // งบของ biz2 ในหน่วยงาน D1 → biz (D1) เห็นในหน้าสรุป
   ];
+  const day = (n) => new Date(Date.now() - n * 864e5).toISOString();
   for (const [id, co, dept, owner, state, total, opened, fy] of BUDS) {
     const live = state === 'active' || state === 'closed';
     const data = {
       id, type: 'CAPEX', code: 'CPX-' + id.toUpperCase(), name: 'งบทดสอบ ' + id, company: co, fiscalYear: fy, department: dept, ownerId: ids[owner], structure: 'items', state,
       items: [{ id: id + 'i', code: 'C-01', name: 'รายการ', qty: '1', unit: 'งาน', amount: total, vat: 0 }], history: [], attachments: [], meeting: {}, createdBy: ids.ctrl, createdAt: now,
-      submittedAt: now, setup: true, revisions: live ? [{ no: 0, at: now, by: ids.ctrl, note: '', total: opened, items: [] }] : [],
+      submittedAt: now, setup: true, revisions: !live ? [] : [{ no: 0, at: day(3), by: ids.ctrl, note: 'เปิดใช้งบตามมติ', total: opened, items: [] }]
+        .concat(total !== opened ? [{ no: 1, at: day(2), by: ids.ctrl, note: total > opened ? 'เพิ่มงบตามมติที่ 2' : 'โยกงบไปงบอื่น', total, items: [] }] : []),
       cashflow: { [now.slice(0, 7)]: total }
     };
     if (live) Object.assign(data, { activatedAt: now, activatedBy: ids.ctrl });
@@ -59,6 +63,10 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
     lines: [{ itemId: 'tai', description: 'รายการ', amountBeforeVat: 1000, vat: 0, amount: 1000, supplier: 'ผู้รับเงิน' }], amountBeforeVat: 1000, vat: 0, amount: 1000,
     paymentPlan: { mode: 'single', installments: [] }, paymentTerms: 'จ่ายครั้งเดียว', payments: [], cuts: [], attachments: [], history: [], events: [], steps: [{ key: 'ctl', label: 'ผู้คุมงบตรวจสอบ', role: 'controller', status: 'waiting' }] };
   await sql("insert into public.v2_docs (kind,id,company,owner_id,requester_id,budget_id,department,data,version,deleted,updated_by) values ('request','rq1','PBI',$1::text,$1::text,'ta','D1',$2::jsonb,1,false,$1::uuid)", [ids.biz, JSON.stringify(rq)]);
+  // ใบเบิกของ biz2 ในงบ tg 2,000 (biz เห็นแบบย่อ: เลขที่ / วัตถุประสงค์ / ยอด — ไม่มีลิงก์)
+  const rq2 = Object.assign(JSON.parse(JSON.stringify(rq)), { id: 'rq2', no: 'REQ-rq2', budgetId: 'tg', itemId: 'tgi', requesterId: ids.biz2, purpose: 'ซื้อของ biz2', amount: 2000, amountBeforeVat: 2000,
+    lines: [{ itemId: 'tgi', description: 'รายการ', amountBeforeVat: 2000, vat: 0, amount: 2000, supplier: 'ผู้รับเงิน' }] });
+  await sql("insert into public.v2_docs (kind,id,company,owner_id,requester_id,budget_id,department,data,version,deleted,updated_by) values ('request','rq2','PBI',$1::text,$1::text,'tg','D1',$2::jsonb,1,false,$1::uuid)", [ids.biz2, JSON.stringify(rq2)]);
 
   const txt = (p, sel) => p.textContent(sel).then((t) => (t || '').replace(/\s+/g, ' ').trim());
   const b = await chromium.launch();
@@ -79,6 +87,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   const opts = (p, key) => p.$$eval('[data-bs-pick="' + key + '"] [data-bs-val]', (bs) => bs.map((x) => x.dataset.bsVal));
   const openPick = async (p, key) => { await p.click('[data-bs-pick="' + key + '"] .bud-pick-btn'); await p.waitForTimeout(150); };
   const pickVal = async (p, key, v) => { await p.click('[data-bs-pick="' + key + '"] [data-bs-val="' + v + '"]'); await p.waitForTimeout(150); };
+  const ledRows = (p, id) => p.$$eval('#bsTable tr.led-row[data-bud="' + id + '"]', (trs) => trs.filter((tr) => !tr.hidden).map((tr) => Array.from(tr.cells).map((td) => td.textContent.replace(/\s+/g, ' ').trim())));
   const foot = (p) => p.$$eval('#bsTable tfoot tr:first-child td', (tds) => tds.map((td) => td.textContent.trim()));
 
   // ---- ผู้คุมงบ (PBI, OTH)
@@ -89,7 +98,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   await p.click('.head-actions a[href="#/budget-summary"]'); await p.waitForTimeout(900);
   ok((await txt(p, 'h1')) === 'สรุปการใช้งบประมาณ' && (await txt(p, '.crumb')) === 'งบประมาณ / สรุปการใช้งบ', 'กดปุ่มแล้วเปิดหน้าสรุปการใช้งบประมาณ');
   ok((await p.getAttribute('.back-bar .back-link', 'href')) === '#/budgets', 'มีปุ่มย้อนกลับไปหน้างบประมาณ');
-  ok(JSON.stringify(await budRows(p)) === JSON.stringify(['CPX-TC', 'CPX-TA', 'CPX-TB']), 'ผู้คุมงบเห็นงบที่เปิดใช้ / ปิดงบ ปีนี้ ในบริษัทที่ดูแล (ไม่รวมแบบร่าง / บริษัทนอกสิทธิ์ / ปีก่อน): ' + JSON.stringify(await budRows(p)));
+  ok(JSON.stringify(await budRows(p)) === JSON.stringify(['CPX-TC', 'CPX-TA', 'CPX-TG', 'CPX-TB']), 'ผู้คุมงบเห็นงบที่เปิดใช้ / ปิดงบ ปีนี้ ในบริษัทที่ดูแล (ไม่รวมแบบร่าง / บริษัทนอกสิทธิ์ / ปีก่อน): ' + JSON.stringify(await budRows(p)));
   await openPick(p, 'cos');
   ok(JSON.stringify(await opts(p, 'cos')) === '["OTH","PBI"]', 'ตัวเลือกบริษัทของผู้คุมงบ = บริษัทที่ดูแล (ไม่มี ZZZ)');
   await openPick(p, 'depts');
@@ -103,19 +112,19 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   const tb = (await rows(p)).find((r) => r.cells[0].startsWith('CPX-TB'));
   ok(tb && tb.cells[0].includes('ปิดงบ'), 'งบที่ปิดแล้วมีป้าย "ปิดงบ"');
   const pbi = (await rows(p)).find((r) => r.cls.includes('co-row') && r.cells[0].startsWith('PBI'));
-  ok(pbi && pbi.cells[0].includes('บริษัทสมมติ') && pbi.cells[1] === '2' && pbi.cells[2] === '80,000.00' && pbi.cells[3] === '+10,000.00' && pbi.cells[4] === '90,000.00' && pbi.cells[6] === '89,000.00',
-    'แถวบริษัท PBI รวม 2 งบ: ' + JSON.stringify(pbi && pbi.cells));
+  ok(pbi && pbi.cells[0].includes('บริษัทสมมติ') && pbi.cells[1] === '3' && pbi.cells[2] === '120,000.00' && pbi.cells[3] === '+10,000.00' && pbi.cells[4] === '130,000.00' && pbi.cells[5] === '3,000.00' && pbi.cells[6] === '127,000.00',
+    'แถวบริษัท PBI รวม 3 งบ: ' + JSON.stringify(pbi && pbi.cells));
   const d2 = (await rows(p)).find((r) => r.cls.includes('dept-row') && r.cells[0].startsWith('D2'));
   ok(d2 && d2.cells[0] === 'D2 — ฝ่ายสอง' && d2.cells[1] === '-' && d2.cells[4] === '30,000.00', 'แถวหน่วยงานแสดงรหัส — ชื่อหน่วยงาน');
-  ok(JSON.stringify(await foot(p)) === JSON.stringify(['รวมทั้งหมด', '3', '105,000.00', '+5,000.00', '110,000.00', '1,000.00', '109,000.00']), 'แถวรวมทั้งหมด: ' + JSON.stringify(await foot(p)));
-  ok((await txt(p, '[data-bs-count]')) === 'แสดง 2 บริษัท · 3 หน่วยงาน · รวม 3 งบที่เปิดใช้', 'ท้ายตาราง: จำนวนบริษัท / หน่วยงาน / งบ');
+  ok(JSON.stringify(await foot(p)) === JSON.stringify(['รวมทั้งหมด', '4', '145,000.00', '+5,000.00', '150,000.00', '3,000.00', '147,000.00']), 'แถวรวมทั้งหมด: ' + JSON.stringify(await foot(p)));
+  ok((await txt(p, '[data-bs-count]')) === 'แสดง 2 บริษัท · 3 หน่วยงาน · รวม 4 งบที่เปิดใช้', 'ท้ายตาราง: จำนวนบริษัท / หน่วยงาน / งบ');
 
   // เลือกหลายหน่วยงาน / หลายบริษัท
   await pickVal(p, 'depts', 'D2');
   ok(JSON.stringify(await budRows(p)) === '["CPX-TB"]' && !(await p.$eval('[data-bs-pick="depts"] .bud-pick-pop', (x) => x.hidden)), 'เลือกหน่วยงาน D2 → เหลือเฉพาะงบ D2 · Dropdown ยังเปิดอยู่ให้เลือกต่อ');
   ok((await txt(p, '[data-bs-pick="depts"] [data-bs-label]')) === 'D2 — ฝ่ายสอง', 'ป้ายปุ่มหน่วยงานแสดงหน่วยงานที่เลือก');
   await pickVal(p, 'depts', 'D1');
-  ok((await budRows(p)).length === 3 && (await txt(p, '[data-bs-pick="depts"] [data-bs-label]')).startsWith('เลือก 2 หน่วยงาน'), 'เลือก 2 หน่วยงานพร้อมกันได้');
+  ok((await budRows(p)).length === 4 && (await txt(p, '[data-bs-pick="depts"] [data-bs-label]')).startsWith('เลือก 2 หน่วยงาน'), 'เลือก 2 หน่วยงานพร้อมกันได้');
   await p.click('h1'); await p.waitForTimeout(150);
   ok(await p.$eval('[data-bs-pick="depts"] .bud-pick-pop', (x) => x.hidden), 'คลิกนอก Dropdown แล้วปิด');
   await openPick(p, 'cos'); await pickVal(p, 'cos', 'OTH');
@@ -123,23 +132,23 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   await openPick(p, 'depts');
   ok(JSON.stringify(await opts(p, 'depts')) === '["D1"]' && (await txt(p, '[data-bs-pick="depts"] [data-bs-label]')) === 'D1 — ฝ่ายหนึ่ง', 'เลือกบริษัทแล้ว ตัวเลือกหน่วยงานเหลือเฉพาะของบริษัทนั้น (ตัด D2 ที่เลือกไว้ออก)');
   await openPick(p, 'cos'); await pickVal(p, 'cos', 'PBI');
-  ok((await txt(p, '[data-bs-pick="cos"] [data-bs-label]')) === 'เลือก 2 บริษัท: OTH, PBI' && JSON.stringify(await budRows(p)) === '["CPX-TC","CPX-TA"]', 'เลือก 2 บริษัท (หน่วยงาน D1 ที่เลือกไว้ยังกรองอยู่)');
+  ok((await txt(p, '[data-bs-pick="cos"] [data-bs-label]')) === 'เลือก 2 บริษัท: OTH, PBI' && JSON.stringify(await budRows(p)) === '["CPX-TC","CPX-TA","CPX-TG"]', 'เลือก 2 บริษัท (หน่วยงาน D1 ที่เลือกไว้ยังกรองอยู่)');
   await p.click('[data-bs-pick="cos"] [data-bs-all]'); await p.waitForTimeout(150);
   await openPick(p, 'depts'); await p.click('[data-bs-pick="depts"] [data-bs-all]'); await p.waitForTimeout(150);
-  ok((await budRows(p)).length === 3 && (await txt(p, '[data-bs-pick="cos"] [data-bs-label]')) === 'ทุกบริษัท', 'เลือก "ทุกบริษัท" / "ทุกหน่วยงาน" กลับเป็นทั้งหมด');
+  ok((await budRows(p)).length === 4 && (await txt(p, '[data-bs-pick="cos"] [data-bs-label]')) === 'ทุกบริษัท', 'เลือก "ทุกบริษัท" / "ทุกหน่วยงาน" กลับเป็นทั้งหมด');
   await openPick(p, 'cos'); await p.fill('[data-bs-pick="cos"] [data-bs-search]', 'อื่น'); await p.waitForTimeout(150);
   ok(JSON.stringify(await opts(p, 'cos')) === '["OTH"]', 'ค้นหาบริษัทจากชื่อได้');
   await p.keyboard.press('Escape'); await p.waitForTimeout(100);
 
   // ปี / ประเภท
   await p.selectOption('[data-bs="year"]', 'all'); await p.waitForTimeout(200);
-  ok((await budRows(p)).includes('CPX-TF') && (await budRows(p)).length === 4, 'ปีงบ "ทุกปี" รวมงบปีก่อน');
+  ok((await budRows(p)).includes('CPX-TF') && (await budRows(p)).length === 5, 'ปีงบ "ทุกปี" รวมงบปีก่อน');
   await p.selectOption('[data-bs="type"]', 'CBS'); await p.waitForTimeout(200);
   ok(!!(await p.$('#bsTable .empty')), 'ประเภท OPEX (ไม่มีงบ) → แสดงว่าไม่มีข้อมูล');
   await p.selectOption('[data-bs="type"]', 'all'); await p.waitForTimeout(200);
   // ย่อ / ขยายบริษัท
   await p.click('#bsTable tbody[data-co="PBI"] [data-rp-toggle]'); await p.waitForTimeout(100);
-  ok(await p.$$eval('#bsTable tbody[data-co="PBI"] tr.dept-row, #bsTable tbody[data-co="PBI"] tr.bud-row', (trs) => trs.every((tr) => tr.hidden)), 'ย่อบริษัทแล้วซ่อนทั้งหน่วยงานและงบ');
+  ok(await p.$$eval('#bsTable tbody[data-co="PBI"] tr.dept-row, #bsTable tbody[data-co="PBI"] tr.bud-row, #bsTable tbody[data-co="PBI"] tr.led-row', (trs) => trs.every((tr) => tr.hidden)), 'ย่อบริษัทแล้วซ่อนทั้งหน่วยงานและงบ');
   // ตัวกรองจำไว้เมื่อกลับมาหน้าเดิม
   await ctrl.go('#/budgets'); await ctrl.go('#/budget-summary');
   ok((await p.$eval('[data-bs="year"]', (s) => s.value)) === 'all', 'กลับมาหน้าสรุปแล้วตัวกรองเดิมยังอยู่');
@@ -152,23 +161,52 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
     await p.screenshot({ path: path.join(process.env.SHOT, 'budget-summary.png'), fullPage: true });
   }
 
-  // ---- Business: เห็นเฉพาะงบของตัวเอง
+  // ---- Business: เห็นทุกงบของหน่วยงานตัวเอง (ไม่ผูกกับเจ้าของงบ) — เฉพาะหน้าสรุป
   const biz = await login('biz@example.com');
   p = biz.p;
   await biz.go('#/my-budgets');
   ok(!!(await p.$('.head-actions a[href="#/budget-summary"]')), 'Business: หน้างบประมาณมีปุ่ม "สรุปการใช้งบ"');
+  ok(!(await p.$('a[href="#/budget/tg"]')), 'Business: หน้ารายการงบยังเห็นเฉพาะงบของตัวเอง (ไม่มีงบ tg ของ biz2)');
   await biz.go('#/budget-summary');
-  ok(JSON.stringify(await budRows(p)) === '["CPX-TC","CPX-TA"]', 'Business เห็นเฉพาะงบที่เปิดใช้ของตัวเอง (ไม่เห็นงบ D2 ของคนอื่น / แบบร่าง)');
+  ok(JSON.stringify(await budRows(p)) === '["CPX-TC","CPX-TA","CPX-TG"]', 'Business เห็นทุกงบที่เปิดใช้ของหน่วยงาน D1 รวมงบของ biz2 (ไม่เห็นงบ D2 / แบบร่าง): ' + JSON.stringify(await budRows(p)));
   await openPick(p, 'cos');
-  ok(JSON.stringify(await opts(p, 'cos')) === '["OTH","PBI"]', 'Business: ตัวเลือกบริษัทเฉพาะที่มีงบของตัวเอง');
+  ok(JSON.stringify(await opts(p, 'cos')) === '["OTH","PBI"]', 'Business: ตัวเลือกบริษัทเฉพาะที่มีงบของหน่วยงานตัวเอง');
   await openPick(p, 'depts');
-  ok(JSON.stringify(await opts(p, 'depts')) === '["D1"]', 'Business: ตัวเลือกหน่วยงานเฉพาะของตัวเอง');
-  ok((await txt(p, '.page-sub')).startsWith('งบที่เปิดใช้แล้วของคุณ'), 'Business: คำอธิบายหน้าบอกว่าเป็นงบของคุณ');
+  ok(JSON.stringify(await opts(p, 'depts')) === '["D1"]', 'Business: ตัวเลือกหน่วยงานเฉพาะหน่วยงานของตัวเอง');
+  await p.keyboard.press('Escape');
+  ok((await txt(p, '.page-sub')).startsWith('งบที่เปิดใช้แล้วของหน่วยงานคุณ'), 'Business: คำอธิบายหน้าบอกว่าเป็นงบของหน่วยงาน');
+  const tg = (await rows(p)).find((r) => r.cells[0].startsWith('CPX-TG'));
+  ok(tg && tg.cells[5] === '2,000.00' && tg.cells[6] === '38,000.00' && tg.cells[0].includes('1 รายการดำเนินการ') === false && tg.cells[0].includes('2 รายการดำเนินการ'), 'งบของ biz2: ยอดใช้แล้ว 2,000 (ใบเบิกแบบย่อ) · 2 รายการดำเนินการ: ' + JSON.stringify(tg && tg.cells));
+
+  // รายการดำเนินการของงบ (ซ่อนไว้ กดที่งบเพื่อขยาย)
+  ok(!(await ledRows(p, 'ta')).length, 'รายการดำเนินการซ่อนไว้ก่อน');
+  await p.click('#bsTable [data-bs-led="ta"]'); await p.waitForTimeout(150);
+  const la = await ledRows(p, 'ta');
+  ok(la.length === 3 && la[0][0].includes('เปิดใช้งบ') && la[0][2] === '50,000.00' && la[0][6] === '50,000.00'
+    && la[1][0].includes('ปรับเพิ่มงบ') && la[1][0].includes('เพิ่มงบตามมติที่ 2') && la[1][3] === '+10,000.00' && la[1][6] === '60,000.00'
+    && la[2][0].includes('REQ-rq1') && la[2][0].includes('ทดสอบ') && la[2][5] === '1,000.00' && la[2][6] === '59,000.00',
+    'กดงบ ta: เปิดใช้งบ 50,000 → ปรับเพิ่ม +10,000 → เบิก REQ-rq1 1,000 · คงเหลือสะสม 50,000 / 60,000 / 59,000: ' + JSON.stringify(la));
+  ok(await p.$eval('#bsTable [data-bs-led="ta"]', (x) => x.getAttribute('aria-expanded') === 'true'), 'ปุ่มขยายงบเปลี่ยนเป็น aria-expanded=true');
+  ok(!!(await p.$('#bsTable tr.led-row[data-bud="ta"] a[href="#/request/rq1"]')), 'ใบเบิกของตัวเองกดไปหน้าใบเบิกได้');
+  await p.click('#bsTable [data-bs-led="tc"]'); await p.waitForTimeout(150);
+  const lc = await ledRows(p, 'tc');
+  ok(lc.length === 2 && lc[1][0].includes('ปรับลดงบ') && lc[1][3] === '-5,000.00' && lc[1][6] === '20,000.00', 'งบ tc: ปรับลด / โยกงบออก -5,000 · คงเหลือ 20,000: ' + JSON.stringify(lc));
+  await p.click('[data-bs-ledall]'); await p.waitForTimeout(150);
+  const lg = await ledRows(p, 'tg');
+  ok(lg.length === 2 && lg[1][0].includes('REQ-rq2') && lg[1][0].includes('ซื้อของ biz2') && lg[1][5] === '2,000.00' && lg[1][6] === '38,000.00'
+    && !(await p.$('#bsTable tr.led-row[data-bud="tg"] a[href^="#/request/"]')), 'ขยายทั้งหมด: งบ tg ของ biz2 เห็นใบเบิกแบบย่อ (เลขที่ / วัตถุประสงค์ / ยอด) ไม่มีลิงก์: ' + JSON.stringify(lg));
+  ok((await txt(p, '[data-bs-ledall]')) === 'ย่อรายการทั้งหมด', 'ปุ่มเปลี่ยนเป็น "ย่อรายการทั้งหมด"');
+  await p.click('[data-bs-ledall]'); await p.waitForTimeout(150);
+  ok(!(await ledRows(p, 'ta')).length && !(await ledRows(p, 'tg')).length, 'ย่อรายการทั้งหมดแล้วซ่อนทุกงบ');
+  if (process.env.SHOT) {
+    await p.click('#bsTable [data-bs-led="ta"]'); await p.click('#bsTable [data-bs-led="tg"]'); await p.waitForTimeout(150);
+    await p.screenshot({ path: path.join(process.env.SHOT, 'budget-summary-ledger.png'), fullPage: true });
+  }
   ok(!biz.errs.length, 'Business: ไม่มี error: ' + biz.errs.join(' | '));
 
   const biz2 = await login('biz2@example.com');
   await biz2.go('#/budget-summary');
-  ok(JSON.stringify(await budRows(biz2.p)) === '["CPX-TB","CPX-TD"]', 'Business คนที่ 2 เห็นงบของตัวเองทั้ง 2 บริษัท (รวมงบที่ปิดแล้ว)');
+  ok(JSON.stringify(await budRows(biz2.p)) === '["CPX-TG","CPX-TB","CPX-TD"]', 'Business คนที่ 2 เห็นงบหน่วยงาน D2 + งบของตัวเองใน D1 (รวมงบที่ปิดแล้ว)');
   ok(!biz2.errs.length, 'Business 2: ไม่มี error: ' + biz2.errs.join(' | '));
 
   await b.close(); if (fake.close) await fake.close();

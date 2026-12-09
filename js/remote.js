@@ -172,6 +172,7 @@
     // ---- ข้อมูลงบ (supabase/schema_v2b.sql)
     v2Load: (since) => rpc('v2_load', { p_since: since || null }),
     v2ExportLoad: () => rpc('v2_export_load', {}),
+    v2SummaryLoad: () => rpc('v2_summary_load', {}),
     v2SchemaVersion: () => rpc('v2_schema_version'),
     v2SaveDocs: (docs, log) => rpc('v2_save_docs', { p_docs: docs, p_log: log || [] }),
     me: () => rpc('app_me'),

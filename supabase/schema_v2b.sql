@@ -1195,12 +1195,54 @@ end $$;
 revoke all on function public.v2_export_load() from public, anon, authenticated;
 grant execute on function public.v2_export_load() to authenticated;
 
+/**
+ * v36: ข้อมูลหน้า "สรุปการใช้งบประมาณ" — งบที่เปิดใช้แล้ว / ปิดงบ + ใบเบิกของงบเหล่านั้น (สำหรับยอดใช้แล้ว และรายการดำเนินการของงบ)
+ *   ขอบเขต = งบที่อ่านได้ตามปกติ (v2_load) + Business (ขอเบิก / สร้างงบได้) เห็นทุกงบของ "หน่วยงาน" ที่ตัวเองมีสิทธิ์ (ไม่ผูกกับเจ้าของงบ)
+ *   ใบเบิก: ของตัวเอง (ผู้ขอ / เจ้าของงบ) = ใบเต็ม · ผู้ดูแบบสรุป = ตัวเลขอย่างเดียว (เหมือน v2_load) · ที่เหลือ = ตัวเลข + เลขที่ / วัตถุประสงค์
+ *   ใช้เฉพาะหน้าสรุป (ดูอย่างเดียว) — หน้าอื่นยังตามสิทธิ์เดิม · บันทึก / แก้ไขยังตาม _v2_doc_visible
+ */
+create or replace function public.v2_summary_load() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare u public.v2_profiles; docs jsonb; lim boolean; biz boolean;
+begin
+  u := public._v2_user();
+  if u.id is null then raise exception 'ไม่มีสิทธิ์ใช้งาน (บัญชีถูกปิดหรือไม่พบ)' using errcode = '42501'; end if;
+  lim := public._v2_summary_viewer(u);
+  biz := public._v2_perms(u.roles) && array['request.create', 'budget.create'];
+  with bud as (
+    select x.id, x.version, x.data
+      from public.v2_docs x
+     where x.kind = 'budget' and not x.deleted
+       and coalesce(x.data ->> 'state', 'active') in ('active', 'closed')
+       and (public._v2_doc_readable(u, x.kind, x.company, x.owner_id, x.requester_id, x.department, x.data)
+            or (biz and x.department <> '' and x.department = any (u.departments)))
+  ), req as (
+    select x.id, x.version, x.requester_id, x.owner_id, x.data
+      from public.v2_docs x
+     where x.kind = 'request' and not x.deleted
+       and x.budget_id in (select bud.id from bud)
+  )
+  select coalesce(jsonb_agg(d), '[]'::jsonb) into docs from (
+    select jsonb_build_object('kind', 'budget', 'id', bud.id, 'version', bud.version, 'data', bud.data) as d from bud
+    union all
+    select jsonb_build_object('kind', 'request', 'id', req.id, 'version', req.version,
+             'data', case when req.requester_id = u.id::text or req.owner_id = u.id::text then req.data
+                          when lim then public._v2_redact_request(req.data)
+                          else public._v2_redact_request(req.data) || jsonb_build_object('no', req.data -> 'no', 'docNo', req.data -> 'docNo', 'purpose', req.data -> 'purpose') end)
+      from req
+  ) s;
+  return jsonb_build_object('docs', docs);
+end $$;
+
+revoke all on function public.v2_summary_load() from public, anon, authenticated;
+grant execute on function public.v2_summary_load() to authenticated;
+
 revoke all on function public.v2_save_docs(jsonb, jsonb), public.v2_load(timestamptz) from public, anon, authenticated;
 grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(timestamptz) to authenticated;
 
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 35 $$;
+language sql immutable set search_path = public as $$ select 36 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;

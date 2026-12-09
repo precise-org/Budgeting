@@ -6849,12 +6849,36 @@
       summary + usageTiles + overview + table + banner;
   }
 
-  // ---------------------------------------------------------------- สรุปการใช้งบประมาณ (บริษัท → หน่วยงาน → งบ)
+  // ---------------------------------------------------------------- สรุปการใช้งบประมาณ (บริษัท → หน่วยงาน → งบ → รายการดำเนินการ)
 
-  /** ตัวกรองหน้าสรุปการใช้งบ (จำไว้ตลอดการใช้งาน — กลับมาหน้านี้แล้วยังเป็นค่าเดิม) · cos / depts ว่าง = ทั้งหมดที่มีสิทธิ์ */
-  const bsFilter = { year: null, type: 'all', cos: [], depts: [] };
-  /** งบที่ผู้ใช้มีสิทธิ์ดู: เฉพาะงบที่เปิดใช้แล้ว / ปิดงบแล้ว · ผู้คุมงบ / ผู้ดูทุกงบ = ทุกงบในบริษัทที่ดูแล · Business / ธุรการ = งบของตัวเอง / ที่ดูแลแทน */
-  const bsVisible = () => db.budgets.filter((b) => isLive(b) && (canViewAll() ? budgetScoped(b) : actsFor(b)));
+  /** ตัวกรองหน้าสรุปการใช้งบ (จำไว้ตลอดการใช้งาน — กลับมาหน้านี้แล้วยังเป็นค่าเดิม) · cos / depts ว่าง = ทั้งหมดที่มีสิทธิ์ · open = งบที่ขยายรายการดำเนินการไว้ */
+  const bsFilter = { year: null, type: 'all', cos: [], depts: [], open: new Set() };
+  /**
+   * ชุดข้อมูลหน้าสรุป (โหมด Supabase): โหลดจาก v2_summary_load ทุกครั้งที่เปิดหน้านี้ — Business ได้ทุกงบของหน่วยงานตัวเอง (ดูอย่างเดียว)
+   * ใบเบิกของคนอื่นเป็นแบบย่อ (_redacted: ยอด / สถานะ / เลขที่) แยกไว้ที่ reqUsage · ใช้เฉพาะหน้านี้ (สลับ db ชั่วคราวแล้วคืนค่า) — หน้าอื่นยังตามสิทธิ์เดิม
+   */
+  let bsDb = null;
+  const withBsDb = (fn) => {
+    if (!bsDb || bsDb.uid !== me().id) return fn();
+    const keep = { budgets: db.budgets, requests: db.requests, reqUsage: db.reqUsage };
+    db.budgets = bsDb.budgets; db.requests = bsDb.requests; db.reqUsage = bsDb.brief;
+    try { return fn(); } finally { Object.assign(db, keep); }
+  };
+  async function loadBsDb() {
+    const res = await window.RemoteApi.v2SummaryLoad();
+    const isBrief = (d) => d.kind === 'request' && d.data && d.data._redacted;
+    const shell = emptyDb();
+    shell.budgets = res.docs.filter((d) => d.kind === 'budget').map((d) => d.data);
+    shell.requests = res.docs.filter((d) => d.kind === 'request' && !isBrief(d)).map((d) => d.data);
+    shell.changes = []; shell.log = [];
+    shell.master = JSON.parse(JSON.stringify(db.master)); // migrate อาจเติมข้อมูลหลักจากงบ — ทำกับสำเนา ไม่แตะของจริง
+    migrate(shell);
+    bsDb = { uid: me().id, budgets: shell.budgets, requests: shell.requests, brief: res.docs.filter(isBrief).map((d) => d.data) };
+  }
+  /** Business เห็นทุกงบของหน่วยงานที่ตัวเองมีสิทธิ์ (ไม่ผูกกับเจ้าของงบ) — ตรงกับ v2_summary_load */
+  const bsDeptOk = (b) => (can('request.create') || can('budget.create')) && !!b.department && deptsOf(me()).includes(b.department);
+  /** งบที่ผู้ใช้มีสิทธิ์ดู: เฉพาะงบที่เปิดใช้แล้ว / ปิดงบแล้ว · ผู้คุมงบ / ผู้ดูทุกงบ = ทุกงบในบริษัทที่ดูแล · Business = ทุกงบของหน่วยงานตัวเอง · ธุรการ = งบที่ดูแลแทน */
+  const bsVisible = () => db.budgets.filter((b) => isLive(b) && (canViewAll() ? budgetScoped(b) : actsFor(b) || bsDeptOk(b)));
   /** วงเงินตอนเปิดใช้งบ (ฉบับแรกของประวัติการปรับงบ) — ไม่มีประวัติ = วงเงินปัจจุบัน */
   const bsOpened = (b) => { const r = b.revisions && b.revisions[0]; return r && Number.isFinite(Number(r.total)) ? round2(Number(r.total)) : budgetTotal(b); };
   function bsSums(list) {
@@ -6867,7 +6891,55 @@
     });
     return t;
   }
-  /** ขอบเขตตามตัวกรอง: ตัวเลือกบริษัท / หน่วยงาน มาจากงบที่มีสิทธิ์ดูเท่านั้น (ตัดค่าที่เลือกไว้แต่ไม่มีสิทธิ์ / ไม่มีงบออก) */
+  /** ยอดที่ใบเบิกนี้ตัด / จองจากทั้งงบ — สูตรเดียวกับ usageCalc (รวมทุกใบแล้วเท่ากับยอดใช้แล้วของงบ) */
+  function bsReqUse(r) {
+    if (!['memo', 'pending', 'approved', 'closed'].includes(r.status)) return null;
+    const amt = linesAmount(r, null);
+    if (isReserving(r)) return { used: 0, reserved: amt };
+    const cut = r.amount > 0 ? cutTotal(r) * (amt / r.amount) : 0;
+    return { used: round2(cut), reserved: r.status === 'approved' ? round2(Math.max(amt - cut, 0)) : 0 };
+  }
+  /** รายการดำเนินการของงบ เรียงตามวันที่: เปิดใช้งบ · ปรับเพิ่ม / ลด / โยกงบ (ประวัติการปรับงบฉบับถัดไป) · เบิกใช้งบ (ตัด + จองของใบนั้น) + คงเหลือสะสม */
+  function bsLedger(b) {
+    const revs = (b.revisions || []).slice().sort((x, y) => (Number(x.no) || 0) - (Number(y.no) || 0));
+    const ev = [];
+    if (!revs.length) ev.push({ at: b.activatedAt || '', k: 'open', amt: budgetTotal(b), seq: 0 });
+    revs.forEach((rv, i) => {
+      const tot = round2(Number(rv.total) || 0);
+      ev.push(i === 0 ? { at: rv.at || b.activatedAt || '', k: 'open', amt: tot, note: rv.note, seq: 0 }
+        : { at: rv.at || '', k: 'adj', amt: round2(tot - (Number(revs[i - 1].total) || 0)), note: rv.note, seq: i });
+    });
+    usageReqs().forEach((r) => {
+      if (r.budgetId !== b.id) return;
+      const c = bsReqUse(r);
+      if (c) ev.push({ at: r.createdAt || r.submittedAt || '', k: 'req', amt: round2(c.used + c.reserved), c, r, seq: 1e6 });
+    });
+    // เปิดใช้งบอยู่บนสุดเสมอ · ที่เหลือเรียงตามวันที่ (วันเดียวกัน: ปรับงบก่อนเบิก)
+    ev.sort((x, y) => (y.k === 'open') - (x.k === 'open') || String(x.at).localeCompare(String(y.at)) || x.seq - y.seq);
+    let bal = 0;
+    ev.forEach((e) => { bal = round2(bal + (e.k === 'req' ? -e.amt : e.amt)); e.bal = bal; });
+    return ev;
+  }
+  function bsLedgerRow(b, e) {
+    const sign = (v) => (v > 0.005 ? '+' : '') + money(v);
+    const detail = [e.at ? fmtDay(e.at) : '-'];
+    let what;
+    if (e.k === 'open') what = '<strong>เปิดใช้งบ</strong>';
+    else if (e.k === 'adj') what = '<strong>' + (e.amt > 0.005 ? 'ปรับเพิ่มงบ' : e.amt < -0.005 ? 'ปรับลดงบ' : 'ปรับปรุงงบ (วงเงินเท่าเดิม)') + '</strong>';
+    else {
+      const r = e.r, no = r.no || r.docNo || '';
+      what = (no ? (r._redacted ? '<strong>' + esc(no) + '</strong>' : '<a href="#/request/' + esc(r.id) + '"><strong>' + esc(no) + '</strong></a>') : '<strong>เบิกใช้งบ</strong>') + (r.purpose ? ' ' + esc(r.purpose) : '');
+      detail.push(esc(statusText(r)));
+      if (e.c.used > 0.005 && e.c.reserved > 0.005) detail.push('ตัดงบแล้ว ' + money(e.c.used) + ' · จองไว้ ' + money(e.c.reserved));
+      else if (e.c.reserved > 0.005) detail.push('จองไว้');
+    }
+    if (e.k !== 'req' && e.note) detail.push(esc(e.note));
+    return '<tr class="led-row" data-bud="' + esc(b.id) + '"' + (bsFilter.open.has(b.id) ? '' : ' hidden') + '><td><div>' + what + '</div><span class="muted">' + detail.join(' · ') + '</span></td>' +
+      '<td class="num"></td><td class="num">' + (e.k === 'open' ? money(e.amt) : '') + '</td>' +
+      '<td class="num' + (e.k === 'adj' ? (e.amt > 0.005 ? ' pos' : e.amt < -0.005 ? ' neg' : '') : '') + '">' + (e.k === 'adj' ? sign(e.amt) : '') + '</td>' +
+      '<td class="num"></td><td class="num">' + (e.k === 'req' ? money(e.amt) : '') + '</td><td class="num">' + moneyCell(e.bal) + '</td></tr>';
+  }
+  /** ขอบเขตตามตัวกรอง: ตัวเลือกบริษัท / หน่วยงาน มาจากงบที่มีสิทธิ์ดูเท่านั้น (ตัดค่าที่เลือกไว้แต่ไม่มีสิทธิ์ / ไม่มีงบออก) — เรียกภายใน withBsDb */
   function bsScope() {
     const all = bsVisible();
     const years = uniq(all.map((b) => String(b.fiscalYear))).sort().reverse();
@@ -6884,15 +6956,16 @@
     return { all, years, cos, depts, list };
   }
   const bsDeptText = (d) => (d ? deptLabel(d) : 'ไม่ระบุหน่วยงาน');
-  const bsPickLabel = (key, s) => {
+  const bsPickLabel = (key) => {
     const cur = bsFilter[key];
     if (!cur.length) return key === 'cos' ? 'ทุกบริษัท' : 'ทุกหน่วยงาน';
     if (cur.length === 1) return key === 'cos' ? cur[0] : bsDeptText(cur[0]);
     return 'เลือก ' + cur.length + (key === 'cos' ? ' บริษัท: ' + cur.join(', ') : ' หน่วยงาน: ' + cur.map((d) => d || 'ไม่ระบุ').join(', '));
   };
+  const bsYearOpts = (s) => [['all', 'ทุกปี']].concat(s.years.map((y) => [y, y])).map(([v, t]) => opt(v, t, bsFilter.year)).join('');
   /** ช่องเลือกหลายรายการ (ใช้ bud-pick เดียวกับหน้าส่งออก) */
-  const bsPick = (key, label, s) => '<div class="field"><span id="bsLbl-' + key + '">' + label + '</span><div class="bud-pick" data-bs-pick="' + key + '">' +
-    '<button type="button" class="bud-pick-btn" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="bsLbl-' + key + ' bsVal-' + key + '"><span id="bsVal-' + key + '" data-bs-label>' + esc(bsPickLabel(key, s)) + '</span>' + ICO.down + '</button>' +
+  const bsPick = (key, label) => '<div class="field"><span id="bsLbl-' + key + '">' + label + '</span><div class="bud-pick" data-bs-pick="' + key + '">' +
+    '<button type="button" class="bud-pick-btn" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="bsLbl-' + key + ' bsVal-' + key + '"><span id="bsVal-' + key + '" data-bs-label>' + esc(bsPickLabel(key)) + '</span>' + ICO.down + '</button>' +
     '<div class="bud-pick-pop" hidden><label class="input-wrap search">' + ICON_SEARCH + '<input type="search" data-bs-search placeholder="ค้นหารหัส / ชื่อ' + label + '" aria-label="ค้นหา' + label + '" autocomplete="off"></label>' +
     '<div class="bud-pick-opts" role="listbox" aria-multiselectable="true" aria-label="' + label + '"></div></div></div></div>';
   function bsOpts(key, s, q) {
@@ -6927,9 +7000,11 @@
           const sd = bsSums(inD);
           return '<tr class="dept-row parent-row"><td><strong>' + esc(bsDeptText(d)) + '</strong></td>' + cells(sd, false) + '<td class="num">' + moneyCell(sd.remaining) + '</td></tr>' +
             inD.map((b) => {
-              const sb = bsSums([b]);
-              return '<tr class="bud-row"><td><a href="#/budget/' + esc(b.id) + '"><strong>' + esc(b.code) + '</strong></a> ' + esc(b.name) + (isClosedBudget(b) ? ' ' + badge('closed', BUDGET_STATE.closed) : '') + '</td>' +
-                cells(sb, false) + '<td class="num">' + moneyCell(sb.remaining) + '</td></tr>';
+              const sb = bsSums([b]), led = bsLedger(b), open = bsFilter.open.has(b.id);
+              return '<tr class="bud-row"><td><div class="rp-name"><button type="button" class="btn small rp-toggle" data-bs-led="' + esc(b.id) + '" aria-expanded="' + open + '" aria-label="ซ่อน / แสดงรายการดำเนินการของ ' + esc(b.code) + '">' + ICO.down + '</button>' +
+                '<div><a href="#/budget/' + esc(b.id) + '"><strong>' + esc(b.code) + '</strong></a> ' + esc(b.name) + (isClosedBudget(b) ? ' ' + badge('closed', BUDGET_STATE.closed) : '') +
+                '<div class="muted">' + led.length + ' รายการดำเนินการ</div></div></div></td>' +
+                cells(sb, false) + '<td class="num">' + moneyCell(sb.remaining) + '</td></tr>' + led.map((e) => bsLedgerRow(b, e)).join('');
             }).join('');
         }).join('') + '</tbody>';
     }).join('');
@@ -6938,39 +7013,48 @@
       ? '<div class="rr-table-scroll"><table class="rr-data-table rp-table"><thead><tr><th>บริษัท / งบประมาณ</th><th class="num">จำนวนงบ</th><th class="num">งบที่เปิดใช้ทั้งหมด</th>' +
         '<th class="num">การปรับปรุงงบ</th><th class="num">งบที่ใช้ได้</th><th class="num">งบใช้แล้ว</th><th class="num">งบคงเหลือ</th></tr></thead>' + body +
         '<tfoot><tr><td>รวมทั้งหมด</td>' + cells(t, true) + '<td class="num is-ok">' + moneyCell(t.remaining) + '</td></tr>' +
-        '<tr class="rp-note"><td colspan="7" class="muted">ยอดรายหน่วยงานรวมอยู่ในยอดบริษัทแล้ว ไม่ต้องบวกซ้ำ · งบใช้แล้ว = ตัดงบแล้ว + จองไว้</td></tr></tfoot></table></div>' +
+        '<tr class="rp-note"><td colspan="7" class="muted">ยอดรายหน่วยงานรวมอยู่ในยอดบริษัทแล้ว ไม่ต้องบวกซ้ำ · งบใช้แล้ว = ตัดงบแล้ว + จองไว้ · รายการดำเนินการ: ช่องงบคงเหลือเป็นยอดคงเหลือสะสมหลังรายการนั้น</td></tr></tfoot></table></div>' +
         '<div class="rr-panel-foot rp-foot muted"><span data-bs-count>แสดง ' + cos.length + ' บริษัท · ' + deptN + ' หน่วยงาน · รวม ' + t.n + ' งบที่เปิดใช้</span><span>คงเหลือใช้ได้ = งบเปิดใช้ − ตัดงบแล้ว − จองไว้</span></div>'
       : '<div class="empty">ไม่มีงบที่เปิดใช้แล้วตามเงื่อนไขที่เลือก</div>';
   }
 
   function viewBudgetSummary() {
-    const s = bsScope();
-    const sel = (name, label, options, cur) => '<label class="field"><span>' + label + '</span><div class="select-wrap"><select data-bs="' + name + '" aria-label="' + label + '">' +
-      options.map(([v, t]) => opt(v, t, cur)).join('') + '</select></div></label>';
+    const s = withBsDb(bsScope);
+    const loading = AUTH_REMOTE && !(bsDb && bsDb.uid === me().id);
+    const sel = (name, label, options) => '<label class="field"><span>' + label + '</span><div class="select-wrap"><select data-bs="' + name + '" aria-label="' + label + '">' + options + '</select></div></label>';
     return '<div class="crumb">งบประมาณ / สรุปการใช้งบ</div>' +
-      '<div class="page-head"><div><h1>สรุปการใช้งบประมาณ</h1><div class="page-sub">' + (canViewAll() ? 'งบที่เปิดใช้แล้วในบริษัทที่คุณดูแล' : 'งบที่เปิดใช้แล้วของคุณ') + ' — ติดตามวงเงิน การตัดงบ และยอดคงเหลือ</div></div></div>' +
+      '<div class="page-head"><div><h1>สรุปการใช้งบประมาณ</h1><div class="page-sub">' + (canViewAll() ? 'งบที่เปิดใช้แล้วในบริษัทที่คุณดูแล' : 'งบที่เปิดใช้แล้วของหน่วยงานคุณ') + ' — ติดตามวงเงิน การตัดงบ และยอดคงเหลือ</div></div></div>' +
       '<section class="card rp-filters cols-4" id="bsFilters">' +
-      sel('year', 'ปีงบประมาณ', [['all', 'ทุกปี']].concat(s.years.map((y) => [y, y])), bsFilter.year) +
-      bsPick('cos', 'บริษัท', s) + bsPick('depts', 'หน่วยงาน', s) +
-      sel('type', 'ประเภทงบ', [['all', 'ทั้งหมด']].concat(RP_TYPES), bsFilter.type) + '</section>' +
-      '<section class="rr-panel rp-panel"><div class="rr-panel-head"><div><h2 class="rr-panel-title">สรุปงบตามบริษัท / หน่วยงาน</h2><div class="muted section-hint">วงเงินที่เปิดใช้ การปรับปรุงงบ ยอดที่ใช้แล้ว และยอดคงเหลือของแต่ละงบ</div></div></div>' +
-      '<div id="bsTable">' + bsTable(s) + '</div></section>';
+      sel('year', 'ปีงบประมาณ', bsYearOpts(s)) + bsPick('cos', 'บริษัท') + bsPick('depts', 'หน่วยงาน') +
+      sel('type', 'ประเภทงบ', [['all', 'ทั้งหมด']].concat(RP_TYPES).map(([v, t]) => opt(v, t, bsFilter.type)).join('')) + '</section>' +
+      '<section class="rr-panel rp-panel"><div class="rr-panel-head"><div><h2 class="rr-panel-title">สรุปงบตามบริษัท / หน่วยงาน</h2><div class="muted section-hint">วงเงินที่เปิดใช้ การปรับปรุงงบ ยอดที่ใช้แล้ว และยอดคงเหลือ · กดที่งบเพื่อดูรายการดำเนินการ</div></div>' +
+      '<div class="head-actions"><button type="button" class="btn small" data-bs-ledall>ขยายรายการทั้งหมด</button></div></div>' +
+      '<div id="bsTable">' + (loading ? '<div class="empty">กำลังโหลดข้อมูล…</div>' : withBsDb(() => bsTable(s))) + '</div></section>';
   }
 
   function bindBudgetSummary() {
     const box = document.getElementById('bsFilters');
     if (!box) return;
     const table = document.getElementById('bsTable');
-    let s = bsScope();
+    const allBtn = document.querySelector('[data-bs-ledall]');
+    let s = withBsDb(bsScope);
+    let ready = !(AUTH_REMOTE && !(bsDb && bsDb.uid === me().id));
     const pickEl = (key) => box.querySelector('[data-bs-pick="' + key + '"]');
     const fillOpts = (key) => {
       const p = pickEl(key);
       p.querySelector('.bud-pick-opts').innerHTML = bsOpts(key, s, p.querySelector('[data-bs-search]').value.trim().toLowerCase());
     };
+    const allLabel = () => {
+      const ids = s.list.map((b) => b.id);
+      allBtn.textContent = ids.length && ids.every((id) => bsFilter.open.has(id)) ? 'ย่อรายการทั้งหมด' : 'ขยายรายการทั้งหมด';
+      allBtn.disabled = !ready || !ids.length;
+    };
     const refresh = () => {
-      s = bsScope();
-      ['cos', 'depts'].forEach((k) => { pickEl(k).querySelector('[data-bs-label]').textContent = bsPickLabel(k, s); if (!pickEl(k).querySelector('.bud-pick-pop').hidden) fillOpts(k); });
-      table.innerHTML = bsTable(s);
+      s = withBsDb(bsScope);
+      box.querySelector('[data-bs="year"]').innerHTML = bsYearOpts(s);
+      ['cos', 'depts'].forEach((k) => { pickEl(k).querySelector('[data-bs-label]').textContent = bsPickLabel(k); if (!pickEl(k).querySelector('.bud-pick-pop').hidden) fillOpts(k); });
+      if (ready) table.innerHTML = withBsDb(() => bsTable(s));
+      allLabel();
     };
     const popOpen = (key, on) => {
       const p = pickEl(key), pop = p.querySelector('.bud-pick-pop');
@@ -7000,13 +7084,38 @@
       if (!document.body.contains(box)) return;
       ['cos', 'depts'].forEach((k) => { if (!pickEl(k).querySelector('.bud-pick-pop').hidden && !e.composedPath().includes(pickEl(k))) popOpen(k, false); });
     });
+    allBtn.addEventListener('click', () => {
+      const ids = s.list.map((b) => b.id);
+      if (ids.every((id) => bsFilter.open.has(id))) ids.forEach((id) => bsFilter.open.delete(id)); else ids.forEach((id) => bsFilter.open.add(id));
+      refresh();
+    });
     table.addEventListener('click', (e) => {
+      const led = e.target.closest('[data-bs-led]');
+      if (led) {
+        const id = led.dataset.bsLed, open = !bsFilter.open.has(id);
+        if (open) bsFilter.open.add(id); else bsFilter.open.delete(id);
+        led.setAttribute('aria-expanded', String(open));
+        led.closest('tbody').querySelectorAll('tr.led-row').forEach((tr) => { if (tr.dataset.bud === id) tr.hidden = !open; });
+        allLabel();
+        return;
+      }
       const btn = e.target.closest('[data-rp-toggle]');
       if (!btn) return;
       const open = btn.getAttribute('aria-expanded') !== 'true';
       btn.setAttribute('aria-expanded', String(open));
-      btn.closest('tbody').querySelectorAll('tr.dept-row, tr.bud-row').forEach((tr) => { tr.hidden = !open; });
+      btn.closest('tbody').querySelectorAll('tr.dept-row, tr.bud-row, tr.led-row').forEach((tr) => { tr.hidden = !open || (tr.classList.contains('led-row') && !bsFilter.open.has(tr.dataset.bud)); });
     });
+    allLabel();
+    if (AUTH_REMOTE) {
+      loadBsDb().then(() => { if (document.body.contains(box)) { ready = true; refresh(); } }).catch((ex) => {
+        if (!document.body.contains(box)) return;
+        // โหลดไม่ได้ (เช่น ฐานข้อมูลยังไม่ได้รันสคีมา 36) → แสดงตามข้อมูลที่เห็นในหน้าอื่นไปก่อน
+        ready = true; refresh();
+        const warn = document.createElement('div'); warn.className = 'alert warn'; warn.setAttribute('role', 'alert');
+        warn.textContent = 'โหลดข้อมูลสรุปทั้งหน่วยงานไม่สำเร็จ — แสดงเฉพาะงบที่คุณเห็นในหน้างบประมาณ (' + ((ex && ex.message) || 'ไม่ทราบสาเหตุ') + ')';
+        table.prepend(warn);
+      });
+    }
   }
 
   /** แผน Cashflow (งบ CAPEX ทั้งหมดตามตัวกรอง) เทียบยอดตัดงบจริงรายเดือน */
@@ -9268,7 +9377,7 @@
   // ข้อมูลหลัก (db.master) ไม่อยู่ในชั้นนี้ — เก็บแยกที่ v2_master (loadRemoteMaster / bindMaster)
   // แอปแก้ข้อมูลใน db แล้วเรียก save() ตามเดิม → save() ตั้งเวลาให้ syncPush() ส่งเฉพาะเอกสารที่เปลี่ยน (เทียบกับ snapshot ล่าสุดที่ตรงกับเซิร์ฟเวอร์)
   // เลขเวอร์ชันสคีมาที่เว็บนี้ต้องการ — ต้องเท่ากับ v2_schema_version() ใน supabase/schema_v2b.sql (ตรวจด้วย supabase/tests/check_schema.js)
-  const SCHEMA_VERSION = 35;
+  const SCHEMA_VERSION = 36;
   let schemaStale = false; // ฐานข้อมูลยังไม่ได้รันสคีมาล่าสุด → แสดงแถบเตือน
   async function checkSchemaVersion() {
     try {
