@@ -142,9 +142,9 @@
   const BUDGET_STATE = {
     draft: 'ร่าง', review: 'รออนุมัติ', returned: 'ส่งกลับแก้ไข',
     pending_open: 'ยังไม่เปิดใช้งบ', open_review: 'รอผู้คุมงบตรวจ ขอดำเนินการใช้งบ', open_returned: 'ส่งกลับแก้ ขอดำเนินการใช้งบ',
-    active: 'เปิดใช้งบ', cancelled: 'ยกเลิก'
+    active: 'เปิดใช้งบ', closed: 'ปิดงบ', cancelled: 'ยกเลิก'
   };
-  const BUDGET_STATE_BADGE = { draft: 'draft', review: 'pending', returned: 'rejected', pending_open: 'draft', open_review: 'pending', open_returned: 'rejected', active: 'approved', cancelled: 'cancelled' };
+  const BUDGET_STATE_BADGE = { draft: 'draft', review: 'pending', returned: 'rejected', pending_open: 'draft', open_review: 'pending', open_returned: 'rejected', active: 'approved', closed: 'closed', cancelled: 'cancelled' };
   /** งบที่ผู้คุมงบลงไว้ ยังรอ Business ขอดำเนินการใช้งบครั้งแรก (Business ทำ Memo / ขอดำเนินการใช้งบได้) */
   const waitingOpen = (b) => b.state === 'pending_open' || b.state === 'open_returned';
   /**
@@ -160,7 +160,7 @@
   const flowIndex = (b, setup) => {
     const st = b.state || 'active';
     if (st === 'cancelled') return -1;
-    if (st === 'active') return (setup ? FLOW_CTL : FLOW_BU).length;
+    if (st === 'active' || st === 'closed') return (setup ? FLOW_CTL : FLOW_BU).length;
     if (st === 'pending_open' || st === 'open_review' || st === 'open_returned') return setup ? 1 : 2;
     if (st === 'review') return 1;
     return 0;
@@ -1178,12 +1178,12 @@
    * ธุรการเห็น/ทำแทนตาม "หน่วยงาน" ที่ Admin กำหนดให้ (departments ของธุรการ — หลายหน่วยงานได้) — งบของหน่วยงานนั้นไม่ว่าบริษัทของงบจะเป็นบริษัทไหน
    * และเฉพาะงบที่เปิดใช้งานแล้ว (ฐานข้อมูลบังคับเหมือนกัน — v2_docs.department)
    */
-  const proxyOf = (b) => !!b && isProxy() && isActive(b) && !!b.department && deptsOf(me()).includes(b.department);
+  const proxyOf = (b) => !!b && isProxy() && isLive(b) && !!b.department && deptsOf(me()).includes(b.department);
   /** ธุรการล้วน (ไม่ได้ดูงานทั้งบริษัทด้วยบทบาทอื่น): สร้างงบเองไม่ได้ — ให้ Business เจ้าของงบสร้างและเปิดใช้งบเอง */
   const proxyOnly = () => isProxy() && !canViewAll();
   const actsFor = (b) => !!b && (b.ownerId === me().id || proxyOf(b));
   /** ผู้คุมงบ (ตรวจ / ยืนยันงบได้) ในบริษัทที่มีสิทธิ์ของงบที่เปิดใช้แล้ว — ช่วยบันทึก "เพิ่มงบ" แทนหน่วยงานได้ เมื่อหน่วยงานแจ้งผลที่อนุมัติแล้วมาทางผู้คุมงบ */
-  const controllerOf = (b) => !!b && isActive(b) && can('budget.verify') && budgetScoped(b);
+  const controllerOf = (b) => !!b && isLive(b) && can('budget.verify') && budgetScoped(b);
   const roleLabel = (u) => (u && (u.roleName || rolesOf(u).map((k) => ROLE_LABEL[k] || k).join(', '))) || '';
   /** เลือกเป็น Business เจ้าของงบได้: ต้องขอเบิกได้ และไม่ใช่ธุรการ (ธุรการเปิดใช้งบไม่ได้) */
   const canRequestUser = (x) => (x.canRequest !== undefined ? x.canRequest : permsOf(x).includes('request.create')) && !permsOf(x).includes('business.proxy');
@@ -1426,11 +1426,11 @@
   }
   const isActive = (b) => !b.state || b.state === 'active';
   /**
-   * ปิดงบ (v35): สถานะงบยังเป็น "เปิดใช้งบ" (ยอดใช้ / จองยังนับในรายงาน ใบเบิกเดิมตัดงบ-ปิดยอดต่อได้) แต่มีธง closedAt / closedBy / closeNote
-   * — งบหมดไม่ปิดเอง ผู้คุมงบ (budget.verify) เท่านั้นที่กดปิดงบ / เปิดงบอีกครั้งได้ · งบที่ปิดแล้วขอเบิก / ขอเพิ่มงบ / ปรับงบไม่ได้
+   * ปิดงบ (v35): สถานะ "ปิดงบ" (closed) — งบหมดแล้วระบบไม่ปิดให้เอง ผู้คุมงบ (budget.verify) เท่านั้นที่กดปิดงบ / เปิดงบอีกครั้งได้
+   * งบที่ปิดแล้วยังนับยอดใช้ / จองในรายงาน และใบเบิกที่ออกเอกสารแล้วตัดงบ-ปิดยอดต่อได้ (isLive) แต่ขอเบิก / ขอเพิ่มงบ / ปรับงบ / แก้ Item ไม่ได้ (isActive เท่านั้น)
    */
-  const isClosedBudget = (b) => !!b && !!b.closedAt;
-  const canUseBudget = (b) => isActive(b) && !isClosedBudget(b);
+  const isClosedBudget = (b) => !!b && b.state === 'closed';
+  const isLive = (b) => isActive(b) || isClosedBudget(b);
   /** หลักฐานการอนุมัติงบ: CAPEX = มติที่ประชุม (เข้าบอร์ด) · OPEX = เอกสารอนุมัติจากผู้บริหาร (ไม่ต้องเข้าบอร์ด) */
   function apprOf(type) {
     return type === 'CBS'
@@ -1736,8 +1736,8 @@
         .concat(b.items.map((i) => i.code + ' ' + i.name)).join(' ').toLowerCase();
       const sub = b.structure === 'project' ? 'งบรวมโครงการ' : b.type === 'CAPEX' ? b.items.length + ' รายการย่อย' : ledgerItems(b).length + ' Item หลัก';
       const state = b.state || 'active';
-      const active = state === 'active';
-      const closedB = isClosedBudget(b);
+      const closedB = state === 'closed';
+      const active = state === 'active' || closedB; // งบที่ปิดแล้วยังแสดงยอดใช้ / คงเหลือ
       const own = b.ownerId === u.id;
       const acts0 = actsFor(b);
       const total = active ? us.approved : budgetTotal(b);
@@ -1750,10 +1750,10 @@
         active && !closedB && acts0 && can('request.create') ? '<a class="btn small primary" href="#/request/new/' + b.id + '">เบิกใช้งบ</a>' : '',
         active && !closedB && can('budget.adjust') ? '<a class="btn small" href="#/adjust?budget=' + b.id + '">ปรับปรุงงบ</a>' : ''
       ].join('');
-      return '<tr' + (active ? '' : ' class="not-active"') + ' data-search="' + esc(search) + '" data-dept="' + esc(b.department) + '" data-year="' + esc(b.fiscalYear) + '" data-state="' + state + '" data-closed="' + (closedB ? '1' : '0') +
+      return '<tr' + (active ? '' : ' class="not-active"') + ' data-search="' + esc(search) + '" data-dept="' + esc(b.department) + '" data-year="' + esc(b.fiscalYear) + '" data-state="' + state +
         '" data-company="' + esc(b.company) + '" data-type="' + esc(b.type) +
         '" data-code="' + esc(b.code) + '" data-name="' + esc(b.name) + '" data-dept-sort="' + esc(b.department) + '" data-owner="' + esc(ownerText(b)) +
-        '" data-statelabel="' + esc(closedB ? 'ปิดงบ' : BUDGET_STATE[state]) + '" data-total="' + total + '" data-used="' + (active ? us.used : 0) + '" data-reserved="' + (active ? us.reserved : 0) +
+        '" data-statelabel="' + esc(BUDGET_STATE[state]) + '" data-total="' + total + '" data-used="' + (active ? us.used : 0) + '" data-reserved="' + (active ? us.reserved : 0) +
         '" data-remaining="' + (active ? us.remaining : state === 'cancelled' ? 0 : total) + '" data-pct="' + pct + '">' +
         '<td class="nowrap"><a class="mono" href="#/budget/' + b.id + '">' + esc(b.code) + '</a><div>' + badge(b.type, TYPE_SHORT[b.type]) + '</div></td>' +
         '<td class="b-name"><a href="#/budget/' + b.id + '">' + esc(b.name) + '</a><div class="muted">' + esc(sub) + '</div></td>' +
@@ -1781,8 +1781,7 @@
       selWrap('fDept', 'หน่วยงาน', opt('', 'หน่วยงาน: ทั้งหมด', budgetFilter.dept) + depts.map((d) => opt(d, 'หน่วยงาน: ' + deptLabel(d), budgetFilter.dept)).join('')) +
       selWrap('fType', 'ประเภทงบ', opt('', 'ประเภทงบ: ทั้งหมด', budgetFilter.type) + ['CAPEX', 'CBS'].map((t) => opt(t, 'ประเภทงบ: ' + TYPE_LABEL[t], budgetFilter.type)).join('')) +
       selWrap('fState', 'สถานะงบ', opt('', 'สถานะ: ทั้งหมด', budgetFilter.state) + opt('notactive', 'สถานะ: ยังไม่เปิดใช้งบ', budgetFilter.state) + // รวมทุกสถานะที่ยังไม่เปิดใช้ (ไม่แยกรายการ pending_open ซ้ำชื่อ)
-        states.filter((s2) => s2 !== 'pending_open').map((s2) => opt(s2, 'สถานะ: ' + BUDGET_STATE[s2], budgetFilter.state)).join('') +
-        (all.some(isClosedBudget) ? opt('closed', 'สถานะ: ปิดงบ', budgetFilter.state) : '')) +
+        states.filter((s2) => s2 !== 'pending_open').map((s2) => opt(s2, 'สถานะ: ' + BUDGET_STATE[s2], budgetFilter.state)).join('')) +
       '</div>' +
       '<div class="rr-table-scroll"><table class="rr-data-table budget-table" id="budgetTable"><thead><tr>' +
       cols.map(([k, label, cls]) => '<th class="' + (cls || '') + '"><button type="button" class="th-sort" data-sort="' + (sortKey[k] || k) + '">' + label + '<span class="sort-ind" aria-hidden="true">' + ICO.sort + '</span></button></th>').join('') +
@@ -1827,7 +1826,7 @@
         (!year.value || r.dataset.year === year.value) &&
         (!typ.value || r.dataset.type === typ.value) &&
         (!comp.value || r.dataset.company === comp.value) &&
-        (!st.value || (st.value === 'notactive' ? r.dataset.state !== 'active' && r.dataset.state !== 'cancelled' : st.value === 'closed' ? r.dataset.closed === '1' : st.value === 'active' ? r.dataset.state === 'active' && r.dataset.closed !== '1' : r.dataset.state === st.value)));
+        (!st.value || (st.value === 'notactive' ? !['active', 'closed', 'cancelled'].includes(r.dataset.state) : r.dataset.state === st.value)));
       if (budgetFilter.sort) {
         const k = camel(budgetFilter.sort);
         const isNum = NUM.includes(budgetFilter.sort);
@@ -1841,11 +1840,12 @@
       rows.forEach((r) => { r.hidden = !shown.has(r); });
 
       // การ์ดตัวเลข: ตามตัวกรอง (ทุกหน้า) — ยอดเงินนับเฉพาะงบที่เปิดใช้งบ
-      const act = match.filter((r) => r.dataset.state === 'active');
+      const act = match.filter((r) => r.dataset.state === 'active' || r.dataset.state === 'closed'); // ยอดเงินนับรวมงบที่ปิดแล้วด้วย (ยังมียอดใช้ / จอง)
+      const closedN = match.filter((r) => r.dataset.state === 'closed').length;
       const sum = { total: 0, used: 0, reserved: 0, remaining: 0 };
       act.forEach((r) => Object.keys(sum).forEach((k) => { sum[k] += Number(r.dataset[k]); }));
-      const waiting = match.filter((r) => r.dataset.state !== 'active' && r.dataset.state !== 'cancelled').length;
-      setTile('count', match.length.toLocaleString('th-TH') + ' <small>งบ</small>', 'เปิดใช้งบ ' + act.length + ' · ยังไม่เปิดใช้งบ ' + waiting);
+      const waiting = match.filter((r) => !['active', 'closed', 'cancelled'].includes(r.dataset.state)).length;
+      setTile('count', match.length.toLocaleString('th-TH') + ' <small>งบ</small>', 'เปิดใช้งบ ' + (act.length - closedN) + (closedN ? ' · ปิดงบ ' + closedN : '') + ' · ยังไม่เปิดใช้งบ ' + waiting);
       setTile('approved', baht(sum.total), 'รวมเฉพาะงบที่เปิดใช้งบแล้ว (' + act.length + ' งบ)');
       setTile('used', baht(sum.used + sum.reserved), 'ตัดงบแล้ว ' + money(round2(sum.used)) + ' · จองไว้ ' + money(round2(sum.reserved)));
       setTile('remaining', baht(sum.remaining), sum.total > 0 ? 'คงเหลือ ' + (Math.round((sum.remaining / sum.total) * 1000) / 10) + '% ของงบที่ได้รับอนุมัติ' : 'ยังไม่มีงบที่เปิดใช้งบ', sum.remaining < 0);
@@ -2357,7 +2357,7 @@
     })));
   }
 
-  const budgetStateBadge = (b) => isClosedBudget(b) ? badge('closed', 'ปิดงบ') : badge(BUDGET_STATE_BADGE[b.state || 'active'], BUDGET_STATE[b.state || 'active']);
+  const budgetStateBadge = (b) => badge(BUDGET_STATE_BADGE[b.state || 'active'], BUDGET_STATE[b.state || 'active']);
   const tlItem = (cls, title, sub, note) => '<li class="' + cls + '"><span class="tl-dot"></span><div><strong>' + title + '</strong>' +
     (sub ? '<div class="muted">' + sub + '</div>' : '') + (note ? '<div class="tl-note">' + esc(note) + '</div>' : '') + '</div></li>';
   /**
@@ -2406,7 +2406,8 @@
     if (!b) return notFound();
     const u = me();
     const state = b.state || 'active';
-    const active = state === 'active';
+    const closedB = state === 'closed';
+    const active = state === 'active' || closedB; // งบที่ปิดแล้วยังแสดงยอดใช้ / ประวัติการเบิกเหมือนงบเปิดใช้
     const own = b.ownerId === u.id;
     const acts = actsFor(b); // เจ้าของงบ หรือธุรการในบริษัทที่มีสิทธิ์ (เปิดใช้งบครั้งแรกใช้ own / canOpenBudget เท่านั้น)
     const editable = acts && (state === 'draft' || state === 'returned');
@@ -2415,8 +2416,7 @@
     const us = usage(b);
     const reqs = db.requests.filter((r) => r.budgetId === b.id);
     const chgs = (db.changes || []).filter((c) => c.budgetId === b.id);
-    const closedB = isClosedBudget(b);
-    const canRequest = active && !closedB && can('request.create') && acts;
+    const canRequest = state === 'active' && can('request.create') && acts;
     const manageSub = canManageSubItems(b);
     const isCapex = b.type === 'CAPEX';
     const isProject = b.structure === 'project';
@@ -2446,9 +2446,9 @@
     if (manageSub) actions.push('<a class="btn" href="#/budget/' + b.id + '/items">จัดการ Item ย่อย</a>');
     if (canEditGl(b)) actions.push('<a class="btn" href="#/budget/' + b.id + '/gl">ใส่ GL Code</a>');
     if (canPlanCashflow(b)) actions.push('<a class="btn" href="#/budget/' + b.id + '/cashflow">' + (hasCashflow(b) ? 'แก้ไข Plan Cashflow' : 'วาง Plan Cashflow') + '</a>');
-    if (active && !closedB && can('budget.adjust')) actions.push('<a class="btn" href="#/adjust?budget=' + b.id + '">ปรับปรุงงบ</a>');
+    if (state === 'active' && can('budget.adjust')) actions.push('<a class="btn" href="#/adjust?budget=' + b.id + '">ปรับปรุงงบ</a>');
     // ปิดงบ / เปิดงบอีกครั้ง: ผู้คุมงบเท่านั้น (งบหมดแล้วระบบไม่ปิดให้เอง)
-    if (controllerOf(b) && !closedB) actions.push('<button type="button" class="btn" id="closeBudget" data-id="' + b.id + '">ปิดงบ</button>');
+    if (controllerOf(b) && state === 'active') actions.push('<button type="button" class="btn" id="closeBudget" data-id="' + b.id + '">ปิดงบ</button>');
     if (controllerOf(b) && closedB) actions.push('<button type="button" class="btn" id="reopenBudget" data-id="' + b.id + '">เปิดงบอีกครั้ง</button>');
     if (editable || (setupEdit && b.state === 'pending_open')) actions.push('<button type="button" class="btn bad" id="cancelBudget">ยกเลิกงบ</button>');
     let html = '<div class="page-head detail-head"><div>' +
@@ -2700,7 +2700,7 @@
     if (closeBtn) {
       closeBtn.addEventListener('click', () => {
         const b = budgetById(closeBtn.dataset.id);
-        if (!b || !controllerOf(b) || isClosedBudget(b)) return;
+        if (!b || !controllerOf(b) || b.state !== 'active') return;
         const waiting = db.requests.filter((r) => r.budgetId === b.id && ['memo', 'pending'].includes(r.status));
         if (waiting.length) { alert('ปิดงบไม่ได้ — ยังมีคำขอเบิกที่รอตรวจ / รอแนบ Memo ' + waiting.length + ' รายการ (ตัดสินคำขอเหล่านั้นก่อน)'); return; }
         const us = usage(b);
@@ -2708,6 +2708,7 @@
         if (!confirm('ปิดงบ ' + b.code + ' ?\nคงเหลือ ' + money(us.remaining) + ' บาท' + (open ? ' · ยังมีใบเบิกที่ออกเอกสารแล้วและยังไม่ปิดยอด ' + open + ' รายการ (ตัดงบ / ปิดยอดต่อได้)' : '') +
           '\nปิดแล้วขอเบิกใช้งบ / ขอเพิ่มงบ / ปรับปรุงงบไม่ได้ จนกว่าผู้คุมงบจะเปิดงบอีกครั้ง')) return;
         const note = (prompt('หมายเหตุการปิดงบ (ไม่บังคับ)', '') || '').trim();
+        b.state = 'closed';
         b.closedAt = new Date().toISOString();
         b.closedBy = me().id;
         b.closeNote = note;
@@ -2722,6 +2723,7 @@
       reopenBtn.addEventListener('click', () => {
         const b = budgetById(reopenBtn.dataset.id);
         if (!b || !controllerOf(b) || !isClosedBudget(b) || !confirm('เปิดงบ ' + b.code + ' อีกครั้ง ?')) return;
+        b.state = 'active';
         delete b.closedAt; delete b.closedBy; delete b.closeNote;
         addHistory(b, 'เปิดงบอีกครั้ง', '', 'งบ ' + b.code);
         save();
@@ -2929,7 +2931,7 @@
         (canOpenBudget(b) ? ' <button type="button" class="btn small" id="ungroupMemo" data-id="' + b.id + '">ยกเลิกการรวม Memo</button>' : '') + '</div>';
     }
     if (!capex) {
-      if (b.state === 'active') h += '<p>เปิดใช้งบแล้วโดย ' + esc(userName(b.activatedBy)) + ' · ' + fmtDate(b.activatedAt) +
+      if (isLive(b)) h += '<p>เปิดใช้งบแล้วโดย ' + esc(userName(b.activatedBy)) + ' · ' + fmtDate(b.activatedAt) +
         (opexConfirm(b) && b.breakdown.confirmedBy ? ' · ผู้คุมงบยืนยัน Item โดย ' + esc(userName(b.breakdown.confirmedBy)) : '') + '</p>';
       else if (b.state === 'open_review') h += '<p>ส่งรายการ Item ให้ผู้คุมงบยืนยันแล้ว' + (b.submittedAt ? ' เมื่อ ' + fmtDate(b.submittedAt) : '') + ' — รอผู้คุมงบยืนยัน Item และเปิดใช้งบ (ระหว่างนี้แก้ Item ไม่ได้)</p>';
       else if (canOpenBudget(b) && opexConfirm(b)) {
@@ -2961,7 +2963,7 @@
       h += '<p>Memo เลขที่ ' + esc(m.no) + (m.signers ? ' · ผู้บริหารที่ลงนาม: ' + esc(m.signers) : '') +
         (m.submittedAt ? ' · ส่งเมื่อ ' + fmtDate(m.submittedAt) : '') + ' <a class="btn small" href="#/budget/' + b.id + '/memo?view=1">เปิด Memo</a></p>' +
         attachList(m.files, { empty: 'ยังไม่ได้แนบ Memo ที่เซ็นแล้ว' }) +
-        (b.state === 'active' ? '<p class="muted small-note">เปิดใช้งบแล้วโดย ' + esc(userName(b.activatedBy)) + ' · ' + fmtDate(b.activatedAt) + '</p>' : '');
+        (isLive(b) ? '<p class="muted small-note">เปิดใช้งบแล้วโดย ' + esc(userName(b.activatedBy)) + ' · ' + fmtDate(b.activatedAt) + '</p>' : '');
     } else {
       h += '<p class="muted">รอ ' + esc(ownerLabel(b)) + ' ทำ Memo ขอดำเนินการใช้งบ ให้ผู้บริหารเซ็น แล้วส่งให้ผู้คุมงบตรวจ</p>';
     }
@@ -3880,10 +3882,10 @@
   const isMonthKey = (k) => /^\d{4}-\d{2}$/.test(k);
   const addMonths = (ym, n) => { const [y, m] = ym.split('-').map(Number); const t = y * 12 + (m - 1) + n; return Math.floor(t / 12) + '-' + String((t % 12) + 1).padStart(2, '0'); };
   /** งบ CAPEX ที่วางแผนได้: ตั้งแต่ผู้คุมงบลงให้ Business (รอเปิดใช้ / ส่งตรวจ / ส่งกลับ) จนถึงเปิดใช้แล้ว */
-  const CF_STATES = ['pending_open', 'open_review', 'open_returned', 'active'];
+  const CF_STATES = ['pending_open', 'open_review', 'open_returned', 'active', 'closed'];
   const cfAssigned = (b) => !!b && b.type === 'CAPEX' && CF_STATES.includes(b.state || 'active');
   /** วางแผนได้: Business เจ้าของงบ (ตั้งแต่ได้รับงบ — ธุรการช่วยได้เมื่อเปิดใช้แล้ว เพราะธุรการเห็นเฉพาะงบที่เปิดใช้) หรือผู้คุมงบในบริษัทที่ดูแล */
-  const canPlanCashflow = (b) => cfAssigned(b) && (((b.state || 'active') === 'active' ? actsFor(b) : !!b.ownerId && b.ownerId === me().id) && can('request.create') || (can('budget.manage') && budgetScoped(b)));
+  const canPlanCashflow = (b) => cfAssigned(b) && !isClosedBudget(b) && (((b.state || 'active') === 'active' ? actsFor(b) : !!b.ownerId && b.ownerId === me().id) && can('request.create') || (can('budget.manage') && budgetScoped(b)));
   /** แผนรายเดือนของทั้งงบ { 'YYYY-MM': จำนวน } (รวมรุ่นเก่าที่แยกตาม Item) */
   function cfPlanMap(b) {
     const cf = b.cashflow || {};
@@ -3938,7 +3940,7 @@
    * ถึงเวลาวาง / ปรับ Plan Cashflow: งบ CAPEX ที่ลงให้ Business แล้ว ยอดใช้จริง + แผนที่เหลือยังไม่ครบวงเงิน (ยังมีเดือนให้วางแผน)
    * → เป็นงานของ Business เจ้าของงบ · ผ่านเดือนไปแล้ว Actual ไม่ตรงแผน งานนี้จะกลับมาเองให้ปรับแผนเดือนที่เหลือ จนงบหมด
    */
-  const cashflowDue = (b) => { if (!cfAssigned(b)) return false; const n = cfNumbers(b); return Math.abs(n.gap) > 0.005 && n.months.some((ym) => ym >= n.cur); };
+  const cashflowDue = (b) => { if (!cfAssigned(b) || isClosedBudget(b)) return false; const n = cfNumbers(b); return Math.abs(n.gap) > 0.005 && n.months.some((ym) => ym >= n.cur); };
   /** งบที่ผู้ใช้ต้องวาง / ปรับ Plan Cashflow (เจ้าของงบ / ธุรการ) */
   const cashflowTodo = () => db.budgets.filter((b) => actsFor(b) && can('request.create') && canPlanCashflow(b) && cashflowDue(b));
   /**
@@ -4246,7 +4248,7 @@
   const govStatus = (b) => {
     const st = b.state || 'active';
     if (st === 'cancelled') return 'ยกเลิก';
-    return ['active', 'pending_open', 'open_review', 'open_returned'].includes(st) ? 'อนุมัติแล้ว' : 'รออนุมัติ';
+    return ['active', 'closed', 'pending_open', 'open_review', 'open_returned'].includes(st) ? 'อนุมัติแล้ว' : 'รออนุมัติ';
   };
   const GOV_HEAD_CAPEX = ['Capex ID', 'ชื่อโครงการ', 'หน่วยงานที่ขอ', 'กลุ่ม Priority', 'กลุ่ม Priority การลงทุน\n(กลุ่มการลงทุน New)', 'เหตุผลสนับสนุน Priority (ย่อ)',
     'มูลค่า Capex รวม (บาท)', 'เฉลี่ยปีที่ลงทุน', 'Owner \n(หลัก 1 คน)', 'เจ้าของฝ่ายการเงิน \n(ติดตามร่วม)', 'สถานะอนุมัติ'];
@@ -4543,7 +4545,7 @@
 
     add('budgets', [S('บริษัท', 8), S('ประเภทงบ', 9), S('ปีงบประมาณ', 10), S('รหัสโครงการ'), S('ชื่อโครงการ', 34), S('หน่วยงาน', 16), S('Business เจ้าของงบ', 18),
       S('สถานะ', 12), S('โครงสร้าง', 14), S('เลขที่มติ / อนุมัติ', 22), S('วันที่อนุมัติ', 12), N('งบอนุมัติ (รวม VAT)', 17), N('ตัดงบแล้ว'), N('จองไว้'), N('คงเหลือ')],
-    budgets.map((b) => { const u = usage(b); return [b.company, T(b.type), b.fiscalYear, b.code, b.name, b.department, ownerText(b), isClosedBudget(b) ? 'ปิดงบ' : BUDGET_STATE[b.state || 'active'] || '',
+    budgets.map((b) => { const u = usage(b); return [b.company, T(b.type), b.fiscalYear, b.code, b.name, b.department, ownerText(b), BUDGET_STATE[b.state || 'active'] || '',
       b.structure === 'project' ? 'งบรวมทั้งโครงการ' : 'แยก Item', (b.meeting || {}).no || '', day((b.meeting || {}).date), budgetTotal(b), u.used, u.reserved, u.remaining]; }));
 
     const itemRows = [];
@@ -4740,7 +4742,7 @@
    * บัญชี (gl.manage — ไม่ใช่ผู้คุมงบ) ใส่ / แก้ GL ของ OPEX ได้เมื่อ Item ถูกผู้คุมงบยืนยันแล้ว = งบเปิดใช้งบแล้วเท่านั้น
    * (Business ลง Item แล้วผู้คุมงบตรวจผ่านจึงเปิดใช้ · ระหว่างร่าง / รออนุมัติ / รอยืนยัน / ส่งกลับ ยังใส่ไม่ได้)
    */
-  const glStateOk = (b) => (b.state || 'active') === 'active';
+  const glStateOk = (b) => isLive(b);
   const isGlBudget = (b) => b.type === 'CBS' && b.structure !== 'project';
   const canEditGl = (b) => isGlBudget(b) && glStateOk(b) && can('gl.manage');
   /** งบ OPEX ในขอบเขตของบัญชีที่ใส่ GL ได้ (หน้าจัดการ GL / งานของบัญชี) */
@@ -5926,7 +5928,7 @@
     if (r.status === 'rejected' && isOwner) actions.push('<a class="btn primary" href="#/request/' + r.id + '/edit">แก้ไขและส่งใหม่</a>');
     if (r.status === 'memo' && isOwner) actions.push('<a class="btn" href="#/request/' + r.id + '/edit">แก้ไขคำขอ</a>');
     if (r.memo && r.memo.no) actions.push('<a class="btn' + (r.status === 'memo' ? ' primary' : '') + '" href="#/request/' + r.id + '/memo">พิมพ์ Memo ' + esc(r.memo.no) + '</a>');
-    if (isOwner && can('request.create') && b && canUseBudget(b)) actions.push('<a class="btn" href="#/request/new/' + b.id + '?copy=' + r.id + '">ทำซ้ำรายการเบิก (Duplicate)</a>');
+    if (isOwner && can('request.create') && b && isActive(b)) actions.push('<a class="btn" href="#/request/new/' + b.id + '?copy=' + r.id + '">ทำซ้ำรายการเบิก (Duplicate)</a>');
     if ((r.status === 'pending' || r.status === 'rejected' || r.status === 'memo') && isOwner) {
       actions.push('<button class="btn bad" id="cancelRequest" data-id="' + r.id + '">ยกเลิกคำขอ</button>');
     }
@@ -6560,7 +6562,7 @@
   /** ตัวกรองของหน้ารายงาน (ปี / บริษัท / ประเภท) จาก URL */
   function reportFilter(params) {
     // งบที่อนุมัติแล้ว (ลงงบให้ Business แล้ว + เปิดใช้แล้ว) ที่ผู้ใช้มองเห็น — งบที่ยังไม่เปิดใช้ Business เห็นเฉพาะของตน (ธุรการเห็นเฉพาะที่เปิดใช้แล้ว)
-    const all = db.budgets.filter((b) => CF_STATES.includes(b.state || 'active') && (canViewAll() ? budgetScoped(b) : isActive(b) ? actsFor(b) : !!b.ownerId && b.ownerId === me().id));
+    const all = db.budgets.filter((b) => CF_STATES.includes(b.state || 'active') && (canViewAll() ? budgetScoped(b) : isLive(b) ? actsFor(b) : !!b.ownerId && b.ownerId === me().id));
     const years = uniq(all.map((b) => String(b.fiscalYear))).sort().reverse();
     const thisYear = String(new Date().getFullYear());
     const year = params.has('year') ? params.get('year') : (years.includes(thisYear) ? thisYear : 'all');
@@ -6586,7 +6588,7 @@
       if (!CF_STATES.includes(b.state || 'active')) return;
       t.n += 1;
       t.approved = round2(t.approved + budgetTotal(b));
-      if ((b.state || 'active') !== 'active') return;
+      if (!isLive(b)) return;
       const u = usage(b);
       t.openN += 1;
       t.open = round2(t.open + u.approved); t.used = round2(t.used + u.used); t.reserved = round2(t.reserved + u.reserved); t.remaining = round2(t.remaining + u.remaining);
@@ -6601,7 +6603,7 @@
     const f = reportFilter(params);
     const t = reportSums(f.list);
     const approvedList = f.list.filter((b) => CF_STATES.includes(b.state || 'active'));
-    const activeList = approvedList.filter((b) => (b.state || 'active') === 'active');
+    const activeList = approvedList.filter(isLive);
     const coCount = uniq(activeList.map((b) => b.company)).length;
 
     // ---- สรุปงบประมาณ (อนุมัติแล้วทั้งหมด / เปิดใช้แล้ว / ยังไม่เปิดใช้)
@@ -7346,7 +7348,7 @@
   // ---------------------------------------------------------------- ผู้คุมงบ: โยก / ลดงบ
 
   function itemSelectOptions(selected) {
-    return db.budgets.filter((b) => canUseBudget(b) && budgetScoped(b)).map((b) => '<optgroup label="' + esc(b.code + ' ' + b.name) + '" data-company="' + esc(b.company) + '" data-type="' + esc(b.type) + '">' +
+    return db.budgets.filter((b) => isActive(b) && budgetScoped(b)).map((b) => '<optgroup label="' + esc(b.code + ' ' + b.name) + '" data-company="' + esc(b.company) + '" data-type="' + esc(b.type) + '">' +
       ledgerItems(b).map((i) => {
         const v = b.id + '|' + i.id;
         return opt(v, (b.structure === 'project' ? 'งบรวมทั้งโครงการ' : i.code + ' ' + i.name) + ' — คงเหลือ ' + money(usage(b, i.id).remaining), selected);

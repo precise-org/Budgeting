@@ -69,17 +69,20 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok(!!(await p.$('#closeBudget')) && !(await p.$('#reopenBudget')) && !(await p.$('#closedNote')), 'ผู้คุมงบเห็นปุ่ม "ปิดงบ" (ยังไม่ปิด)');
   await p.click('#closeBudget'); await p.waitForTimeout(1800);
   const d1 = await bud('ta');
-  ok(!!d1.closedAt && d1.closedBy === ids.ctrl && d1.closeNote === 'จบโครงการแล้ว' && d1.state === 'active', 'ปิดงบ: บันทึก closedAt / closedBy / หมายเหตุ · สถานะงบยังเป็นเปิดใช้งบ');
+  ok(!!d1.closedAt && d1.closedBy === ids.ctrl && d1.closeNote === 'จบโครงการแล้ว' && d1.state === 'closed', 'ปิดงบ: สถานะงบเป็น "ปิดงบ" (closed) + บันทึก closedAt / closedBy / หมายเหตุ');
   ok(ctrl.dialogs.some((x) => /^confirm:ปิดงบ CPX-TA/.test(x) && /คงเหลือ/.test(x)) && ctrl.dialogs.some((x) => x.startsWith('prompt:')), 'มีกล่องยืนยันบอกยอดคงเหลือ + ช่องหมายเหตุ');
   ok(/ปิดงบแล้ว/.test(await txt(p, '#closedNote')) && /จบโครงการแล้ว/.test(await txt(p, '#closedNote')), 'หน้างบแสดงแถบ "ปิดงบแล้ว" พร้อมหมายเหตุ');
   ok(!!(await p.$('#reopenBudget')) && !(await p.$('#closeBudget')) && !(await p.$('a[href="#/adjust?budget=ta"]')), 'งบที่ปิดแล้ว: มีปุ่มเปิดงบอีกครั้ง · ไม่มีปุ่มปิดงบ / ปรับปรุงงบ');
   ok(/ปิดงบ/.test(await txt(p, '.page-head .eyebrow')), 'ป้ายสถานะเป็น "ปิดงบ"');
+  ok(/ประวัติการเบิกใช้งบ/.test(await txt(p, '#app')), 'งบที่ปิดแล้วยังแสดงประวัติการเบิกใช้งบ / ยอดใช้');
 
   // ---- รายการงบ: ป้าย + ตัวกรอง
   await ctrl.go('#/budgets');
-  const row = async (id) => p.$eval('tr[data-code="CPX-' + id.toUpperCase() + '"]', (r) => ({ closed: r.dataset.closed, state: r.dataset.state, label: r.dataset.statelabel, txt: r.textContent, hasAdj: !!r.querySelector('a[href^="#/adjust"]') }));
+  const row = async (id) => p.$eval('tr[data-code="CPX-' + id.toUpperCase() + '"]', (r) => ({ state: r.dataset.state, label: r.dataset.statelabel, txt: r.textContent, hasAdj: !!r.querySelector('a[href^="#/adjust"]') }));
   const ra = await row('ta'), rb = await row('tb');
-  ok(ra.closed === '1' && ra.label === 'ปิดงบ' && /ปิดงบ/.test(ra.txt) && !ra.hasAdj && rb.closed === '0' && rb.hasAdj, 'รายการงบ: งบที่ปิดมีป้าย "ปิดงบ" ไม่มีปุ่มปรับปรุงงบ · งบอื่นปกติ');
+  ok(ra.state === 'closed' && ra.label === 'ปิดงบ' && /ปิดงบ/.test(ra.txt) && !ra.hasAdj && rb.state === 'active' && rb.hasAdj, 'รายการงบ: งบที่ปิดมีป้าย "ปิดงบ" ไม่มีปุ่มปรับปรุงงบ · งบอื่นปกติ');
+  const rta = await p.$eval('tr[data-code="CPX-TA"]', (r) => ({ total: r.dataset.total, remaining: r.dataset.remaining }));
+  ok(Number(rta.total) === 50000 && Number(rta.remaining) === 50000, 'งบที่ปิดแล้วยังแสดงวงเงิน / คงเหลือในรายการงบ ' + JSON.stringify(rta));
   await p.selectOption('#fState', 'closed'); await p.waitForTimeout(500);
   const vis = await p.$$eval('#budgetBody tr:not([hidden])', (rs) => rs.map((r) => r.dataset.code));
   ok(vis.length === 1 && vis[0] === 'CPX-TA', 'ตัวกรอง "สถานะ: ปิดงบ" แสดงเฉพาะงบที่ปิด ' + JSON.stringify(vis));
@@ -98,7 +101,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   await ctrl.go('#/budget/ta');
   await p.click('#reopenBudget'); await p.waitForTimeout(1800);
   const d2 = await bud('ta');
-  ok(!d2.closedAt && !d2.closedBy && !d2.closeNote && !(await p.$('#closedNote')) && !!(await p.$('#closeBudget')), 'เปิดงบอีกครั้ง: ล้างข้อมูลปิดงบ · กลับมามีปุ่มปิดงบ');
+  ok(d2.state === 'active' && !d2.closedAt && !d2.closedBy && !d2.closeNote && !(await p.$('#closedNote')) && !!(await p.$('#closeBudget')), 'เปิดงบอีกครั้ง: ล้างข้อมูลปิดงบ · กลับมามีปุ่มปิดงบ');
   ok(d2.history.some((h) => h.action === 'ปิดงบ') && d2.history.some((h) => h.action === 'เปิดงบอีกครั้ง'), 'ประวัติงบบันทึก "ปิดงบ" และ "เปิดงบอีกครั้ง"');
   const biz3 = await login('biz@example.com');
   await biz3.go('#/budget/ta');
