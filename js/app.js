@@ -121,7 +121,9 @@
   const MEMO_MODES = [['', 'ไม่ต้องใช้'], ['cross', 'ใช้เงินข้ามบริษัทกับบริษัทนี้']];
   /** เกณฑ์ตั้งต้น: งบของ PCC ที่บริษัทอื่นมาใช้ (หรือ PCC ออกเงินให้งบของบริษัทอื่น) ต้องทำ Memo */
   const memoDefaultFor = (code) => (code === 'PCC' ? 'cross' : '');
-  const TYPE_LABEL = { CAPEX: 'งบลงทุน (CAPEX)', CBS: 'งบดำเนินงาน (OPEX)' };
+  /** OPEX ในระบบนี้เป็นงบแบบโครงการเท่านั้น — ชื่อที่ใช้เลือก / อธิบายประเภทงบจึงบอก "เฉพาะโครงการ" ด้วย (ป้ายย่อ TYPE_SHORT ในตารางยังเป็น OPEX) */
+  const TYPE_LABEL = { CAPEX: 'งบลงทุน (CAPEX)', CBS: 'งบดำเนินงาน (OPEX เฉพาะโครงการ)' };
+  const OPEX_NOTE = 'เฉพาะโครงการ';
   /** ชื่อย่อที่แสดง: รหัสภายใน 'CBS' แสดงเป็น OPEX */
   const TYPE_SHORT = { CAPEX: 'CAPEX', CBS: 'OPEX' };
   const STATUS_LABEL = {
@@ -1976,7 +1978,7 @@
 
     const card1 = '<section class="card form-section">' +
       '<div class="section-head"><div><h2 class="section-title"><span class="step">1</span>ข้อมูลโครงการ</h2><div class="section-sub">ข้อมูลตาม ' + dual('Capex Request', 'Opex Request') + ' (Capex / Opex Governance Framework)</div></div>' +
-      '<div class="choice type-pick">' + pick('type', 'CAPEX', 'CAPEX', 'งบลงทุน', v.type) + pick('type', 'CBS', 'OPEX', 'งบดำเนินการ', v.type) + '</div></div>' +
+      '<div class="choice type-pick">' + pick('type', 'CAPEX', 'CAPEX', 'งบลงทุน', v.type) + pick('type', 'CBS', 'OPEX', 'งบดำเนินการ (' + OPEX_NOTE + ')', v.type) + '</div></div>' +
       '<div class="row">' +
       field(dual('Capex ID', 'Opex ID') + ' (รหัสโครงการ)', '<input name="code" required placeholder="ระบุรหัสโครงการ" value="' + esc(v.code) + '">') +
       field(dual('ชื่อโครงการ', 'ชื่อรายการ/โครงการ'), '<input name="name" required placeholder="ระบุชื่อโครงการ" value="' + esc(v.name) + '">') +
@@ -2454,7 +2456,7 @@
     if (controllerOf(b) && closedB) actions.push('<button type="button" class="btn" id="reopenBudget" data-id="' + b.id + '">เปิดงบอีกครั้ง</button>');
     if (editable || (setupEdit && b.state === 'pending_open')) actions.push('<button type="button" class="btn bad" id="cancelBudget">ยกเลิกงบ</button>');
     let html = '<div class="page-head detail-head"><div>' +
-      '<div class="eyebrow">' + (isCapex ? 'งบลงทุน' : 'งบดำเนินงาน') + ' · ' + badge(b.type, TYPE_SHORT[b.type]) + ' ' + esc(b.code) +
+      '<div class="eyebrow">' + (isCapex ? 'งบลงทุน' : 'งบดำเนินงาน (' + OPEX_NOTE + ')') + ' · ' + badge(b.type, TYPE_SHORT[b.type]) + ' ' + esc(b.code) +
       ' · ' + budgetStateBadge(b) + '</div>' +
       '<h1>' + esc(b.name) + '</h1></div>' +
       (actions.length ? '<div class="head-actions">' + actions.join('') + '</div>' : '') + '</div>' + takeFlash();
@@ -4969,7 +4971,7 @@
     const items = sortedItems(b);
     const card1 = '<section class="card form-section">' +
       '<div class="section-head"><div><h2 class="section-title"><span class="step">1</span>ข้อมูลโครงการ</h2><div class="section-sub">ข้อมูลตาม ' + dual('Capex Request', 'Opex Request') + ' (Capex / Opex Governance Framework)</div></div>' +
-      '<div>' + badge(b.type, TYPE_SHORT[b.type]) + ' <span class="muted">' + (capex ? 'งบลงทุน' : 'งบดำเนินการ') + ' (เปลี่ยนประเภทไม่ได้)</span></div></div>' +
+      '<div>' + badge(b.type, TYPE_SHORT[b.type]) + ' <span class="muted">' + (capex ? 'งบลงทุน' : 'งบดำเนินการ (' + OPEX_NOTE + ')') + ' (เปลี่ยนประเภทไม่ได้)</span></div></div>' +
       '<div class="row">' +
       field(dual('Capex ID', 'Opex ID') + ' (รหัสโครงการ)', '<input name="code" required value="' + esc(b.code) + '">') +
       field(dual('ชื่อโครงการ', 'ชื่อรายการ/โครงการ'), '<input name="name" required value="' + esc(b.name || '') + '">') +
@@ -6747,7 +6749,7 @@
       options.map(([v, t]) => opt(v, t, cur)).join('') + '</select></div></label>';
     return sel('year', 'ปีงบประมาณ', [['all', 'ทุกปี']].concat(f.years.map((y) => [y, y])), f.year) +
       sel('company', 'บริษัท', [['all', 'ทุกบริษัท']].concat(uniq(f.all.map((b) => b.company)).sort().map((c) => [c, c])), f.company) +
-      (opts && opts.noType ? '' : sel('type', 'ประเภทงบ', [['all', 'ทั้งหมด']].concat(RP_TYPES), f.type));
+      (opts && opts.noType ? '' : sel('type', 'ประเภทงบ', [['all', 'ทั้งหมด']].concat(RP_TYPES.map(([k, n]) => [k, k === 'CBS' ? n + ' (' + OPEX_NOTE + ')' : n])), f.type));
   }
   const rpPct = (v, of) => (of > 0 ? ((v / of) * 100).toFixed(2) : '0.00') + '%';
   const rpBarW = (v, of) => (of > 0 ? Math.max(0, Math.min(100, (v / of) * 100)) : 0);
@@ -6798,7 +6800,7 @@
       const s = reportSums(f.list.filter((b) => b.type === k));
       const spent = round2(s.used + s.reserved);
       return '<section class="card type-card is-' + k + '"><div class="type-card-head"><span class="type-pct">' + name + ' ' + rpPct(spent, s.open) + '</span>' +
-        '<div><strong>ตัดงบแล้วและจองไว้รวม ' + money(spent) + ' บาท</strong><div class="muted section-hint">จากวงเงินที่เปิดใช้แล้ว ' + money(s.open) + ' บาท</div></div></div>' +
+        '<div><strong>ตัดงบแล้วและจองไว้รวม ' + money(spent) + ' บาท</strong><div class="muted section-hint">' + (k === 'CBS' ? 'OPEX ' + OPEX_NOTE + ' · ' : '') + 'จากวงเงินที่เปิดใช้แล้ว ' + money(s.open) + ' บาท</div></div></div>' +
         '<div class="bar" role="img" aria-label="' + name + ' ตัดงบแล้ว ' + rpPct(s.used, s.open) + ' จองไว้ ' + rpPct(s.reserved, s.open) + '">' +
         '<div class="used" style="width:' + rpBarW(s.used, s.open) + '%"></div><div class="reserved" style="width:' + rpBarW(s.reserved, s.open) + '%"></div></div>' +
         '<div class="type-vals"><div><span class="lbl is-used">ตัดงบแล้ว · ' + rpPct(s.used, s.open) + '</span><strong>' + money(s.used) + '</strong></div>' +
@@ -7025,7 +7027,7 @@
       '<div class="page-head"><div><h1>สรุปการใช้งบประมาณ</h1><div class="page-sub">' + (canViewAll() ? 'งบที่เปิดใช้แล้วในบริษัทที่คุณดูแล' : 'งบที่เปิดใช้แล้วของหน่วยงานคุณ') + ' — ติดตามวงเงิน การตัดงบ และยอดคงเหลือ</div></div></div>' +
       '<section class="card rp-filters cols-4" id="bsFilters">' +
       sel('year', 'ปีงบประมาณ', bsYearOpts(s)) + bsPick('cos', 'บริษัท') + bsPick('depts', 'หน่วยงาน') +
-      sel('type', 'ประเภทงบ', [['all', 'ทั้งหมด']].concat(RP_TYPES).map(([v, t]) => opt(v, t, bsFilter.type)).join('')) + '</section>' +
+      sel('type', 'ประเภทงบ', [['all', 'ทั้งหมด']].concat(RP_TYPES.map(([k, n]) => [k, k === 'CBS' ? n + ' (' + OPEX_NOTE + ')' : n])).map(([v, t]) => opt(v, t, bsFilter.type)).join('')) + '</section>' +
       '<section class="rr-panel rp-panel"><div class="rr-panel-head"><div><h2 class="rr-panel-title">สรุปงบตามบริษัท / หน่วยงาน</h2><div class="muted section-hint">วงเงินที่เปิดใช้ การปรับปรุงงบ ยอดที่ใช้แล้ว และยอดคงเหลือ · ใต้แต่ละงบคือรายการดำเนินการของงบนั้น</div></div></div>' +
       '<div id="bsTable">' + (loading ? '<div class="empty">กำลังโหลดข้อมูล…</div>' : withBsDb(() => bsTable(s))) + '</div></section>';
   }
