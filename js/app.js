@@ -3749,11 +3749,11 @@
       '<div class="page-head"><div><h1>' + (closed ? 'รายละเอียดการปิดงบ' : 'ปิดงบ') + ' · ' + esc(b.code) + '</h1><div class="page-sub">' + esc(b.name) +
       ' — ' + (closed ? 'แก้ไขเหตุผล / รายการ Asset ของงบที่ปิดแล้ว' : 'กรอกรายละเอียด Asset ที่งบนี้ลงทุนไป แล้วกดปิดงบ (งบหมดระบบไม่ปิดให้เอง)') + '</div></div></div>' + takeFlash() +
       '<div id="formError"></div>' +
-      '<section class="card"><div class="facts">' + fact('วงเงินงบ', money(us.approved)) + fact('ตัดงบแล้ว', money(us.used)) + fact('จองไว้', money(us.reserved)) +
-        fact('คงเหลือ', money(left), left > 0.005 ? 'pos' : '') + '</div>' +
-      (left > 0.005 ? '<div class="alert warn" id="closeLeftNote">ยังเหลืองบ <strong>' + money(left) + '</strong> บาท — ปิดงบได้โดยระบุเหตุผล ยอดที่เหลือจะค้างอยู่เท่าเดิม (ไม่โอนคืน / ไม่ตัดทิ้ง)</div>' : '') + '</section>' +
-      '<form id="budgetCloseForm" data-id="' + b.id + '" data-left="' + left + '" data-used="' + us.used + '"><div class="form-main">' +
-      '<section class="card form-section"><div class="form-grid"><label class="field full' + (left > 0.005 ? ' req' : '') + '"><span>เหตุผลการปิดงบ' + (left > 0.005 ? '' : ' (ไม่บังคับ)') + '</span>' +
+      '<form id="budgetCloseForm" class="budget-form" data-id="' + b.id + '" data-left="' + left + '" data-used="' + us.used + '"><div class="form-main">' +
+      '<section class="card form-section"><div class="facts">' + fact('วงเงินงบ', money(us.approved)) + fact('ตัดงบแล้ว', money(us.used)) + fact('จองไว้', money(us.reserved)) +
+        fact('คงเหลือ', money(left), left > 0.005 ? 'pos' : '') + '</div></section>' +
+      '<section class="card form-section">' +
+      (left > 0.005 ? '<div class="alert warn" id="closeLeftNote">ยังเหลืองบ <strong>' + money(left) + '</strong> บาท — ปิดงบได้โดยระบุเหตุผล ยอดที่เหลือจะค้างอยู่เท่าเดิม (ไม่โอนคืน / ไม่ตัดทิ้ง)</div>' : '') + '<div class="form-grid"><label class="field full' + (left > 0.005 ? ' req' : '') + '"><span>เหตุผลการปิดงบ' + (left > 0.005 ? '' : ' (ไม่บังคับ)') + '</span>' +
         '<textarea name="closeNote" rows="3" placeholder="' + (left > 0.005 ? 'เช่น จบโครงการแล้ว งบที่เหลือไม่ได้ใช้' : 'หมายเหตุการปิดงบ') + '">' + esc(b.closeNote || '') + '</textarea></label></div></section>' +
       '<section class="card form-section"><div class="section-head"><div><h2 class="section-title">รายละเอียด Asset ที่ลงทุน</h2>' +
         '<div class="muted section-hint">สรุปว่างบนี้ลงทุนไปกับอะไรบ้าง · รหัส Asset ห้ามซ้ำ · เพิ่มทีละแถว หรือ Import จากไฟล์ Excel / CSV</div></div>' +
@@ -3765,7 +3765,7 @@
         '<tbody id="assetBody">' + assets.map(assetRow).join('') + '</tbody>' +
         '<tfoot><tr><td colspan="2"><strong>รวม Asset <span data-asset-count>0</span> รายการ</strong></td><td class="num"><strong data-asset-total>0.00</strong></td><td></td></tr></tfoot></table></div>' +
         '<p class="muted small-note" id="assetCompare"></p></section>' +
-      '<div class="actions"><button class="btn primary" type="submit">' + (closed ? 'บันทึกรายละเอียดการปิดงบ' : 'ปิดงบ') + '</button><a class="btn" data-back href="#/budget/' + b.id + '">ยกเลิก</a></div></div>' +
+      '<div class="actions" id="closeSubmitActions"><button class="btn primary" type="submit">' + (closed ? 'บันทึกรายละเอียดการปิดงบ' : 'ปิดงบ') + '</button><a class="btn" data-back href="#/budget/' + b.id + '">ยกเลิก</a></div></div>' +
       '<template id="assetTpl">' + assetRow({}) + '</template></form>';
   }
   function bindBudgetClose() {
@@ -3838,7 +3838,7 @@
       if (rm) { rm.closest('tr').remove(); recalc(); }
     });
     form.addEventListener('input', recalc);
-    guard(form, [{ btn: 'button[type="submit"]', missing: () => errorsNow() }], '.actions');
+    guard(form, [{ btn: 'button[type="submit"]', missing: () => errorsNow() }], '#closeSubmitActions');
     recalc();
     form.addEventListener('submit', (e) => {
       e.preventDefault();
