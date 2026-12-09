@@ -2448,7 +2448,8 @@
     if (canPlanCashflow(b)) actions.push('<a class="btn" href="#/budget/' + b.id + '/cashflow">' + (hasCashflow(b) ? 'แก้ไข Plan Cashflow' : 'วาง Plan Cashflow') + '</a>');
     if (state === 'active' && can('budget.adjust')) actions.push('<a class="btn" href="#/adjust?budget=' + b.id + '">ปรับปรุงงบ</a>');
     // ปิดงบ / เปิดงบอีกครั้ง: ผู้คุมงบเท่านั้น (งบหมดแล้วระบบไม่ปิดให้เอง)
-    if (controllerOf(b) && state === 'active') actions.push('<button type="button" class="btn" id="closeBudget" data-id="' + b.id + '">ปิดงบ</button>');
+    if (controllerOf(b) && state === 'active') actions.push('<a class="btn" id="closeBudget" href="#/budget/' + b.id + '/close">ปิดงบ</a>');
+    if (controllerOf(b) && closedB) actions.push('<a class="btn" id="editClose" href="#/budget/' + b.id + '/close">แก้ไขรายละเอียดการปิดงบ</a>');
     if (controllerOf(b) && closedB) actions.push('<button type="button" class="btn" id="reopenBudget" data-id="' + b.id + '">เปิดงบอีกครั้ง</button>');
     if (editable || (setupEdit && b.state === 'pending_open')) actions.push('<button type="button" class="btn bad" id="cancelBudget">ยกเลิกงบ</button>');
     let html = '<div class="page-head detail-head"><div>' +
@@ -2458,8 +2459,14 @@
       (actions.length ? '<div class="head-actions">' + actions.join('') + '</div>' : '') + '</div>' + takeFlash();
 
     if (closedB) {
+      const assets = closeAssetsOf(b);
       html += '<div class="alert warn" id="closedNote"><strong>ปิดงบแล้ว</strong> · ' + esc(userName(b.closedBy)) + ' · ' + fmtDate(b.closedAt) +
-        (b.closeNote ? ' · ' + esc(b.closeNote) : '') + '<br><small>ขอเบิกใช้งบ / ขอเพิ่มงบ / ปรับปรุงงบไม่ได้ — ใบเบิกที่ออกเอกสารแล้วยังตัดงบและปิดยอดต่อได้ · ผู้คุมงบเปิดงบอีกครั้งได้</small></div>';
+        (b.closeNote ? '<br>เหตุผล: ' + esc(b.closeNote) : '') + '<br><small>ขอเบิกใช้งบ / ขอเพิ่มงบ / ปรับปรุงงบไม่ได้ — ใบเบิกที่ออกเอกสารแล้วยังตัดงบและปิดยอดต่อได้ · งบคงเหลือค้างอยู่เท่าเดิม · ผู้คุมงบเปิดงบอีกครั้งได้</small></div>' +
+        '<section class="card" id="closeAssetsCard"><h2 class="section-title">รายละเอียด Asset ที่ลงทุน</h2>' + (assets.length
+          ? '<div class="table-wrap"><table class="rr-data-table"><thead><tr><th>รหัส Asset</th><th>ชื่อ Asset</th><th class="num">จำนวนเงิน (บาท)</th></tr></thead><tbody>' +
+            assets.map((a) => '<tr><td class="mono">' + esc(a.code) + '</td><td>' + esc(a.name) + '</td><td class="num">' + money(a.amount) + '</td></tr>').join('') +
+            '</tbody><tfoot><tr><td colspan="2"><strong>รวม ' + assets.length + ' รายการ</strong></td><td class="num"><strong>' + money(closeAssetTotal(b)) + '</strong></td></tr></tfoot></table></div>'
+          : '<p class="muted">ไม่ได้บันทึกรายการ Asset ตอนปิดงบ</p>') + '</section>';
     }
     if (!active) {
       const owner = ownerLabel(b);
@@ -2696,35 +2703,13 @@
     const sub = document.getElementById('submitBudget');
     const cancel = document.getElementById('cancelBudget');
     const verify = document.getElementById('verifyBudget');
-    const closeBtn = document.getElementById('closeBudget');
-    if (closeBtn) {
-      closeBtn.addEventListener('click', () => {
-        const b = budgetById(closeBtn.dataset.id);
-        if (!b || !controllerOf(b) || b.state !== 'active') return;
-        const waiting = db.requests.filter((r) => r.budgetId === b.id && ['memo', 'pending'].includes(r.status));
-        if (waiting.length) { alert('ปิดงบไม่ได้ — ยังมีคำขอเบิกที่รอตรวจ / รอแนบ Memo ' + waiting.length + ' รายการ (ตัดสินคำขอเหล่านั้นก่อน)'); return; }
-        const us = usage(b);
-        const open = db.requests.filter((r) => r.budgetId === b.id && r.status === 'approved').length;
-        if (!confirm('ปิดงบ ' + b.code + ' ?\nคงเหลือ ' + money(us.remaining) + ' บาท' + (open ? ' · ยังมีใบเบิกที่ออกเอกสารแล้วและยังไม่ปิดยอด ' + open + ' รายการ (ตัดงบ / ปิดยอดต่อได้)' : '') +
-          '\nปิดแล้วขอเบิกใช้งบ / ขอเพิ่มงบ / ปรับปรุงงบไม่ได้ จนกว่าผู้คุมงบจะเปิดงบอีกครั้ง')) return;
-        const note = (prompt('หมายเหตุการปิดงบ (ไม่บังคับ)', '') || '').trim();
-        b.state = 'closed';
-        b.closedAt = new Date().toISOString();
-        b.closedBy = me().id;
-        b.closeNote = note;
-        addHistory(b, 'ปิดงบ', note, 'งบ ' + b.code);
-        save();
-        setFlash('success', 'ปิดงบ ' + b.code + ' แล้ว');
-        go('#/budget/' + b.id);
-      });
-    }
     const reopenBtn = document.getElementById('reopenBudget');
     if (reopenBtn) {
       reopenBtn.addEventListener('click', () => {
         const b = budgetById(reopenBtn.dataset.id);
         if (!b || !controllerOf(b) || !isClosedBudget(b) || !confirm('เปิดงบ ' + b.code + ' อีกครั้ง ?')) return;
         b.state = 'active';
-        delete b.closedAt; delete b.closedBy; delete b.closeNote;
+        delete b.closedAt; delete b.closedBy; // เหตุผล / รายการ Asset เก็บไว้ใช้ต่อถ้าปิดงบอีกครั้ง
         addHistory(b, 'เปิดงบอีกครั้ง', '', 'งบ ' + b.code);
         save();
         setFlash('success', 'เปิดงบ ' + b.code + ' อีกครั้งแล้ว');
@@ -3696,6 +3681,190 @@
       '<td><input name="siGl" value="' + esc(it.glCode || '') + '" aria-label="GL Code"></td>' +
       '<td class="nowrap">' + (lv === 1 ? '<button type="button" class="btn small" data-add-child title="เพิ่ม Item ย่อยระดับถัดไป (เช่น 1.1.1)">+ ย่อย</button> ' : '') +
       (locked ? '<span class="muted" title="มีการขอใช้แล้ว ลบไม่ได้" aria-label="มีการขอใช้แล้ว ลบไม่ได้">' + ICO.lock + '</span>' : '<button type="button" class="btn small bad" data-remove-sub title="ลบ" aria-label="ลบ">' + ICO.close + '</button>') + '</td></tr>';
+  }
+
+  /**
+   * ปิดงบ (ผู้คุมงบเท่านั้น): กรอกรายละเอียด Asset ที่งบนี้ลงทุนไป (รหัส / ชื่อ / จำนวนเงิน) · Import จาก Excel / CSV ได้
+   * งบที่ยังเหลือ (ใช้ไม่หมด) ปิดได้โดยระบุเหตุผล — ยอดที่เหลือค้างอยู่เท่าเดิม ไม่โอนคืน / ไม่ตัดทิ้ง · เก็บใน b.closeAssets / b.closeNote
+   */
+  const closeAssetsOf = (b) => (Array.isArray(b.closeAssets) ? b.closeAssets : []);
+  const closeAssetTotal = (b) => round2(closeAssetsOf(b).reduce((x, a) => x + Number(a.amount || 0), 0));
+  function assetRow(a) {
+    return '<tr><td><input name="asCode" value="' + esc(a.code || '') + '" placeholder="เช่น FA-0001" aria-label="รหัส Asset"></td>' +
+      '<td><input name="asName" value="' + esc(a.name || '') + '" aria-label="ชื่อ Asset"></td>' +
+      '<td><input name="asAmount" type="number" min="0" step="0.01" class="right" value="' + esc(a.amount || '') + '" placeholder="0.00" aria-label="จำนวนเงิน (บาท)"></td>' +
+      '<td class="nowrap"><button type="button" class="btn small bad" data-remove-asset title="ลบ" aria-label="ลบ">' + ICO.close + '</button></td></tr>';
+  }
+  /** อ่านตาราง Asset จากไฟล์ (แถวหัวตารางมี "รหัส" / "ชื่อ" / "จำนวนเงิน") → { assets, errors } */
+  function parseAssetRows(rows) {
+    const norm = (v) => String(v == null ? '' : v).toLowerCase().replace(/[\s_.()\-/]/g, '');
+    const KEYS = {
+      code: ['รหัสasset', 'assetcode', 'assetid', 'รหัสสินทรัพย์', 'รหัส', 'code', 'id'],
+      name: ['ชื่อasset', 'assetname', 'ชื่อสินทรัพย์', 'ชื่อ', 'name', 'รายการ', 'description'],
+      amount: ['จำนวนเงิน', 'จำนวนเงินบาท', 'amount', 'มูลค่า', 'ราคา', 'value']
+    };
+    let hi = -1; let col = {};
+    for (let i = 0; i < Math.min(rows.length, 15) && hi < 0; i += 1) {
+      const c = {};
+      (rows[i] || []).forEach((cell, j) => { const n = norm(cell); Object.keys(KEYS).forEach((k) => { if (c[k] === undefined && KEYS[k].includes(n)) c[k] = j; }); });
+      if (c.code !== undefined && c.amount !== undefined) { hi = i; col = c; if (c.name === undefined) col.name = -1; }
+    }
+    if (hi < 0) return { assets: [], errors: ['ไม่พบหัวตาราง — ต้องมีคอลัมน์ "รหัส Asset" และ "จำนวนเงิน" (และ "ชื่อ Asset") ดาวน์โหลดไฟล์ตัวอย่างได้ที่ปุ่มด้านบน'] };
+    const assets = []; const errors = [];
+    rows.slice(hi + 1).forEach((r, k) => {
+      const line = hi + 2 + k;
+      const code = String((r || [])[col.code] == null ? '' : r[col.code]).trim();
+      const name = col.name >= 0 ? String(r[col.name] == null ? '' : r[col.name]).trim() : '';
+      const rawAmt = String((r || [])[col.amount] == null ? '' : r[col.amount]).replace(/[,\s]/g, '');
+      if (!code && !name && !rawAmt) return;
+      const amount = Number(rawAmt);
+      if (!code) errors.push('แถว ' + line + ': ไม่มีรหัส Asset');
+      else if (!name) errors.push('แถว ' + line + ' (' + code + '): ไม่มีชื่อ Asset');
+      else if (!(amount > 0)) errors.push('แถว ' + line + ' (' + code + '): จำนวนเงินต้องมากกว่า 0');
+      else assets.push({ code, name, amount: round2(amount) });
+    });
+    return { assets, errors };
+  }
+  function assetTemplate() {
+    return buildXlsx([
+      { name: 'Asset', cols: [{ h: 'รหัส Asset', w: 22 }, { h: 'ชื่อ Asset', w: 50 }, { h: 'จำนวนเงิน (บาท)', w: 20, num: true }],
+        rows: [['FA-0001', 'ตัวอย่าง: เครื่องจักรสายการผลิตใหม่', 1250000], ['FA-0002', 'ตัวอย่าง: ระบบไฟฟ้าและติดตั้ง', 380000.5]] },
+      { name: 'คำอธิบาย', cols: [{ h: 'วิธีกรอก', w: 110 }], rows: [
+        ['1 แถว = 1 Asset · คอลัมน์: รหัส Asset · ชื่อ Asset · จำนวนเงิน (บาท)'],
+        ['รหัส Asset ห้ามซ้ำกันในงบเดียวกัน · จำนวนเงินต้องมากกว่า 0'],
+        ['Import แล้วจะเพิ่มต่อท้ายรายการที่กรอกไว้ในหน้าปิดงบ (ตรวจ / แก้ได้ก่อนกดปิดงบ)'],
+        ['บันทึกเป็น .xlsx หรือ .csv (UTF-8) ก็ได้']] }
+    ]);
+  }
+  function viewBudgetClose(id) {
+    const b = budgetById(id);
+    if (!b) return notFound();
+    if (!controllerOf(b) || !['active', 'closed'].includes(b.state || 'active')) return '<div class="alert error">ปิดงบได้เฉพาะผู้คุมงบ และเฉพาะงบที่เปิดใช้งบแล้ว</div>';
+    const closed = isClosedBudget(b);
+    const us = usage(b);
+    const left = round2(us.remaining);
+    const fact = (label, value, cls) => '<div class="fact"><span>' + label + '</span><strong' + (cls ? ' class="' + cls + '"' : '') + '>' + value + '</strong></div>';
+    const assets = closeAssetsOf(b);
+    return '<div class="crumb">งบประมาณ / ' + esc(b.code) + ' / ' + (closed ? 'รายละเอียดการปิดงบ' : 'ปิดงบ') + '</div>' +
+      '<div class="page-head"><div><h1>' + (closed ? 'รายละเอียดการปิดงบ' : 'ปิดงบ') + ' · ' + esc(b.code) + '</h1><div class="page-sub">' + esc(b.name) +
+      ' — ' + (closed ? 'แก้ไขเหตุผล / รายการ Asset ของงบที่ปิดแล้ว' : 'กรอกรายละเอียด Asset ที่งบนี้ลงทุนไป แล้วกดปิดงบ (งบหมดระบบไม่ปิดให้เอง)') + '</div></div></div>' + takeFlash() +
+      '<div id="formError"></div>' +
+      '<section class="card"><div class="facts">' + fact('วงเงินงบ', money(us.approved)) + fact('ตัดงบแล้ว', money(us.used)) + fact('จองไว้', money(us.reserved)) +
+        fact('คงเหลือ', money(left), left > 0.005 ? 'pos' : '') + '</div>' +
+      (left > 0.005 ? '<div class="alert warn" id="closeLeftNote">ยังเหลืองบ <strong>' + money(left) + '</strong> บาท — ปิดงบได้โดยระบุเหตุผล ยอดที่เหลือจะค้างอยู่เท่าเดิม (ไม่โอนคืน / ไม่ตัดทิ้ง)</div>' : '') + '</section>' +
+      '<form id="budgetCloseForm" data-id="' + b.id + '" data-left="' + left + '" data-used="' + us.used + '"><div class="form-main">' +
+      '<section class="card form-section"><div class="form-grid"><label class="field full' + (left > 0.005 ? ' req' : '') + '"><span>เหตุผลการปิดงบ' + (left > 0.005 ? '' : ' (ไม่บังคับ)') + '</span>' +
+        '<textarea name="closeNote" rows="3" placeholder="' + (left > 0.005 ? 'เช่น จบโครงการแล้ว งบที่เหลือไม่ได้ใช้' : 'หมายเหตุการปิดงบ') + '">' + esc(b.closeNote || '') + '</textarea></label></div></section>' +
+      '<section class="card form-section"><div class="section-head"><div><h2 class="section-title">รายละเอียด Asset ที่ลงทุน</h2>' +
+        '<div class="muted section-hint">สรุปว่างบนี้ลงทุนไปกับอะไรบ้าง · รหัส Asset ห้ามซ้ำ · เพิ่มทีละแถว หรือ Import จากไฟล์ Excel / CSV</div></div>' +
+        '<div class="actions"><button type="button" class="btn" id="assetAdd">+ เพิ่ม Asset</button>' +
+        '<label class="btn file-btn" id="assetFileBtn">Import Asset (Excel / CSV)<input type="file" id="assetFile" accept=".xlsx,.csv" hidden></label>' +
+        '<button type="button" class="btn" id="assetTemplate">ไฟล์ตัวอย่าง (.xlsx)</button></div></div>' +
+        '<div id="assetImportMsg"></div>' +
+        '<div class="table-wrap"><table class="edit-table"><thead><tr><th style="width:11rem">รหัส Asset</th><th style="min-width:14rem">ชื่อ Asset</th><th class="num" style="width:10rem">จำนวนเงิน (บาท)</th><th style="width:4rem"></th></tr></thead>' +
+        '<tbody id="assetBody">' + assets.map(assetRow).join('') + '</tbody>' +
+        '<tfoot><tr><td colspan="2"><strong>รวม Asset <span data-asset-count>0</span> รายการ</strong></td><td class="num"><strong data-asset-total>0.00</strong></td><td></td></tr></tfoot></table></div>' +
+        '<p class="muted small-note" id="assetCompare"></p></section>' +
+      '<div class="actions"><button class="btn primary" type="submit">' + (closed ? 'บันทึกรายละเอียดการปิดงบ' : 'ปิดงบ') + '</button><a class="btn" data-back href="#/budget/' + b.id + '">ยกเลิก</a></div></div>' +
+      '<template id="assetTpl">' + assetRow({}) + '</template></form>';
+  }
+  function bindBudgetClose() {
+    const form = document.getElementById('budgetCloseForm');
+    if (!form) return;
+    const b = budgetById(form.dataset.id);
+    const left = Number(form.dataset.left);
+    const used = Number(form.dataset.used);
+    const tbody = document.getElementById('assetBody');
+    const tpl = document.getElementById('assetTpl').innerHTML;
+    const rows = () => Array.from(tbody.querySelectorAll('tr')).map((tr) => {
+      const q = (n) => tr.querySelector('[name="' + n + '"]');
+      return { tr, code: q('asCode').value.trim(), name: q('asName').value.trim(), amount: round2(q('asAmount').value || 0) };
+    }).filter((r) => r.code || r.name || r.amount);
+    const errorsNow = () => {
+      const out = [];
+      if (left > 0.005 && !form.querySelector('[name="closeNote"]').value.trim()) out.push('ระบุเหตุผลการปิดงบ (งบยังเหลือ ' + money(left) + ' บาท)');
+      const rs = rows();
+      rs.forEach((r, i) => {
+        if (!r.code) out.push('Asset แถวที่ ' + (i + 1) + ' ยังไม่มีรหัส');
+        else if (!r.name) out.push('Asset ' + r.code + ' ยังไม่มีชื่อ');
+        if (!(r.amount > 0)) out.push('Asset ' + (r.code || 'แถวที่ ' + (i + 1)) + ' ต้องมีจำนวนเงินมากกว่า 0');
+      });
+      const dup = rs.map((r) => r.code).filter((c, i, arr) => c && arr.indexOf(c) !== i);
+      if (dup.length) out.push('รหัส Asset ซ้ำ: ' + uniq(dup).join(', '));
+      return uniq(out);
+    };
+    const recalc = () => {
+      const rs = rows();
+      const total = round2(rs.reduce((x, r) => x + r.amount, 0));
+      form.querySelector('[data-asset-count]').textContent = rs.length;
+      form.querySelector('[data-asset-total]').textContent = money(total);
+      document.getElementById('assetCompare').textContent = rs.length
+        ? 'รวม Asset ' + money(total) + ' บาท · ยอดตัดงบแล้ว ' + money(used) + ' บาท' + (Math.abs(total - used) > 0.005 ? ' · ผลต่าง ' + money(round2(total - used)) + ' บาท (เป็นข้อมูลสรุป ไม่บังคับให้ตรงกัน)' : ' · ตรงกัน') : '';
+    };
+    const msg = document.getElementById('assetImportMsg');
+    document.getElementById('assetAdd').addEventListener('click', () => {
+      tbody.insertAdjacentHTML('beforeend', tpl);
+      tbody.lastElementChild.querySelector('[name="asCode"]').focus();
+      recalc();
+    });
+    document.getElementById('assetTemplate').addEventListener('click', () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([assetTemplate()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      a.download = 'asset-import-template.xlsx';
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    });
+    document.getElementById('assetFile').addEventListener('change', async (e) => {
+      const f = e.target.files[0];
+      e.target.value = '';
+      if (!f) return;
+      try {
+        const sheets = /\.csv$/i.test(f.name) ? [{ name: f.name, rows: parseCsv(await f.text()) }] : await readXlsxSheets(await f.arrayBuffer());
+        let res = { assets: [], errors: ['ไม่พบข้อมูล'] };
+        for (const sh of sheets) { res = parseAssetRows(sh.rows); if (res.assets.length || res.errors.length) { if (res.assets.length) break; } }
+        const have = new Set(rows().map((r) => r.code));
+        const fresh = res.assets.filter((a) => !have.has(a.code) && have.add(a.code));
+        const skipped = res.assets.length - fresh.length;
+        fresh.forEach((a) => tbody.insertAdjacentHTML('beforeend', assetRow(a)));
+        recalc();
+        msg.innerHTML = (fresh.length ? '<div class="alert info">นำเข้า ' + fresh.length + ' รายการจาก ' + esc(f.name) + (skipped ? ' · ข้าม ' + skipped + ' รายการที่รหัสซ้ำกับที่มีอยู่' : '') + '</div>' : '') +
+          (res.errors.length ? '<div class="alert error">' + res.errors.slice(0, 10).map(esc).join('<br>') + (res.errors.length > 10 ? '<br>… อีก ' + (res.errors.length - 10) + ' รายการ' : '') + '</div>' : '');
+      } catch (err) {
+        msg.innerHTML = '<div class="alert error">' + esc(f.name) + ': ' + esc(err.message || 'อ่านไฟล์ไม่ได้') + '</div>';
+      }
+    });
+    form.addEventListener('click', (e) => {
+      const rm = e.target.closest('[data-remove-asset]');
+      if (rm) { rm.closest('tr').remove(); recalc(); }
+    });
+    form.addEventListener('input', recalc);
+    guard(form, [{ btn: 'button[type="submit"]', missing: () => errorsNow() }], '.actions');
+    recalc();
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const errors = errorsNow();
+      if (errors.length) { showErrors(errors); return; }
+      const wasClosed = isClosedBudget(b);
+      if (!wasClosed) {
+        if (!controllerOf(b) || b.state !== 'active') return;
+        const waiting = db.requests.filter((r) => r.budgetId === b.id && ['memo', 'pending'].includes(r.status));
+        if (waiting.length) { alert('ปิดงบไม่ได้ — ยังมีคำขอเบิกที่รอตรวจ / รอแนบ Memo ' + waiting.length + ' รายการ (ตัดสินคำขอเหล่านั้นก่อน)'); return; }
+        const open = db.requests.filter((r) => r.budgetId === b.id && r.status === 'approved').length;
+        if (!confirm('ปิดงบ ' + b.code + ' ?\nคงเหลือ ' + money(left) + ' บาท (ยอดที่เหลือจะค้างอยู่เท่าเดิม)' + (open ? ' · ยังมีใบเบิกที่ออกเอกสารแล้วและยังไม่ปิดยอด ' + open + ' รายการ (ตัดงบ / ปิดยอดต่อได้)' : '') +
+          '\nปิดแล้วขอเบิกใช้งบ / ขอเพิ่มงบ / ปรับปรุงงบไม่ได้ จนกว่าผู้คุมงบจะเปิดงบอีกครั้ง')) return;
+      }
+      const note = form.querySelector('[name="closeNote"]').value.trim();
+      const list = rows().map((r) => ({ code: r.code, name: r.name, amount: r.amount }));
+      const total = round2(list.reduce((x, a) => x + a.amount, 0));
+      b.closeNote = note;
+      b.closeAssets = list;
+      if (!wasClosed) { b.state = 'closed'; b.closedAt = new Date().toISOString(); b.closedBy = me().id; }
+      addHistory(b, wasClosed ? 'แก้ไขรายละเอียดการปิดงบ' : 'ปิดงบ', (note ? 'เหตุผล: ' + note + ' · ' : '') + 'Asset ' + list.length + ' รายการ รวม ' + money(total) + ' บาท' +
+        (!wasClosed && left > 0.005 ? ' · งบคงเหลือที่ค้าง ' + money(left) + ' บาท' : ''), 'งบ ' + b.code);
+      save();
+      setFlash('success', wasClosed ? 'บันทึกรายละเอียดการปิดงบ ' + b.code + ' แล้ว' : 'ปิดงบ ' + b.code + ' แล้ว');
+      go('#/budget/' + b.id);
+    });
   }
 
   function viewSubItems(id) {
@@ -8627,7 +8796,7 @@
     const budgetList = lastBudgetList || (canViewAll() ? '#/budgets' : '#/my-budgets');
     if (parts[0] === 'dashboard' && parts[1] === 'cashflow') return '#/dashboard';
     if (parts[0] === 'budget' && (parts[1] === 'new' || parts[1] === 'import')) return budgetList;
-    if (parts[0] === 'budget' && (parts[2] === 'edit' || parts[2] === 'form' || parts[2] === 'items' || parts[2] === 'cashflow' || parts[2] === 'gl' || parts[2] === 'info' || parts[2] === 'memo' || parts[2] === 'breakdown')) return '#/budget/' + parts[1];
+    if (parts[0] === 'budget' && (parts[2] === 'edit' || parts[2] === 'form' || parts[2] === 'items' || parts[2] === 'cashflow' || parts[2] === 'gl' || parts[2] === 'info' || parts[2] === 'memo' || parts[2] === 'breakdown' || parts[2] === 'close')) return '#/budget/' + parts[1];
     if (parts[0] === 'budget') return budgetList;
     if (parts[0] === 'request' && parts[1] === 'new') return '#/budget/' + parts[2];
     if (parts[0] === 'request' && (parts[2] === 'edit' || parts[2] === 'memo')) return '#/request/' + parts[1];
@@ -8693,6 +8862,7 @@
     else if (parts[0] === 'budget' && parts[2] === 'edit') html = viewBudgetForm(parts[1]);
     else if (parts[0] === 'budget' && parts[2] === 'form') html = viewBudgetRequestForm(parts[1]);
     else if (parts[0] === 'budget' && parts[2] === 'items') html = viewSubItems(parts[1]);
+    else if (parts[0] === 'budget' && parts[2] === 'close') html = viewBudgetClose(parts[1]);
     else if (parts[0] === 'budget' && parts[2] === 'cashflow') html = viewCashflow(parts[1]);
     else if (parts[0] === 'budget' && parts[2] === 'breakdown') html = viewBreakdown(parts[1]);
     else if (parts[0] === 'budget' && parts[2] === 'gl') html = viewGl(parts[1]);
@@ -8740,6 +8910,7 @@
     bindBudgetDetail();
     bindChangeForm();
     bindSubItems();
+    bindBudgetClose();
     bindMemoDoc();
     bindCashflow();
     bindBreakdown();

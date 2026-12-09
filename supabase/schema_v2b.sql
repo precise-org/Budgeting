@@ -588,8 +588,19 @@ begin
     -- ปิดงบ (v35): ข้อมูลการปิดงบ (closedAt / closedBy / closeNote) แก้ได้เฉพาะผู้คุมงบ
     if (coalesce(p_old ->> 'closedAt', '') is distinct from coalesce(p_new ->> 'closedAt', '')
         or coalesce(p_old ->> 'closedBy', '') is distinct from coalesce(p_new ->> 'closedBy', '')
-        or coalesce(p_old ->> 'closeNote', '') is distinct from coalesce(p_new ->> 'closeNote', '')) and not can_verify then
-      raise exception 'ปิดงบ / เปิดงบอีกครั้งได้เฉพาะผู้คุมงบ' using errcode = '42501';
+        or coalesce(p_old ->> 'closeNote', '') is distinct from coalesce(p_new ->> 'closeNote', '')
+        or coalesce(p_old -> 'closeAssets', 'null'::jsonb) is distinct from coalesce(p_new -> 'closeAssets', 'null'::jsonb)) and not can_verify then
+      raise exception 'ปิดงบ / เปิดงบอีกครั้ง / แก้รายละเอียด Asset ของการปิดงบได้เฉพาะผู้คุมงบ' using errcode = '42501';
+    end if;
+    -- รายละเอียด Asset ตอนปิดงบ: [{ code, name, amount }] — มีรหัส + ชื่อ + จำนวนเงินมากกว่า 0 · รหัสไม่ซ้ำ · ไม่เกิน 1,000 รายการ
+    if coalesce(p_new -> 'closeAssets', 'null'::jsonb) <> 'null'::jsonb and (
+         jsonb_typeof(p_new -> 'closeAssets') <> 'array'
+         or jsonb_array_length(p_new -> 'closeAssets') > 1000
+         or exists (select 1 from jsonb_array_elements(p_new -> 'closeAssets') a
+                     where jsonb_typeof(a) <> 'object' or btrim(coalesce(a ->> 'code', '')) = '' or btrim(coalesce(a ->> 'name', '')) = ''
+                        or case when coalesce(a ->> 'amount', '') ~ '^[0-9]+(\.[0-9]+)?$' then (a ->> 'amount')::numeric <= 0 else true end)
+         or (select count(*) <> count(distinct btrim(a ->> 'code')) from jsonb_array_elements(p_new -> 'closeAssets') a)) then
+      raise exception 'รายละเอียด Asset ไม่ถูกต้อง — แต่ละรายการต้องมีรหัส ชื่อ และจำนวนเงินมากกว่า 0 และรหัสห้ามซ้ำ' using errcode = '42501';
     end if;
     -- ปิดงบ / เปิดงบอีกครั้ง และงบที่ปิดแล้ว: แก้วงเงิน / รายการไม่ได้ (ปิด-เปิดงบต้องไม่แตะวงเงิน) — ใบเบิกที่ออกเอกสารแล้วยังตัดงบ / ปิดยอดต่อได้
     if (st_o = 'closed' or st_n = 'closed') and (

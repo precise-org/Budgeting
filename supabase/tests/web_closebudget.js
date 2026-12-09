@@ -45,7 +45,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
     const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
     await ctx.addInitScript((cfg) => { window.PROCUREMENT_CONFIG = cfg; }, { supabaseUrl: fake.url, supabaseAnonKey: fake.anonKey });
     const p = await ctx.newPage(); p.setDefaultTimeout(6000);
-    const errs = []; p.on('pageerror', (e) => errs.push(e.message));
+    const errs = []; p.on('pageerror', (e) => errs.push(e.message + (process.env.DBGSTACK ? ' @ ' + String(e.stack).split('\n').slice(1, 4).join(' | ') : '')));
     const dialogs = [];
     p.on('dialog', (d) => { dialogs.push(d.type() + ':' + d.message()); (d.type() === 'prompt' ? d.accept('จบโครงการแล้ว') : d.accept()).catch(() => {}); });
     await p.goto(PAGE);
@@ -67,14 +67,46 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   const p = ctrl.p;
   await ctrl.go('#/budget/ta');
   ok(!!(await p.$('#closeBudget')) && !(await p.$('#reopenBudget')) && !(await p.$('#closedNote')), 'ผู้คุมงบเห็นปุ่ม "ปิดงบ" (ยังไม่ปิด)');
-  await p.click('#closeBudget'); await p.waitForTimeout(1800);
+  await p.click('#closeBudget'); await p.waitForTimeout(1200);
+  ok(!!(await p.$('#budgetCloseForm')) && /ยังเหลืองบ/.test(await txt(p, '#closeLeftNote')), 'กด "ปิดงบ" → เปิดหน้ากรอกรายละเอียด · แจ้งว่างบยังเหลือและต้องระบุเหตุผล');
+  ok(await p.$eval('#budgetCloseForm button[type=submit]', (x) => x.disabled), 'งบยังเหลือ + ยังไม่ใส่เหตุผล → กดปิดงบไม่ได้');
+  await p.fill('#budgetCloseForm [name=closeNote]', 'จบโครงการแล้ว งบที่เหลือไม่ได้ใช้');
+  ok(!(await p.$eval('#budgetCloseForm button[type=submit]', (x) => x.disabled)), 'ใส่เหตุผลแล้วปิดงบได้ (Asset ไม่บังคับ)');
+  // เพิ่ม Asset เอง 1 แถว + Import จากไฟล์ CSV (แถวที่ไม่ครบแจ้ง error · แถวว่างข้าม · รหัสซ้ำข้าม)
+  await p.click('#assetAdd');
+  await p.fill('#assetBody tr:last-child [name=asCode]', 'FA-01'); await p.fill('#assetBody tr:last-child [name=asName]', 'เครื่องจักรสายผลิต'); await p.fill('#assetBody tr:last-child [name=asAmount]', '30000');
+  const CSV = { name: 'assets.csv', mimeType: 'text/csv', buffer: Buffer.from('\uFEFFรหัส Asset,ชื่อ Asset,จำนวนเงิน\nFA-02,งานติดตั้ง,"12,000.50"\nFA-01,ซ้ำกับที่กรอกไว้,5\n,,\nFA-03,,500\nFA-04,ระบบไฟฟ้า,0\n', 'utf8') };
+  await p.setInputFiles('#assetFile', CSV); await p.waitForTimeout(800);
+  const msg = await txt(p, '#assetImportMsg');
+  ok(/นำเข้า 1 รายการ/.test(msg) && /ข้าม 1 รายการที่รหัสซ้ำ/.test(msg) && /FA-03.*ไม่มีชื่อ/.test(msg) && /FA-04.*มากกว่า 0/.test(msg), 'Import CSV: นำเข้า 1 · ข้ามรหัสซ้ำ 1 · แจ้งแถวที่ชื่อ / จำนวนเงินไม่ถูกต้อง · ข้ามแถวว่าง ' + msg);
+  ok((await p.$$('#assetBody tr')).length === 2 && /42,000\.50/.test(await txt(p, '#budgetCloseForm tfoot')) && /ยอดตัดงบแล้ว/.test(await txt(p, '#assetCompare')), 'ตาราง Asset 2 แถว รวม 42,000.50 · แสดงเทียบยอดตัดงบแล้ว');
+  // ไฟล์ตัวอย่างดาวน์โหลดได้ และ Import กลับเข้ามาได้ (.xlsx)
+  const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#assetTemplate')]);
+  ok(/\.xlsx$/.test(dl.suggestedFilename()), 'ดาวน์โหลดไฟล์ตัวอย่าง Asset (.xlsx) ได้');
+  const tplPath = require('path').join(require('os').tmpdir(), 'asset-tpl-' + Date.now() + '.xlsx');
+  await dl.saveAs(tplPath);
+  await p.setInputFiles('#assetFile', tplPath); await p.waitForTimeout(900);
+  ok((await p.$$('#assetBody tr')).length === 4 && /นำเข้า 2 รายการ/.test(await txt(p, '#assetImportMsg')), 'Import ไฟล์ .xlsx (ไฟล์ตัวอย่าง) ได้ 2 รายการ');
+  await p.click('#budgetCloseForm button[type=submit]'); await p.waitForTimeout(1800);
   const d1 = await bud('ta');
-  ok(!!d1.closedAt && d1.closedBy === ids.ctrl && d1.closeNote === 'จบโครงการแล้ว' && d1.state === 'closed', 'ปิดงบ: สถานะงบเป็น "ปิดงบ" (closed) + บันทึก closedAt / closedBy / หมายเหตุ');
-  ok(ctrl.dialogs.some((x) => /^confirm:ปิดงบ CPX-TA/.test(x) && /คงเหลือ/.test(x)) && ctrl.dialogs.some((x) => x.startsWith('prompt:')), 'มีกล่องยืนยันบอกยอดคงเหลือ + ช่องหมายเหตุ');
-  ok(/ปิดงบแล้ว/.test(await txt(p, '#closedNote')) && /จบโครงการแล้ว/.test(await txt(p, '#closedNote')), 'หน้างบแสดงแถบ "ปิดงบแล้ว" พร้อมหมายเหตุ');
+  ok(d1.state === 'closed' && !!d1.closedAt && d1.closedBy === ids.ctrl && d1.closeNote === 'จบโครงการแล้ว งบที่เหลือไม่ได้ใช้', 'ปิดงบ: สถานะงบเป็น "ปิดงบ" (closed) + บันทึกเหตุผล / ผู้ปิด / เวลา');
+  ok(Array.isArray(d1.closeAssets) && d1.closeAssets.length === 4 && d1.closeAssets[0].code === 'FA-01' && d1.closeAssets[0].amount === 30000 && d1.closeAssets[1].amount === 12000.5, 'บันทึกรายการ Asset (รหัส / ชื่อ / จำนวนเงิน) ลงงบ ' + JSON.stringify(d1.closeAssets));
+  ok(d1.history.some((h) => h.action === 'ปิดงบ' && /Asset 4 รายการ/.test(h.note) && /งบคงเหลือที่ค้าง/.test(h.note)), 'ประวัติงบบันทึกเหตุผล + จำนวน Asset + ยอดงบที่ค้างเหลือ');
+  ok(ctrl.dialogs.some((x) => /^confirm:ปิดงบ CPX-TA/.test(x) && /คงเหลือ/.test(x)), 'มีกล่องยืนยันก่อนปิดงบ บอกยอดคงเหลือ');
+  ok(/ปิดงบแล้ว/.test(await txt(p, '#closedNote')) && /จบโครงการแล้ว/.test(await txt(p, '#closedNote')), 'หน้างบแสดงแถบ "ปิดงบแล้ว" พร้อมเหตุผล');
+  const card = await txt(p, '#closeAssetsCard');
+  ok(/FA-01/.test(card) && /เครื่องจักรสายผลิต/.test(card) && /30,000\.00/.test(card) && /รวม 4 รายการ/.test(card), 'หน้างบแสดงตาราง Asset ที่ลงทุน + จำนวนรายการรวม ' + card.slice(0, 160));
   ok(!!(await p.$('#reopenBudget')) && !(await p.$('#closeBudget')) && !(await p.$('a[href="#/adjust?budget=ta"]')), 'งบที่ปิดแล้ว: มีปุ่มเปิดงบอีกครั้ง · ไม่มีปุ่มปิดงบ / ปรับปรุงงบ');
   ok(/ปิดงบ/.test(await txt(p, '.page-head .eyebrow')), 'ป้ายสถานะเป็น "ปิดงบ"');
   ok(/ประวัติการเบิกใช้งบ/.test(await txt(p, '#app')), 'งบที่ปิดแล้วยังแสดงประวัติการเบิกใช้งบ / ยอดใช้');
+
+  // ---- แก้รายละเอียดการปิดงบที่ปิดแล้ว (เอา Asset ออก 2 แถว)
+  await p.click('#editClose'); await p.waitForTimeout(1000);
+  ok((await p.$$('#assetBody tr')).length === 4 && /รายละเอียดการปิดงบ/.test(await txt(p, 'h1')), 'หน้าแก้รายละเอียดการปิดงบมี Asset เดิมครบ');
+  await p.click('#assetBody tr:last-child [data-remove-asset]'); await p.click('#assetBody tr:last-child [data-remove-asset]');
+  await p.click('#budgetCloseForm button[type=submit]'); await p.waitForTimeout(1500);
+  const dEdit = await bud('ta');
+  ok(dEdit.state === 'closed' && dEdit.closeAssets.length === 2 && dEdit.history.some((h) => h.action === 'แก้ไขรายละเอียดการปิดงบ'), 'บันทึกการแก้ไข: Asset เหลือ 2 รายการ · ยังเป็นสถานะปิดงบ · มีประวัติ');
 
   // ---- รายการงบ: ป้าย + ตัวกรอง
   await ctrl.go('#/budgets');
@@ -101,7 +133,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   await ctrl.go('#/budget/ta');
   await p.click('#reopenBudget'); await p.waitForTimeout(1800);
   const d2 = await bud('ta');
-  ok(d2.state === 'active' && !d2.closedAt && !d2.closedBy && !d2.closeNote && !(await p.$('#closedNote')) && !!(await p.$('#closeBudget')), 'เปิดงบอีกครั้ง: ล้างข้อมูลปิดงบ · กลับมามีปุ่มปิดงบ');
+  ok(d2.state === 'active' && !d2.closedAt && !d2.closedBy && d2.closeNote === 'จบโครงการแล้ว งบที่เหลือไม่ได้ใช้' && d2.closeAssets.length === 2 && !(await p.$('#closedNote')) && !!(await p.$('#closeBudget')), 'เปิดงบอีกครั้ง: กลับเป็นเปิดใช้งบ · ล้างวันที่ปิด (เหตุผล / Asset เก็บไว้ใช้ต่อ) · กลับมามีปุ่มปิดงบ');
   ok(d2.history.some((h) => h.action === 'ปิดงบ') && d2.history.some((h) => h.action === 'เปิดงบอีกครั้ง'), 'ประวัติงบบันทึก "ปิดงบ" และ "เปิดงบอีกครั้ง"');
   const biz3 = await login('biz@example.com');
   await biz3.go('#/budget/ta');
@@ -114,7 +146,8 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   await sql("insert into public.v2_docs (kind,id,company,owner_id,requester_id,budget_id,department,data,version,deleted,updated_by) values ('request','rq1','PBI',$1::text,$1::text,'tb','ฝ่าย',$2::jsonb,1,false,$1::uuid)", [ids.biz, JSON.stringify(rq)]);
   const ctrl2 = await login('ctrl@example.com');
   await ctrl2.go('#/budget/tb');
-  await ctrl2.p.click('#closeBudget'); await ctrl2.p.waitForTimeout(1200);
+  await ctrl2.p.click('#closeBudget'); await ctrl2.p.waitForTimeout(1000);
+  await ctrl2.p.fill('#budgetCloseForm [name=closeNote]', 'ทดสอบ'); await ctrl2.p.click('#budgetCloseForm button[type=submit]'); await ctrl2.p.waitForTimeout(1200);
   ok(ctrl2.dialogs.some((x) => /^alert:ปิดงบไม่ได้/.test(x)) && !(await bud('tb')).closedAt, 'มีคำขอรอตรวจอยู่ → ปิดงบไม่ได้ (แจ้งเตือน ไม่บันทึก)');
 
   const allErrs = [].concat(ctrl.errs, biz.errs, biz2.errs, biz3.errs, ctrl2.errs);
