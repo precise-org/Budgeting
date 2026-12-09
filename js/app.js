@@ -1771,8 +1771,8 @@
       '<label class="input-wrap search">' + ICON_SEARCH + '<input id="fSearch" type="search" placeholder="ค้นหาชื่องบ รหัส หรือหน่วยงาน" aria-label="ค้นหา" value="' + esc(budgetFilter.q) + '"></label>' +
       selWrap('fDept', 'หน่วยงาน', opt('', 'หน่วยงาน: ทั้งหมด', budgetFilter.dept) + depts.map((d) => opt(d, 'หน่วยงาน: ' + deptLabel(d), budgetFilter.dept)).join('')) +
       selWrap('fType', 'ประเภทงบ', opt('', 'ประเภทงบ: ทั้งหมด', budgetFilter.type) + ['CAPEX', 'CBS'].map((t) => opt(t, 'ประเภทงบ: ' + TYPE_LABEL[t], budgetFilter.type)).join('')) +
-      selWrap('fState', 'สถานะงบ', opt('', 'สถานะ: ทั้งหมด', budgetFilter.state) + opt('notactive', 'สถานะ: ยังไม่เปิดใช้งบ (ทุกสถานะ)', budgetFilter.state) +
-        states.map((s2) => opt(s2, 'สถานะ: ' + BUDGET_STATE[s2], budgetFilter.state)).join('')) +
+      selWrap('fState', 'สถานะงบ', opt('', 'สถานะ: ทั้งหมด', budgetFilter.state) + opt('notactive', 'สถานะ: ยังไม่เปิดใช้งบ', budgetFilter.state) + // รวมทุกสถานะที่ยังไม่เปิดใช้ (ไม่แยกรายการ pending_open ซ้ำชื่อ)
+        states.filter((s2) => s2 !== 'pending_open').map((s2) => opt(s2, 'สถานะ: ' + BUDGET_STATE[s2], budgetFilter.state)).join('')) +
       '</div>' +
       '<div class="rr-table-scroll"><table class="rr-data-table budget-table" id="budgetTable"><thead><tr>' +
       cols.map(([k, label, cls]) => '<th class="' + (cls || '') + '"><button type="button" class="th-sort" data-sort="' + (sortKey[k] || k) + '">' + label + '<span class="sort-ind" aria-hidden="true">' + ICO.sort + '</span></button></th>').join('') +
