@@ -3,7 +3,7 @@
  *   - ปุ่ม "สรุปการใช้งบ" ที่หน้างบประมาณ · ตาราง บริษัท → หน่วยงาน → งบ · เฉพาะงบที่เปิดใช้แล้ว / ปิดงบ
  *   - เลือกบริษัท / หน่วยงานได้หลายรายการ · ตัวเลือกมาจากงบที่มีสิทธิ์ดูเท่านั้น
  *     ผู้คุมงบ = ทุกหน่วยงานในบริษัทที่ดูแล · Business = ทุกงบของหน่วยงานตัวเอง (v2_summary_load — หน้ารายการงบยังเห็นเฉพาะของตัวเอง)
- *   - รายการดำเนินการของงบ (กดขยาย): เปิดใช้งบ / ปรับเพิ่ม / ปรับลด / เบิกใช้ + คงเหลือสะสม · ใบเบิกของคนอื่นแบบย่อ
+ *   - รายการดำเนินการของงบ (แสดงใต้ทุกงบตลอด): เปิดใช้งบ / ปรับเพิ่ม / ปรับลด / เบิกใช้ + คงเหลือสะสม · ใบเบิกของคนอื่นแบบย่อ
  *   - ยอด: งบที่เปิดใช้ (ฉบับแรก) · การปรับปรุงงบ · งบที่ใช้ได้ · งบใช้แล้ว (ตัด + จอง) · คงเหลือ
  *   PGDATABASE=<db> node web_budgetsummary.js   (ฐานข้อมูลต้องรัน shim.sql + schema_v2_all.sql แล้ว)
  */
@@ -178,30 +178,25 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   const tg = (await rows(p)).find((r) => r.cells[0].startsWith('CPX-TG'));
   ok(tg && tg.cells[5] === '2,000.00' && tg.cells[6] === '38,000.00' && tg.cells[0].includes('1 รายการดำเนินการ') === false && tg.cells[0].includes('2 รายการดำเนินการ'), 'งบของ biz2: ยอดใช้แล้ว 2,000 (ใบเบิกแบบย่อ) · 2 รายการดำเนินการ: ' + JSON.stringify(tg && tg.cells));
 
-  // รายการดำเนินการของงบ (ซ่อนไว้ กดที่งบเพื่อขยาย)
-  ok(!(await ledRows(p, 'ta')).length, 'รายการดำเนินการซ่อนไว้ก่อน');
-  await p.click('#bsTable [data-bs-led="ta"]'); await p.waitForTimeout(150);
+  // รายการดำเนินการของงบ: แสดงใต้ทุกงบตลอด (ไม่ต้องกดขยาย)
+  ok(!(await p.$('[data-bs-led], [data-bs-ledall]')), 'ไม่มีปุ่มเปิด / ปิดรายการของงบ — รายการดำเนินการแสดงตลอด');
   const la = await ledRows(p, 'ta');
   ok(la.length === 3 && la[0][0].includes('เปิดใช้งบ') && la[0][2] === '50,000.00' && la[0][6] === '50,000.00'
     && la[1][0].includes('ปรับเพิ่มงบ') && la[1][0].includes('เพิ่มงบตามมติที่ 2') && la[1][3] === '+10,000.00' && la[1][6] === '60,000.00'
     && la[2][0].includes('REQ-rq1') && la[2][0].includes('ทดสอบ') && la[2][5] === '1,000.00' && la[2][6] === '59,000.00',
-    'กดงบ ta: เปิดใช้งบ 50,000 → ปรับเพิ่ม +10,000 → เบิก REQ-rq1 1,000 · คงเหลือสะสม 50,000 / 60,000 / 59,000: ' + JSON.stringify(la));
-  ok(await p.$eval('#bsTable [data-bs-led="ta"]', (x) => x.getAttribute('aria-expanded') === 'true'), 'ปุ่มขยายงบเปลี่ยนเป็น aria-expanded=true');
+    'งบ ta: เปิดใช้งบ 50,000 → ปรับเพิ่ม +10,000 → เบิก REQ-rq1 1,000 · คงเหลือสะสม 50,000 / 60,000 / 59,000: ' + JSON.stringify(la));
   ok(!!(await p.$('#bsTable tr.led-row[data-bud="ta"] a[href="#/request/rq1"]')), 'ใบเบิกของตัวเองกดไปหน้าใบเบิกได้');
-  await p.click('#bsTable [data-bs-led="tc"]'); await p.waitForTimeout(150);
   const lc = await ledRows(p, 'tc');
   ok(lc.length === 2 && lc[1][0].includes('ปรับลดงบ') && lc[1][3] === '-5,000.00' && lc[1][6] === '20,000.00', 'งบ tc: ปรับลด / โยกงบออก -5,000 · คงเหลือ 20,000: ' + JSON.stringify(lc));
-  await p.click('[data-bs-ledall]'); await p.waitForTimeout(150);
   const lg = await ledRows(p, 'tg');
   ok(lg.length === 2 && lg[1][0].includes('REQ-rq2') && lg[1][0].includes('ซื้อของ biz2') && lg[1][5] === '2,000.00' && lg[1][6] === '38,000.00'
-    && !(await p.$('#bsTable tr.led-row[data-bud="tg"] a[href^="#/request/"]')), 'ขยายทั้งหมด: งบ tg ของ biz2 เห็นใบเบิกแบบย่อ (เลขที่ / วัตถุประสงค์ / ยอด) ไม่มีลิงก์: ' + JSON.stringify(lg));
-  ok((await txt(p, '[data-bs-ledall]')) === 'ย่อรายการทั้งหมด', 'ปุ่มเปลี่ยนเป็น "ย่อรายการทั้งหมด"');
-  await p.click('[data-bs-ledall]'); await p.waitForTimeout(150);
-  ok(!(await ledRows(p, 'ta')).length && !(await ledRows(p, 'tg')).length, 'ย่อรายการทั้งหมดแล้วซ่อนทุกงบ');
-  if (process.env.SHOT) {
-    await p.click('#bsTable [data-bs-led="ta"]'); await p.click('#bsTable [data-bs-led="tg"]'); await p.waitForTimeout(150);
-    await p.screenshot({ path: path.join(process.env.SHOT, 'budget-summary-ledger.png'), fullPage: true });
-  }
+    && !(await p.$('#bsTable tr.led-row[data-bud="tg"] a[href^="#/request/"]')), 'งบ tg ของ biz2 เห็นใบเบิกแบบย่อ (เลขที่ / วัตถุประสงค์ / ยอด) ไม่มีลิงก์: ' + JSON.stringify(lg));
+  const deptH = await p.$eval('#bsTable tr.dept-row', (tr) => tr.getBoundingClientRect().height);
+  const budH = await p.$eval('#bsTable tr.bud-row', (tr) => tr.getBoundingClientRect().height);
+  ok(deptH < budH && deptH <= 44, 'แถวหน่วยงานเตี้ยกว่าแถวงบ (' + deptH + 'px)');
+  const tgl = await p.$eval('#bsTable [data-rp-toggle]', (x) => { const cs = getComputedStyle(x); return { w: x.offsetWidth, bw: cs.borderTopWidth, bg: cs.backgroundColor }; });
+  ok(tgl.w === 28 && tgl.bw === '0px' && /rgba\(0, 0, 0, 0\)|transparent/.test(tgl.bg), 'ปุ่มย่อ / ขยายบริษัทเป็นไอคอนไม่มีกรอบ: ' + JSON.stringify(tgl));
+  if (process.env.SHOT) await p.screenshot({ path: path.join(process.env.SHOT, 'budget-summary-ledger.png'), fullPage: true });
   ok(!biz.errs.length, 'Business: ไม่มี error: ' + biz.errs.join(' | '));
 
   const biz2 = await login('biz2@example.com');

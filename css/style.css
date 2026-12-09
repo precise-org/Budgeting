@@ -1172,15 +1172,18 @@ button.link { color: var(--brand); }
 .type-card .small-note { margin: var(--s-4) 0 0; padding-top: var(--s-3); border-top: 1px solid var(--line); }
 .rp-table td { vertical-align: middle; }
 .rp-table tr.co-row td { background: var(--paper); }
+.rp-table tr.dept-row td { padding-top: var(--s-2); padding-bottom: var(--s-2); }
 .rp-table tr.dept-row td:first-child { padding-left: 64px; }
 .rp-table tr.bud-row td:first-child { padding-left: 96px; }
 .rp-table tr.led-row td { padding-top: var(--s-2); padding-bottom: var(--s-2); font-size: var(--fs-sm); }
-.rp-table tr.led-row td:first-child { padding-left: 138px; }
+.rp-table tr.led-row td:first-child { padding-left: 120px; }
 .rp-table .num.is-ok { color: var(--ok); }
 .rp-table tfoot td { background: var(--surface-2); font-weight: 600; font-variant-numeric: tabular-nums; }
 .rp-table tfoot tr.rp-note td { background: var(--surface); font-weight: 400; font-size: var(--fs-xs); }
 .rp-name { display: flex; align-items: center; gap: var(--s-3); }
-.rp-toggle { min-width: 30px; transition: transform .15s; }
+.rp-toggle { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink-soft); cursor: pointer; transition: transform .15s, background-color .15s, color .15s; }
+.rp-toggle:hover { background: var(--brand-soft); color: var(--brand); }
+.rp-toggle:focus-visible { outline: 3px solid var(--brand-soft); outline-offset: 1px; color: var(--brand); }
 .rp-toggle[aria-expanded="false"] { transform: rotate(-90deg); }
 .rp-foot { display: flex; justify-content: space-between; flex-wrap: wrap; gap: var(--s-2) var(--s-4); font-size: var(--fs-xs); }
 .rp-banner { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--s-4); padding: var(--s-5) var(--s-6); background: var(--brand-soft); border: 1px solid var(--line); border-radius: var(--radius); }
@@ -1198,7 +1201,7 @@ button.link { color: var(--brand); }
   .type-vals { grid-template-columns: minmax(0, 1fr); }
   .rp-table tr.dept-row td:first-child { padding-left: var(--s-6); }
   .rp-table tr.bud-row td:first-child { padding-left: var(--s-7); }
-  .rp-table tr.led-row td:first-child { padding-left: calc(var(--s-7) + var(--s-6)); }
+  .rp-table tr.led-row td:first-child { padding-left: calc(var(--s-7) + var(--s-5)); }
 }
 
 /* ---- หน้าปรับปรุงงบ (#/adjust): การ์ดแท็บ โยก / เพิ่ม / ลดงบ + การ์ดสรุปด้านขวา + แผงประวัติ */
@@ -1405,7 +1408,6 @@ button.link { color: var(--brand); }
 .ico { flex: none; vertical-align: -3px; pointer-events: none; }
 .btn .ico { vertical-align: middle; }
 .btn.small:has(> .ico) { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
-.rp-toggle { padding: 0 var(--s-2); }
 .sort-ind { display: inline-flex; align-items: center; margin-left: 4px; color: var(--line-strong); }
 .th-sort.on .sort-ind { color: var(--brand); }
 .row-x { display: inline-grid; place-items: center; }
