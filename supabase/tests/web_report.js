@@ -125,7 +125,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   // Business: ไม่มีปุ่มส่งออก เห็นเฉพาะงบของตน
   const bz = await login('biz@example.com');
   await bz.go('#/dashboard?year=' + FY);
-  ok(!(await bz.p.$('.head-actions a[href="#/export"]')) && /เฉพาะงบของคุณ/.test(await bz.p.textContent('#app')), 'Business: ไม่มีปุ่มส่งออก · "เฉพาะงบของคุณ"');
+  ok(!(await bz.p.$('.head-actions a[href="#/export"]')) && /งบของคุณและของหน่วยงานเดียวกัน/.test(await bz.p.textContent("#app")), 'Business: ไม่มีปุ่มส่งออก · "งบของคุณและของหน่วยงานเดียวกัน" (v38)');
   ok(m.errs.length === 0 && bz.errs.length === 0, 'ไม่มี JS error (มือถือ / Business)');
   console.log(fail ? fail + ' FAILED' : 'WEB REPORT OK (' + pass + ')');
   await b.close(); if (fake.close) await fake.close();
