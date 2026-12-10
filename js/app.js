@@ -2566,11 +2566,12 @@
       '<div class="detail-layout"><div class="detail-main">' + historyCard(list, title) + '</div></div>';
   }
   /** แถบขั้นตอนของวงจรงบ (ชุดเดียวกับหน้าสร้างงบ) */
-  const stepperHtml = (labels, idx) => '<ol class="stepper stepper-' + labels.length + '">' + labels.map((label, i) =>
-    '<li class="' + (i < idx ? 'done' : i === idx ? 'current' : '') + '"><span>' + (i + 1) + '</span>' + label + '</li>').join('') + '</ol>';
-  function budgetStepper(b) {
+  /** กล่องขั้นตอน (การ์ดของตัวเอง ทุกหน้าเหมือนกัน) · note = ข้อความสถานะใต้แถบ (ถ้ามี) */
+  const stepperHtml = (labels, idx, note) => '<div class="card stepper-card"><ol class="stepper stepper-' + labels.length + '">' + labels.map((label, i) =>
+    '<li class="' + (i < idx ? 'done' : i === idx ? 'current' : '') + '"><span>' + (i + 1) + '</span><em>' + label + '</em></li>').join('') + '</ol>' + (note || '') + '</div>';
+  function budgetStepper(b, note) {
     const setup = !!b.setup;
-    return stepperHtml(setup ? FLOW_CTL : FLOW_BU, flowIndex(b, setup));
+    return stepperHtml(setup ? FLOW_CTL : FLOW_BU, flowIndex(b, setup), note);
   }
 
   function viewBudgetDetail(id) {
@@ -2656,7 +2657,7 @@
         open_returned: b.type === 'CBS' ? 'ผู้คุมงบส่ง Item กลับให้แก้ไข: ' + (b.returnReason || '') : 'ผู้คุมงบส่ง Memo กลับให้แก้ไข: ' + (b.returnReason || ''),
         cancelled: 'งบนี้ถูกยกเลิกแล้ว'
       }[state];
-      html += '<div class="card stepper-card">' + budgetStepper(b) + '<p class="' + (state === 'returned' || state === 'open_returned' ? 'neg' : 'muted') + '">' + esc(msg) + '</p></div>';
+      html += budgetStepper(b, '<p class="' + (state === 'returned' || state === 'open_returned' ? 'neg' : 'muted') + '">' + esc(msg) + '</p>');
     }
 
     // ---- ข้อมูลหลักแบบตาราง
