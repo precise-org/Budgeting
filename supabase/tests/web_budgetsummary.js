@@ -201,6 +201,15 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok(deptH < budH && deptH <= 44, 'แถวหน่วยงานเตี้ยกว่าแถวงบ (' + deptH + 'px)');
   const tgl = await p.$eval('#bsTable [data-rp-toggle]', (x) => { const cs = getComputedStyle(x); return { w: x.offsetWidth, bw: cs.borderTopWidth, bg: cs.backgroundColor }; });
   ok(tgl.w === 28 && tgl.bw === '0px' && /rgba\(0, 0, 0, 0\)|transparent/.test(tgl.bg), 'ปุ่มย่อ / ขยายบริษัทเป็นไอคอนไม่มีกรอบ: ' + JSON.stringify(tgl));
+  // ตัวกรองไม่ค้าง แต่หัวตารางค้างใต้แถบหัวเว็บตอนเลื่อน (หน้านี้เท่านั้น) — ที่จอ 1400
+  ok(await p.$eval('#bsFilters', (e) => getComputedStyle(e).position) === 'static', 'ตัวกรองหน้าสรุปไม่ค้างขอบบน');
+  ok(await p.$eval('#bsTable thead th', (e) => getComputedStyle(e).position) === 'sticky', 'หัวตารางหน้าสรุปเป็น sticky');
+  await p.evaluate(() => { document.querySelectorAll('#bsTable tbody').forEach((t) => t.insertAdjacentHTML('beforeend', t.innerHTML)); });   // เพิ่มแถวให้หน้ายาวพอเลื่อนได้
+  await p.evaluate(() => window.scrollTo(0, 400)); await p.waitForTimeout(300);
+  const stk = await p.evaluate(() => ({ th: document.querySelector('#bsTable thead th').getBoundingClientRect().top, top: document.querySelector('.topbar').getBoundingClientRect().bottom, f: document.getElementById('bsFilters').getBoundingClientRect().bottom, y: window.scrollY }));
+  ok(stk.y > 0 && Math.abs(stk.th - stk.top) <= 1 && stk.f < stk.top, 'เลื่อนลง: หัวตารางค้างใต้แถบหัวเว็บ ตัวกรองเลื่อนหายไป ' + JSON.stringify(stk));
+  if (process.env.SHOT) await p.screenshot({ path: path.join(process.env.SHOT, 'budget-summary-sticky.png') });
+  await p.evaluate(() => window.scrollTo(0, 0));
   if (process.env.SHOT) await p.screenshot({ path: path.join(process.env.SHOT, 'budget-summary-ledger.png'), fullPage: true });
   ok(!biz.errs.length, 'Business: ไม่มี error: ' + biz.errs.join(' | '));
 

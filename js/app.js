@@ -7016,7 +7016,7 @@
     }).join('');
     const t = bsSums(s.list);
     return cos.length
-      ? '<div class="rr-table-scroll"><table class="rr-data-table rp-table"><thead><tr><th>บริษัท / งบประมาณ</th><th class="num">จำนวนงบ</th><th class="num">งบที่เปิดใช้ทั้งหมด</th>' +
+      ? '<div class="rr-table-scroll bs-scroll"><table class="rr-data-table rp-table"><thead><tr><th>บริษัท / งบประมาณ</th><th class="num">จำนวนงบ</th><th class="num">งบที่เปิดใช้ทั้งหมด</th>' +
         '<th class="num">การปรับปรุงงบ</th><th class="num">งบที่ใช้ได้</th><th class="num">งบใช้แล้ว</th><th class="num">งบคงเหลือ</th></tr></thead>' + body +
         '<tfoot><tr><td>รวมทั้งหมด</td>' + cells(t, true) + '<td class="num is-ok">' + moneyCell(t.remaining) + '</td></tr>' +
         '<tr class="rp-note"><td colspan="7" class="muted">ยอดรายหน่วยงานรวมอยู่ในยอดบริษัทแล้ว ไม่ต้องบวกซ้ำ · งบใช้แล้ว = ตัดงบแล้ว + จองไว้ · รายการดำเนินการ: ช่องงบคงเหลือเป็นยอดคงเหลือสะสมหลังรายการนั้น</td></tr></tfoot></table></div>' +
@@ -7033,7 +7033,7 @@
       '<section class="card rp-filters cols-4" id="bsFilters">' +
       sel('year', 'ปีงบประมาณ', bsYearOpts(s)) + bsPick('cos', 'บริษัท') + bsPick('depts', 'หน่วยงาน') +
       sel('type', 'ประเภทงบ', [['all', 'ทั้งหมด']].concat(RP_TYPES.map(([k, n]) => [k, k === 'CBS' ? n + ' (' + OPEX_NOTE + ')' : n])).map(([v, t]) => opt(v, t, bsFilter.type)).join('')) + '</section>' +
-      '<section class="rr-panel rp-panel"><div class="rr-panel-head"><div><h2 class="rr-panel-title">สรุปงบตามบริษัท / หน่วยงาน</h2><div class="muted section-hint">วงเงินที่เปิดใช้ การปรับปรุงงบ ยอดที่ใช้แล้ว และยอดคงเหลือ · ใต้แต่ละงบคือรายการดำเนินการของงบนั้น</div></div></div>' +
+      '<section class="rr-panel rp-panel bs-panel"><div class="rr-panel-head"><div><h2 class="rr-panel-title">สรุปงบตามบริษัท / หน่วยงาน</h2><div class="muted section-hint">วงเงินที่เปิดใช้ การปรับปรุงงบ ยอดที่ใช้แล้ว และยอดคงเหลือ · ใต้แต่ละงบคือรายการดำเนินการของงบนั้น</div></div></div>' +
       '<div id="bsTable">' + (loading ? '<div class="empty">กำลังโหลดข้อมูล…</div>' : withBsDb(() => bsTable(s))) + '</div></section>';
   }
 
