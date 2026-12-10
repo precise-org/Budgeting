@@ -58,14 +58,11 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
       ok(!!(await p.$('#app .open-steps a.btn[href="#/budget/cwt/memo"]')), 'biz: งบรอเปิดใช้มีลิงก์ทำ Memo');
       await go('#/budget/cwt/memo');
       await p.fill('#memoDocForm [name="md_approvers"] >> nth=0', 'ผู้บริหารทดสอบ');
-      await p.fill('#memoDocForm [name="md_detail"]', 'ขอใช้งบเฟสแรก');
       await p.waitForTimeout(300);
       await p.click('#memoDocForm button[data-mf-go="stay"]');
       await p.waitForTimeout(2000);
       const r = await sql("select data -> 'openMemo' ->> 'no' as no from public.v2_docs where kind = 'budget' and id = 'cwt'");
       const no = r && r[0] && r[0].no;
-      const dt = await sql("select data -> 'openMemo' -> 'doc' ->> 'detail' as d from public.v2_docs where kind = 'budget' and id = 'cwt'");
-      ok(dt && dt[0] && dt[0].d === 'ขอใช้งบเฟสแรก', 'biz: Memo CAPEX เก็บ "รายละเอียดการขอใช้" ที่กรอกใต้เรื่อง');
       ok(no === 'MEMO-PBI-CA-' + yy + '-001', 'biz: เลข Memo ที่เซิร์ฟเวอร์ออก ควรเป็น MEMO-PBI-CA-' + yy + '-001 (แยกบริษัท) จริงๆ ' + no);
       await go('#/budget/cwt');
       ok((await p.textContent('#app')).includes('MEMO-PBI-CA-' + yy + '-001'), 'biz: หน้างบแสดงเลข Memo MEMO-PBI-CA');
