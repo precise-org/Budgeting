@@ -626,12 +626,12 @@ begin
       raise exception 'เปลี่ยนวงเงินงบที่เปิดใช้แล้วต้องผ่านการปรับงบ / ขอเพิ่มงบที่ผู้คุมงบยืนยัน' using errcode = '42501';
     end if;
 
-    -- งบที่เปิดใช้แล้ว: ผู้ที่ไม่ใช่ผู้คุมงบ (Business / ธุรการ / อื่นๆ) แก้ได้เฉพาะ Item (Item ย่อย · วงเงินรวมคุมด้านล่าง · GL คุมด้านล่าง) · Plan Cashflow · ประวัติ
+    -- งบที่เปิดใช้แล้ว: ผู้ที่ไม่ใช่ผู้คุมงบ (Business / ธุรการ / อื่นๆ) แก้ได้เฉพาะ Item (Item ย่อย · วงเงินรวมคุมด้านล่าง · GL คุมด้านล่าง) · Plan Cashflow · ประวัติ · ผู้ลงนามในใบสรุปขออนุมัติ (formSign)
     -- ชื่อ / รหัส / หน่วยงาน / บริษัท / ปี / ประเภท / วงเงินที่อนุมัติ (revisions) ฯลฯ ต้องผ่านผู้คุมงบ (ปรับงบ / ขอเพิ่มงบ)
     if st_o in ('active', 'closed') and st_n = st_o and not (can_manage or can_verify or can_adjust)
-       and (p_new - 'items' - 'history' - 'cashflow' - 'cashflowSkip' - 'cashflowAt' - 'cashflowBy' - 'updatedAt' - 'updatedBy')
-           is distinct from (p_old - 'items' - 'history' - 'cashflow' - 'cashflowSkip' - 'cashflowAt' - 'cashflowBy' - 'updatedAt' - 'updatedBy') then
-      raise exception 'แก้ชื่อ / ข้อมูลทั่วไปของงบที่เปิดใช้แล้วไม่ได้ — ทำได้เฉพาะเพิ่ม Item ย่อย / Plan Cashflow (เปลี่ยนวงเงินผ่านปรับงบ / ขอเพิ่มงบ)' using errcode = '42501';
+       and (p_new - 'items' - 'history' - 'cashflow' - 'cashflowSkip' - 'cashflowAt' - 'cashflowBy' - 'formSign' - 'updatedAt' - 'updatedBy')
+           is distinct from (p_old - 'items' - 'history' - 'cashflow' - 'cashflowSkip' - 'cashflowAt' - 'cashflowBy' - 'formSign' - 'updatedAt' - 'updatedBy') then
+      raise exception 'แก้ชื่อ / ข้อมูลทั่วไปของงบที่เปิดใช้แล้วไม่ได้ — ทำได้เฉพาะเพิ่ม Item ย่อย / Plan Cashflow / ผู้ลงนามในใบสรุป (เปลี่ยนวงเงินผ่านปรับงบ / ขอเพิ่มงบ)' using errcode = '42501';
     end if;
 
     -- Plan Cashflow: เดือนที่ผ่านมาแล้วแก้แผนไม่ได้ (เป็นยอดใช้จริงแล้ว) — ทุกบทบาท

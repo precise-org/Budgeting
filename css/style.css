@@ -756,6 +756,7 @@ th.req::after, .section-title.req::after, legend.req::after { content: " *"; col
 .memo-doc ol.memo-list small { color: #444; font-size: 13px; }
 .memo-doc li.memo-total { font-weight: 700; margin-top: var(--s-2); }
 .memo-doc table.memo-sum, .memo-doc table.memo-sign { width: 100%; border-collapse: collapse; margin: var(--s-3) 0; }
+.memo-doc table.memo-sign td { height: 2.6rem; } /* แถวผู้ลงนามที่ยังว่าง ต้องมีที่ให้เซ็นด้วยมือ */
 .memo-doc .memo-signoff { margin: var(--s-4) 0 var(--s-5) auto; width: 18rem; text-align: center; }
 .memo-doc .memo-sig-line { border-bottom: 1px dotted #000; height: 44px; margin: var(--s-2) 0; }
 @media print {

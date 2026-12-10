@@ -5228,19 +5228,89 @@
     });
   }
 
+  /**
+   * ผู้ลงนามท้ายใบสรุปขออนุมัติงบ — โครงเดียวกับผู้ลงนามใน Memo (ช่องผู้ลงนามเสนอ + ตารางลงนาม) แต่ไม่มีช่องติ๊กเห็นชอบ / อนุมัติ
+   * (ผลพิจารณาอยู่ในส่วน "ผลการพิจารณา" ด้านบนแล้ว) · เก็บที่ b.formSign = { signerName, signerTitle, reviewers[], approvers[] }
+   */
+  const FORM_SIGN_KEYS = ['signerName', 'signerTitle', 'reviewers', 'approvers'];
+  function formSignOf(b) {
+    const saved = b.formSign || {};
+    const def = { signerName: ownerLabel(b), signerTitle: '', reviewers: [''], approvers: [''] };
+    const out = {};
+    FORM_SIGN_KEYS.forEach((k) => { out[k] = saved[k] !== undefined ? saved[k] : def[k]; });
+    return out;
+  }
+  function formSignHtml(b, edit) {
+    const d = formSignOf(b);
+    const isCapex = b.type === 'CAPEX';
+    const inp = (k, ph, cls) => (edit ? '<input class="mf' + (cls ? ' ' + cls : '') + '" name="fs_' + k + '" value="' + esc(d[k]) + '" placeholder="' + esc(ph) + '" aria-label="' + esc(ph) + '">' : esc(d[k]));
+    const row = (k, x) => '<tr>' + (edit
+      ? '<td><div class="mf-row"><input class="mf" name="fs_' + k + '" value="' + esc(x) + '" placeholder="ชื่อ / ตำแหน่ง" aria-label="ชื่อ / ตำแหน่ง">' +
+        '<button type="button" class="btn small bad no-print" data-mf-del title="ลบแถว" aria-label="ลบแถว">' + ICO.close + '</button></div></td>'
+      : '<td>' + esc(x) + '</td>') + '<td></td><td></td></tr>';
+    const table = (k, title) => '<div class="memo-sign-block"><h2 class="memo-h">' + title + '</h2>' +
+      '<table class="memo-sign"><thead><tr><th>ชื่อ / ตำแหน่ง</th><th style="width:11rem">ลงนาม</th><th style="width:6rem">วันที่</th></tr></thead>' +
+      '<tbody data-mf-list="' + k + '">' + (d[k].length ? d[k] : ['']).map((x) => row(k, x)).join('') + '</tbody></table></div>' +
+      (edit ? '<button type="button" class="btn small no-print mf-add" data-mf-add="' + k + '">+ เพิ่มผู้ลงนาม</button>' : '');
+    const body = '<div class="memo-signoff"><div>ผู้ขออนุมัติ</div><div class="memo-sig-line"></div>' +
+      '<div>' + (edit ? '(' + inp('signerName', 'ชื่อผู้ขออนุมัติ', 'mf-center') + ')' : '(' + inp('signerName') + ')') + '</div><div>' + inp('signerTitle', 'ตำแหน่ง', 'mf-center') + '</div></div>' +
+      table('reviewers', 'ผู้บังคับบัญชา') + table('approvers', isCapex ? 'ประธานที่ประชุม' : 'ผู้บริหารผู้อนุมัติ');
+    return '<div class="memo-doc' + (edit ? ' memo-edit' : '') + '">' +
+      (edit ? '<form id="formSignForm" data-id="' + esc(b.id) + '">' + body +
+        '<div class="actions no-print"><button type="submit" class="btn primary">บันทึก</button><a class="btn" href="#/budget/' + b.id + '/form">ยกเลิก</a>' +
+        '<button type="button" class="btn small" id="formSignReset">ใช้ค่าเริ่มต้น</button></div></form>' : body) + '</div>';
+  }
+  function bindFormSign() {
+    const form = document.getElementById('formSignForm');
+    if (!form) return;
+    const b = budgetById(form.dataset.id);
+    if (!b || !actsFor(b)) return;
+    form.addEventListener('click', (e) => {
+      const add = e.target.closest('[data-mf-add]');
+      if (add) {
+        const k = add.dataset.mfAdd;
+        const tb = form.querySelector('[data-mf-list="' + k + '"]');
+        tb.insertAdjacentHTML('beforeend', '<tr><td><div class="mf-row"><input class="mf" name="fs_' + k + '" placeholder="ชื่อ / ตำแหน่ง" aria-label="ชื่อ / ตำแหน่ง">' +
+          '<button type="button" class="btn small bad no-print" data-mf-del title="ลบแถว" aria-label="ลบแถว">' + ICO.close + '</button></div></td><td></td><td></td></tr>');
+        tb.lastElementChild.querySelector('input').focus();
+      }
+      if (e.target.closest('[data-mf-del]')) e.target.closest('tr').remove();
+    });
+    const reset = document.getElementById('formSignReset');
+    if (reset) reset.addEventListener('click', () => {
+      if (!confirm('ล้างผู้ลงนามที่แก้ไว้ แล้วใช้ค่าเริ่มต้น?')) return;
+      delete b.formSign;
+      save();
+      go('#/budget/' + b.id + '/form');
+    });
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = (k) => (form.elements['fs_' + k] ? form.elements['fs_' + k].value.trim() : '');
+      const list = (k) => Array.from(form.querySelectorAll('[name="fs_' + k + '"]')).map((x) => x.value.trim()).filter(Boolean);
+      b.formSign = { signerName: val('signerName'), signerTitle: val('signerTitle'), reviewers: list('reviewers'), approvers: list('approvers') };
+      addHistory(b, 'แก้ไขผู้ลงนามในใบสรุปขออนุมัติงบ', '', '');
+      save();
+      setFlash('success', 'บันทึกผู้ลงนามแล้ว');
+      go('#/budget/' + b.id + '/form');
+    });
+  }
+
   /** แบบฟอร์มขออนุมัติงบสำหรับเข้าที่ประชุม (ฟอร์มชั่วคราว รอแบบฟอร์มจริงจากทีมผู้ใช้) */
-  function viewBudgetRequestForm(id) {
+  function viewBudgetRequestForm(id, params) {
     const b = budgetById(id);
     if (!b) return notFound();
     const isCapex = b.type === 'CAPEX';
+    const edit = !!(params && params.get('edit')) && actsFor(b);
     const tr = (k, v) => '<tr><th style="width:30%">' + k + '</th><td>' + v + '</td></tr>';
     const rows = b.structure === 'project'
       ? '<tr><td>1</td><td>งบรวมทั้งโครงการ (ยังไม่แยกรายการย่อย)</td><td class="num">-</td><td class="num">-</td><td class="num">' + money(budgetTotal(b)) + '</td></tr>'
       : ledgerItems(b).map((i, n) => '<tr><td>' + (n + 1) + '</td><td>' + esc(i.code + ' ' + i.name) + (i.qty ? '<div class="muted">' + esc(i.qty + ' ' + (i.unit || '')) + '</div>' : '') +
         '</td><td class="num">' + money(i.amount) + '</td><td class="num">' + money(i.vat || 0) + '</td><td class="num">' + money(itemTotal(i)) + '</td></tr>').join('');
-    return '<div class="actions no-print" style="margin:0 0 1rem"><button class="btn primary" onclick="window.print()">ดาวน์โหลด / พิมพ์ (บันทึกเป็น PDF)</button>' +
-      '<a class="btn" href="#/budget/' + b.id + '">กลับไปที่งบ</a></div>' +
-      '<div class="alert info no-print">กด "ดาวน์โหลด / พิมพ์" แล้วเลือก "บันทึกเป็น PDF" ในหน้าต่างพิมพ์ — นำไฟล์ไปแนบประกอบการขออนุมัติ' + (isCapex ? ' / วาระที่ประชุม' : '') + '</div>' +
+    const bar = edit ? '' : '<div class="actions no-print" style="margin:0 0 1rem"><button class="btn primary" onclick="window.print()">ดาวน์โหลด / พิมพ์ (บันทึกเป็น PDF)</button>' +
+      (actsFor(b) ? '<a class="btn" href="#/budget/' + b.id + '/form?edit=1">แก้ไขผู้ลงนาม</a>' : '') +
+      '<a class="btn" href="#/budget/' + b.id + '">กลับไปที่งบ</a></div>';
+    return bar +
+      (edit ? '<div class="alert info no-print">แก้ชื่อ / ตำแหน่งผู้ลงนามท้ายเอกสาร (เพิ่ม / ลบแถวได้) แล้วกด "บันทึก" — ผลการพิจารณาของที่ประชุมกรอกด้วยมือในส่วนด้านบน</div>' : '<div class="alert info no-print">กด "ดาวน์โหลด / พิมพ์" แล้วเลือก "บันทึกเป็น PDF" ในหน้าต่างพิมพ์ — นำไฟล์ไปแนบประกอบการขออนุมัติ' + (isCapex ? ' / วาระที่ประชุม' : '') + '</div>') +
       '<article class="doc"><header><div><h1>' + esc(companyMap()[b.company] || b.company) + '</h1><div class="doc-sub">' + (isCapex ? 'สรุปรายการที่ขออนุมัติงบประมาณ ' : 'สรุปรายการที่ขออนุมัติงบประมาณ (เสนอผู้บริหาร) ') +
       (isCapex ? '(งบลงทุน CAPEX)' : '(งบดำเนินงาน OPEX)') + '</div></div><div class="docno">ปีงบประมาณ <strong>' + esc(b.fiscalYear) + '</strong><br>พิมพ์วันที่ ' + fmtDay(new Date().toISOString()) + '</div></header>' +
       '<div class="section"><table><tbody>' + tr('รหัสโครงการ', esc(b.code)) + tr('ชื่อโครงการ', esc(b.name)) + tr('หน่วยงาน', esc(deptLabel(b.department))) +
@@ -5250,7 +5320,7 @@
       '<div class="section"><h2>' + apprOf(b.type).result + '</h2><table><tbody>' +
       tr(isCapex ? 'มติ' : 'ผลการพิจารณา', '☐ อนุมัติเต็มจำนวน &nbsp; ☐ อนุมัติบางส่วน จำนวน ........................ บาท &nbsp; ☐ ไม่อนุมัติ') +
       tr(isCapex ? 'ครั้งที่ / วันที่ประชุม' : 'วันที่อนุมัติ', '.......................................') + tr('หมายเหตุ', '<br><br>') + '</tbody></table></div>' +
-      '<div class="signs"><div><div class="line"></div>ผู้ขออนุมัติ<br>' + esc(ownerLabel(b)) + '</div><div><div class="line"></div>ผู้บังคับบัญชา</div><div><div class="line"></div>' + (isCapex ? 'ประธานที่ประชุม' : 'ผู้บริหารผู้อนุมัติ') + '</div></div>' +
+      formSignHtml(b, edit) +
       '</article>';
   }
 
@@ -9251,7 +9321,7 @@
     else if (parts[0] === 'budget' && parts[1] === 'import') html = viewImport();
     else if (parts[0] === 'budget' && parts[2] === 'memo') html = viewOpenMemo(parts[1], params);
     else if (parts[0] === 'budget' && parts[2] === 'edit') html = viewBudgetForm(parts[1]);
-    else if (parts[0] === 'budget' && parts[2] === 'form') html = viewBudgetRequestForm(parts[1]);
+    else if (parts[0] === 'budget' && parts[2] === 'form') html = viewBudgetRequestForm(parts[1], params);
     else if (parts[0] === 'budget' && parts[2] === 'items') html = viewSubItems(parts[1]);
     else if (parts[0] === 'budget' && parts[2] === 'close') html = viewBudgetClose(parts[1]);
     else if (parts[0] === 'budget' && parts[2] === 'cashflow') html = viewCashflow(parts[1]);
@@ -9303,6 +9373,7 @@
     bindSubItems();
     bindBudgetClose();
     bindMemoDoc();
+    bindFormSign();
     bindCashflow();
     bindBreakdown();
     bindOpenPick();
