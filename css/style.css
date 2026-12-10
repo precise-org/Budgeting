@@ -110,7 +110,8 @@ strong { font-weight: 600; }
 .icon-btn:hover { background: var(--surface-2); }
 .user-menu { position: relative; margin-left: auto; }
 .bell-menu { margin-left: auto; }
-.bell-menu + .user-menu { margin-left: 0; }
+/* ซ่อนกระดิ่งอยู่ (hidden) ต้องไม่ตัด margin-left:auto ของเมนูผู้ใช้ ไม่งั้น Profile ไปติดชื่อระบบ */
+.bell-menu:not([hidden]) + .user-menu { margin-left: 0; }
 .user-btn {
   display: flex; align-items: center; gap: var(--s-3); padding: var(--s-1) var(--s-2); border: 0; border-radius: var(--radius-sm);
   background: none; font: inherit; color: var(--text); cursor: pointer; text-align: left;
@@ -641,9 +642,11 @@ body.busy button, body.busy .btn { pointer-events: none; opacity: .7; }
 .alert.small { padding: var(--s-2) var(--s-3); font-size: var(--fs-sm); }
 .alert small { color: inherit; opacity: .85; }
 
-.stepper-card p { margin: var(--s-3) 0 0; font-size: var(--fs-sm); }
+.stepper-card { margin-bottom: var(--s-5); }
+.stepper-card p { margin: var(--s-4) 0 0; padding-top: var(--s-3); border-top: 1px solid var(--line); font-size: var(--fs-sm); }
 .stepper { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-2); counter-reset: none; }
-.stepper li { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--s-1); text-align: center; font-size: var(--fs-xs); color: var(--muted); line-height: 1.4; }
+.stepper li { position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--s-2); text-align: center; font-size: var(--fs-sm); color: var(--muted); line-height: 1.4; }
+.stepper li em { font-style: normal; padding: 0 var(--s-2); }
 .stepper li span {
   display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%;
   border: 2px solid var(--border-strong); background: var(--surface); font-weight: 600; color: var(--muted); position: relative; z-index: 1;
@@ -666,7 +669,6 @@ td .files li { padding: var(--s-1) var(--s-2); }
 
 .choice.choice-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .field .file-btn { align-self: flex-start; width: auto; margin-top: var(--s-2); }
-.stepper-card { margin-bottom: var(--s-5); }
 .evidence-card { margin-bottom: var(--s-5); }
 .files + .file-btn, .small-note + .file-btn { margin-top: var(--s-2); }
 
@@ -685,7 +687,8 @@ td .files li { padding: var(--s-1) var(--s-2); }
 .new-item input { flex: 1; min-width: 0; }
 
 @media (max-width: 600px) {
-  .stepper li { font-size: 11px; }
+  .stepper li { font-size: var(--fs-xs); }
+  .stepper-card { padding: var(--s-3) var(--s-4); }
   .stepper li:not(:last-child)::after { left: calc(50% + 16px); right: calc(-50% + 16px); }
   .cut-summary { grid-template-columns: 1fr; }
   .choice.choice-4 { grid-template-columns: 1fr; }
@@ -1323,7 +1326,7 @@ button.link { color: var(--brand); }
 .gov-set .out.left { justify-content: flex-start; }
 .group-pick > .group-title { flex: 0 1 360px; min-width: 0; }
 /* ---- หน้าสร้างงบประมาณ */
-.stepper.stepper-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: var(--s-4); }
+.stepper.stepper-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .type-pick { margin: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: 0 1 360px; }
 .type-pick .choice-opt { padding: var(--s-2) var(--s-3); }
 .budget-form .section-head { align-items: flex-start; flex-wrap: wrap; }

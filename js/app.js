@@ -2566,11 +2566,12 @@
       '<div class="detail-layout"><div class="detail-main">' + historyCard(list, title) + '</div></div>';
   }
   /** แถบขั้นตอนของวงจรงบ (ชุดเดียวกับหน้าสร้างงบ) */
-  const stepperHtml = (labels, idx) => '<ol class="stepper stepper-' + labels.length + '">' + labels.map((label, i) =>
-    '<li class="' + (i < idx ? 'done' : i === idx ? 'current' : '') + '"><span>' + (i + 1) + '</span>' + label + '</li>').join('') + '</ol>';
-  function budgetStepper(b) {
+  /** กล่องขั้นตอน (การ์ดของตัวเอง ทุกหน้าเหมือนกัน) · note = ข้อความสถานะใต้แถบ (ถ้ามี) */
+  const stepperHtml = (labels, idx, note) => '<div class="card stepper-card"><ol class="stepper stepper-' + labels.length + '">' + labels.map((label, i) =>
+    '<li class="' + (i < idx ? 'done' : i === idx ? 'current' : '') + '"><span>' + (i + 1) + '</span><em>' + label + '</em></li>').join('') + '</ol>' + (note || '') + '</div>';
+  function budgetStepper(b, note) {
     const setup = !!b.setup;
-    return stepperHtml(setup ? FLOW_CTL : FLOW_BU, flowIndex(b, setup));
+    return stepperHtml(setup ? FLOW_CTL : FLOW_BU, flowIndex(b, setup), note);
   }
 
   function viewBudgetDetail(id) {
@@ -2656,7 +2657,7 @@
         open_returned: b.type === 'CBS' ? 'ผู้คุมงบส่ง Item กลับให้แก้ไข: ' + (b.returnReason || '') : 'ผู้คุมงบส่ง Memo กลับให้แก้ไข: ' + (b.returnReason || ''),
         cancelled: 'งบนี้ถูกยกเลิกแล้ว'
       }[state];
-      html += '<div class="card stepper-card">' + budgetStepper(b) + '<p class="' + (state === 'returned' || state === 'open_returned' ? 'neg' : 'muted') + '">' + esc(msg) + '</p></div>';
+      html += budgetStepper(b, '<p class="' + (state === 'returned' || state === 'open_returned' ? 'neg' : 'muted') + '">' + esc(msg) + '</p>');
     }
 
     // ---- ข้อมูลหลักแบบตาราง
@@ -3863,8 +3864,8 @@
       '<td><input name="siAmount" type="number" min="0" step="0.01" class="right" value="' + esc(it.amount || '') + '" placeholder="ไม่กำหนด" aria-label="วงเงินก่อน VAT เว้นว่าง = ไม่กำหนด"></td>' +
       '<td class="center"><input name="siVat" type="checkbox"' + (Number(it.vat) > 0 ? ' checked' : '') + ' aria-label="VAT 7%"></td>' +
       '<td><input name="siGl" value="' + esc(it.glCode || '') + '" aria-label="GL Code"></td>' +
-      '<td class="nowrap">' + (lv === 1 ? '<button type="button" class="btn small" data-add-child title="เพิ่ม Item ย่อยระดับถัดไป (เช่น 1.1.1)">+ ย่อย</button> ' : '') +
-      (locked ? '<span class="muted" title="มีการขอใช้แล้ว ลบไม่ได้" aria-label="มีการขอใช้แล้ว ลบไม่ได้">' + ICO.lock + '</span>' : '<button type="button" class="btn small bad" data-remove-sub title="ลบ" aria-label="ลบ">' + ICO.close + '</button>') + '</td></tr>';
+      '<td><div class="item-acts">' + (lv === 1 ? '<button type="button" class="btn small" data-add-child title="เพิ่ม Item ย่อยระดับถัดไป (เช่น 1.1.1)">+ ย่อย</button>' : '') +
+      (locked ? '<span class="muted" title="มีการขอใช้แล้ว ลบไม่ได้" aria-label="มีการขอใช้แล้ว ลบไม่ได้">' + ICO.lock + '</span>' : '<button type="button" class="btn small bad" data-remove-sub title="ลบ" aria-label="ลบ">' + ICO.close + '</button>') + '</div></td></tr>';
   }
 
   /**
@@ -4064,7 +4065,7 @@
         '<div class="muted section-hint">วงเงิน Item หลัก <strong>' + money(itemTotal(m)) + '</strong> บาท · จัดสรรให้ Item ย่อยแล้ว <strong data-alloc>0.00</strong> · ยังไม่จัดสรร <strong data-free>0.00</strong></div></div>' +
         '<button type="button" class="btn" data-add-sub="' + esc(m.id) + '">+ เพิ่ม Item ย่อย</button></div>' +
         '<div class="table-wrap"><table class="edit-table"><thead><tr><th style="width:8.5rem">รหัส</th><th style="min-width:12rem">รายการ</th><th style="width:6rem">จำนวน</th><th style="width:5.5rem">หน่วย</th>' +
-        '<th class="num" style="width:9rem">วงเงินก่อน VAT</th><th style="width:4rem">VAT 7%</th><th style="width:7rem">GL Code <small class="muted">(ไม่บังคับ)</small></th><th style="width:6.5rem"></th></tr></thead>' +
+        '<th class="num" style="width:9rem">วงเงินก่อน VAT</th><th style="width:4rem">VAT 7%</th><th style="width:7rem">GL Code <small class="muted">(ไม่บังคับ)</small></th><th style="width:8rem"></th></tr></thead>' +
         '<tbody>' + subs.map((x) => subItemRow(b, x, itemInUse(b, x))).join('') + '</tbody></table></div>' +
         '</section>';
     }).join('');
