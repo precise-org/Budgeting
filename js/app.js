@@ -2019,11 +2019,15 @@
   /** แถวรายการย่อย (CAPEX / OPEX แบบเดียวกัน): รหัส · ชื่อ · วงเงิน (รวม VAT) — เก็บ GL เดิมไว้ในแถว */
   function itemRow(it) {
     const total = it.amount === '' || it.amount === undefined || it.amount === null ? '' : round2(Number(it.amount || 0) + Number(it.vat || 0));
-    return '<tr data-item-id="' + esc(it.id || '') + '" data-gl="' + esc(it.glCode || '') + '" data-gl-name="' + esc(it.glName || '') + '">' +
+    const lv = it.code ? Math.min(2, String(it.code).split('.').length - 1) : 0; // OPEX: ระดับของแถวตามรหัส (0 = Item หลัก · 1 = 1.1 · 2 = 1.1.1)
+    // Item ย่อยที่มีรายละเอียดจากหน้า จัดการ Item ย่อย (จำนวน / หน่วย / VAT) เก็บไว้ในแถว ไม่ให้หายตอนบันทึกฟอร์มนี้
+    return '<tr data-item-id="' + esc(it.id || '') + '" data-gl="' + esc(it.glCode || '') + '" data-gl-name="' + esc(it.glName || '') + '" data-qty="' + esc(it.qty === undefined ? '' : it.qty) +
+      '" data-unit="' + esc(it.unit || '') + '" data-vat="' + esc(Number(it.vat || 0)) + '" data-total="' + esc(total) + '" class="lv' + lv + '">' +
       '<td><input name="itCode" value="' + esc(it.code || '') + '" placeholder="เช่น 1 หรือ 2026-01-XX001" aria-label="รหัสรายการย่อย"></td>' +
       '<td><input name="itName" value="' + esc(it.name || '') + '" placeholder="เช่น ค่าแรงดูแลกล้า" aria-label="ชื่อรายการ"></td>' +
       '<td><input name="itAmount" type="number" min="0" step="0.01" class="right" placeholder="0.00" value="' + esc(total === 0 ? '' : total) + '" aria-label="วงเงิน (รวม VAT)"></td>' +
-      '<td class="center"><button type="button" class="row-x" data-remove-item title="ลบรายการ" aria-label="ลบรายการ">' + ICO.close + '</button></td></tr>';
+      '<td class="center nowrap"><button type="button" class="btn small" data-add-sub-row data-for="CBS" title="เพิ่ม Item ย่อย (เช่น 1.1)">+ ย่อย</button> ' +
+      '<button type="button" class="row-x" data-remove-item title="ลบรายการ" aria-label="ลบรายการ">' + ICO.close + '</button></td></tr>';
   }
 
   /**
@@ -2072,7 +2076,7 @@
     });
     const structure = setup ? (v.structure || 'items') : 'items'; // Business / ธุรการ: แยก Item เสมอ — งบรวมเป็นของผู้คุมงบ (ต้องแตกเป็น Item ก่อนเปิดใช้)
     const projItem = structure === 'project' && v.items[0] ? v.items[0] : {};
-    const rows = structure !== 'project' && v.items.length ? mainItems(v) : [{}];
+    const rows = structure !== 'project' && v.items.length ? (b && v.type === 'CBS' ? sortedItems(v).filter((it) => depth(it) <= 2) : mainItems(v)) : [{}];
     const requesters = USERS.filter(canRequestUser); // ธุรการที่แท็กแล้วเลือกได้เฉพาะ Business ที่ถูกแท็ก (ยังไม่แท็ก = ทุกคนในบริษัท)
     const field = (label, inner, extra) => '<label class="field"' + (extra || '') + '><span>' + label + '</span>' + inner + '</label>';
     const select = (name, inner, attrs) => '<div class="select-wrap"><select name="' + name + '"' + (attrs || '') + '>' + inner + '</select></div>';
@@ -2136,7 +2140,7 @@
       '<button type="button" class="link-add" data-add-row>+ เพิ่มรายการย่อย</button>' +
       '<div class="table-wrap group-sum"><table class="edit-table group-table item-table"><colgroup><col class="c-code"><col><col class="c-amt"><col class="c-del"></colgroup>' +
       '<tbody><tr><td colspan="2" class="right"><strong>รวม</strong></td><td class="num"><strong id="itemsTotal">0.00</strong></td><td></td></tr></tbody></table></div></div>' +
-      '<p class="muted small-note" data-for="CBS">OPEX: รหัส Item หลักไม่มีจุด (1, 2, 3 …) · Item ย่อย (1.1) เพิ่มได้หลังเปิดใช้งบ · GL Code ฝ่ายบัญชีใส่ภายหลัง</p></div>' +
+      '<p class="muted small-note" data-for="CBS">OPEX: รหัส Item หลักไม่มีจุด (1, 2, 3 …) · กด + ย่อย เพื่อแตก Item ย่อย (1.1 → 1.1.1) ได้เลยตั้งแต่ขออนุมัติ — วงเงินรวมของ Item ย่อยต้องไม่เกิน Item หลัก (เว้นวงเงินว่าง = ใช้วงเงินของ Item แม่) · จำนวน / หน่วย / VAT ของ Item ย่อยแก้ได้ที่ จัดการ Item ย่อย หลังเปิดใช้งบ · GL Code ฝ่ายบัญชีใส่ภายหลัง</p></div>' +
       '<div class="row" data-structure="project">' +
       field('วงเงิน (รวม VAT)', '<input name="projAmount" type="number" min="0" step="0.01" class="right" placeholder="0.00" value="' + esc(projItem.amount === undefined ? '' : round2(Number(projItem.amount || 0) + Number(projItem.vat || 0)) || '') + '">') +
       '</div></section>';
@@ -2185,8 +2189,8 @@
       if (!rows.length) m.push('รายการย่อยอย่างน้อย 1 รายการ');
       else {
         if (rows.some((r) => !r.code || !r.name)) m.push('รหัสและชื่อรายการทุกแถว');
-        if (rows.some((r) => !(r.amount > 0))) m.push('วงเงินทุกรายการ');
-        if (type === 'CBS' && rows.some((r) => r.dotted)) m.push('รหัส Item หลักต้องไม่มีจุด (Item ย่อยเพิ่มภายหลัง)');
+        // OPEX: Item ย่อย (รหัสมีจุด) เว้นวงเงินว่างได้ = ใช้วงเงินของ Item แม่ · Item หลักต้องมีวงเงิน
+        if (rows.some((r) => !(r.amount > 0) && !(type === 'CBS' && r.dotted))) m.push('วงเงินทุกรายการ');
       }
     }
     return m;
@@ -2266,19 +2270,29 @@
     // CAPEX / OPEX: แยกรายการ หรือ งบรวมทั้งโครงการ (ของบโดยยังไม่มีรายละเอียด Item)
     const curStructure = () => (form.querySelector('[name="structure"]:checked') || {}).value || 'items';
     const tbody = document.getElementById('itemRows');
+    let itemsSubs = 0;
     const recalc = () => {
       let sum = 0;
       let n = 0;
+      let subs = 0;
       Array.from(tbody.rows).forEach((tr) => {
-        sum += Number(tr.querySelector('[name="itAmount"]').value || 0);
-        if (tr.querySelector('[name="itCode"]').value.trim() || tr.querySelector('[name="itName"]').value.trim()) n += 1;
+        const code = tr.querySelector('[name="itCode"]').value.trim();
+        const sub = curType() === 'CBS' && code.includes('.');
+        if (sub) subs += 1; else sum += Number(tr.querySelector('[name="itAmount"]').value || 0); // OPEX: ยอดรวม = Item หลักเท่านั้น (Item ย่อยเป็นการแตกวงเงินของ Item หลัก)
+        if (code || tr.querySelector('[name="itName"]').value.trim()) n += (sub ? 0 : 1);
+        const lv = curType() === 'CBS' && code ? Math.min(2, code.split('.').length - 1) : 0;
+        tr.className = 'lv' + lv;
+        tr.dataset.level = lv;
+        const addBtn = tr.querySelector('[data-add-sub-row]');
+        if (addBtn) addBtn.hidden = curType() !== 'CBS' || lv >= 2; // เฉพาะ OPEX · ลึกสุด 3 ระดับ
       });
+      itemsSubs = subs;
       document.getElementById('itemsTotal').textContent = money(sum);
       const project = curStructure() === 'project';
       document.getElementById('govTotal').textContent = money(project ? Number(form.elements.projAmount.value || 0) : sum);
       document.getElementById('sumType').textContent = TYPE_SHORT[curType()];
       document.getElementById('sumYear').textContent = form.elements.fiscalYear.value || '-';
-      document.getElementById('sumItems').textContent = project ? 'งบรวมทั้งโครงการ' : n + ' รายการ';
+      document.getElementById('sumItems').textContent = project ? 'งบรวมทั้งโครงการ' : n + ' รายการ' + (itemsSubs ? ' (+ Item ย่อย ' + itemsSubs + ')' : '');
     };
     const sync = () => {
       const t = curType();
@@ -2295,15 +2309,35 @@
     form.addEventListener('change', recalc);
     form.addEventListener('click', (e) => {
       if (e.target.closest('[data-remove-item]')) {
-        if (tbody.rows.length > 1) e.target.closest('tr').remove();
+        const tr = e.target.closest('tr');
+        const code = tr.querySelector('[name="itCode"]').value.trim();
+        const kids = curType() === 'CBS' && code ? Array.from(tbody.rows).filter((x) => x !== tr && x.querySelector('[name="itCode"]').value.trim().startsWith(code + '.')) : [];
+        if (kids.length && !confirm('ลบ ' + code + ' พร้อม Item ย่อยข้างใต้อีก ' + kids.length + ' รายการ?')) return;
+        kids.forEach((x) => x.remove());
+        if (tbody.rows.length > 1) tr.remove();
         else tbody.rows[0].querySelectorAll('input').forEach((el) => { el.value = ''; });
+        recalc();
+      }
+      const addSub = e.target.closest('[data-add-sub-row]');
+      if (addSub) {
+        // OPEX: แทรก Item ย่อยต่อท้ายกลุ่มของ Item นี้ — รหัสถัดไปเสนอให้ (1 → 1.1 · 1.1 → 1.1.1) · ลึกสุด 3 ระดับ
+        const tr = addSub.closest('tr');
+        const pcode = tr.querySelector('[name="itCode"]').value.trim();
+        if (!pcode) { alert('กรอกรหัส Item ก่อนเพิ่ม Item ย่อย'); return; }
+        if (pcode.split('.').length >= 3) { alert('Item ย่อยลึกได้สูงสุด 3 ระดับ (เช่น 1.1.1)'); return; }
+        const codes = Array.from(tbody.rows).map((x) => x.querySelector('[name="itCode"]').value.trim());
+        const nums = codes.filter((c) => c.startsWith(pcode + '.') && c.split('.').length === pcode.split('.').length + 1).map((c) => Number(c.split('.').pop())).filter((x) => !isNaN(x));
+        let after = tr;
+        Array.from(tbody.rows).forEach((x) => { if (x.querySelector('[name="itCode"]').value.trim().startsWith(pcode + '.')) after = x; });
+        after.insertAdjacentHTML('afterend', itemRow({ code: pcode + '.' + ((nums.length ? Math.max.apply(null, nums) : 0) + 1), name: '', amount: '' }));
+        after.nextElementSibling.querySelector('[name="itName"]').focus();
         recalc();
       }
       if (e.target.closest('[data-add-row]')) {
         // OPEX: เสนอรหัสถัดไปจากแถวสุดท้าย เช่น 3 → 4
         let code = '';
-        const last = tbody.rows.length ? tbody.rows[tbody.rows.length - 1].querySelector('[name="itCode"]').value.trim() : '';
-        if (curType() === 'CBS' && /^\d+$/.test(last)) code = String(Number(last) + 1);
+        const mainCodes = Array.from(tbody.rows).map((x) => x.querySelector('[name="itCode"]').value.trim()).filter((c) => /^\d+$/.test(c)).map(Number);
+        if (curType() === 'CBS' && mainCodes.length) code = String(Math.max.apply(null, mainCodes) + 1);
         tbody.insertAdjacentHTML('beforeend', itemRow({ code, name: '', amount: '' }));
         tbody.rows[tbody.rows.length - 1].querySelector(code ? '[name="itName"]' : '[name="itCode"]').focus();
         recalc();
@@ -2340,6 +2374,14 @@
         if (type !== 'CAPEX') {
           // วงเงินกรอกรวม VAT · Item หลักไม่มีจำนวน / หน่วย (กรอกที่ Item ย่อย) · GL เดิมเก็บไว้ (ฝ่ายบัญชีใส่ / แก้ได้ที่หน้า GL)
           Object.assign(it, { qty: '', unit: '', vat: 0, glCode: tr.dataset.gl || '', glName: tr.dataset.glName || '' });
+          if (type === 'CBS' && it.code.includes('.')) {
+            // Item ย่อย: เก็บจำนวน / หน่วยเดิม · ถ้าไม่ได้แก้วงเงิน เก็บการแยก VAT เดิมไว้ (กรอกใหม่ = รวม VAT)
+            const q = tr.dataset.qty;
+            it.qty = q === '' || q === undefined ? '' : Number(q);
+            it.unit = tr.dataset.unit || '';
+            const oldVat = Number(tr.dataset.vat || 0);
+            if (oldVat > 0 && tr.dataset.total !== '' && round2(tr.dataset.total) === it.amount) { it.vat = oldVat; it.amount = round2(it.amount - oldVat); }
+          }
         }
         return it;
       }).filter((it) => it.code || it.name || it.amount);
@@ -2357,22 +2399,27 @@
       if (dup.length) errors.push('รหัสรายการซ้ำ: ' + uniq(dup).join(', '));
       const draft = { type, items };
       if (type === 'CBS') {
-        if (structure === 'items' && items.some((it) => String(it.code).includes('.'))) errors.push('Item หลักใช้รหัสไม่มีจุด (เช่น 1, 2, 3) — Item ย่อย (1.1) เพิ่มได้ภายหลังเมื่องบเปิดใช้แล้ว');
+        if (structure === 'items') {
+          // Item ย่อยตั้งแต่ขออนุมัติ: รหัสต้องเป็น <Item หลัก>.1 หรือ <Item หลัก>.1.1 (ไม่เกิน 3 ระดับ) · มี Item แม่ครบ · วงเงินรวมไม่เกิน Item แม่
+          const codes = new Set(items.map((it) => it.code));
+          items.filter((it) => String(it.code).includes('.')).forEach((it) => {
+            const parts = String(it.code).split('.');
+            if (!/^\d+(\.\d+){1,2}$/.test(it.code)) errors.push('รหัส Item ย่อย ' + it.code + ' ไม่ถูกต้อง — ต้องเป็น 1.1 หรือ 1.1.1 (ตัวเลขคั่นด้วยจุด ไม่เกิน 3 ระดับ)');
+            else if (!codes.has(parts.slice(0, -1).join('.'))) errors.push('ยังไม่มี Item ' + parts.slice(0, -1).join('.') + ' สำหรับ ' + it.code);
+          });
+        }
       } else {
         // CAPEX: รายการแม่ (ถ้าใช้รหัสมีจุด) ไม่มีวงเงินของตัวเอง
         items.forEach((it) => { if (!isLeaf(draft, it)) { it.amount = 0; it.vat = 0; it.qty = ''; } });
       }
-      if (items.some((it) => !(it.amount > 0)) && structure === 'items') errors.push(type === 'CBS' ? 'วงเงินของ Item หลักแต่ละรายการต้องมากกว่า 0' : 'วงเงินของแต่ละรายการย่อยต้องมากกว่า 0');
+      if (items.some((it) => !(it.amount > 0) && !(type === 'CBS' && String(it.code).includes('.'))) && structure === 'items') errors.push(type === 'CBS' ? 'วงเงินของ Item หลักแต่ละรายการต้องมากกว่า 0' : 'วงเงินของแต่ละรายการย่อยต้องมากกว่า 0');
       if (!(budgetTotal(draft) > 0)) errors.push('วงเงินรวมต้องมากกว่า 0');
+      if (type === 'CBS' && structure === 'items') treeErrors({ type: 'CBS', items }).forEach((m) => errors.push(m));
 
       items.forEach((it) => { if (!it.id) it.id = nextId('i'); });
       const snapshot = snapshotItems(draft);
       if (errors.length) { showErrors(errors); return; }
 
-      if (type === 'CBS' && existing) {
-        const mains = new Set(items.map((it) => it.code));
-        existing.items.filter((x) => depth(x) > 0 && mains.has(String(x.code).split('.')[0])).forEach((x) => items.push(x));
-      }
       const data = {
         type, code, items, structure,
         company: f.company.value,
@@ -3169,7 +3216,7 @@
     const amt = (v) => money(v) + ' บาท (' + bahtText(v) + ')';
     const items = multi
       ? members.reduce((arr, x) => arr.concat((x.structure === 'project' ? [] : leaves(x)).map((it) => Object.assign({}, it, { code: x.code + ' / ' + it.code }))), [])
-      : (b.structure === 'project' ? [] : leaves(b));
+      : (b.structure === 'project' ? [] : b.type === 'CBS' ? ledgerItems(b) : leaves(b)); // OPEX: แสดง Item หลัก · Item ย่อยแสดงใต้ Item หลักในตาราง
     const defaults = {
       to: (mp.to.length ? mp.to : ['ผู้บริหาร']).concat([cname(b.company)]).join('\n'),
       date: fmtDay(new Date().toISOString()),
@@ -3238,6 +3285,8 @@
       '<h2 class="memo-h">รายละเอียดงานที่ขออนุมัติ</h2>' +
       '<table class="memo-sum"><thead><tr><th style="width:3rem">ลำดับ</th><th>รายการ</th><th class="num" style="width:9rem">วงเงิน (บาท)</th></tr></thead><tbody>' +
       rows.map((it, i) => '<tr><td class="center">' + (i + 1) + '</td><td>' + esc(it.code + ' ' + it.name) +
+        (b.type === 'CBS' && it.id ? sortedItems(b).filter((x) => depth(x) >= 1 && rootOf(b, x) === it).map((x) =>
+          '<br><small>- ' + esc(x.code + ' ' + x.name) + (hasOwnBudget(b, x) ? ' ' + money(itemTotal(x)) + ' บาท' : '') + '</small>').join('') : '') +
         '</td>' +
         '<td class="num">' + money(it.amount !== undefined && M.items.length ? itemTotal(it) : it.amount) + '</td></tr>').join('') +
       '<tr><td></td><td><strong>' + (opex ? 'รวมวงเงินที่ขออนุมัติ' : 'รวมงบประมาณที่ขอดำเนินการใช้') + '</strong></td><td class="num"><strong>' + money(M.total) + '</strong></td></tr></tbody></table>' +
