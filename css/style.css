@@ -1165,7 +1165,8 @@ button.link { color: var(--brand); }
 .type-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-5); margin-bottom: var(--s-5); }
 .type-cards.is-single { grid-template-columns: minmax(0, 1fr); }
 .type-card { padding: var(--s-5) var(--s-6); }
-.type-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2) var(--s-4); }
+/* ตัวเลข % อยู่บรรทัดบน รายละเอียด (ตัดงบแล้วและจองไว้รวม / จากวงเงิน) ลงมาใต้เสมอ — ทั้ง CAPEX และ OPEX เหมือนกัน (ไม่ให้ขึ้นอยู่กับความกว้างของชื่อประเภท) */
+.type-card-head { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); }
 .type-pct { font-family: var(--font-head); font-size: 36px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .type-card.is-CAPEX .type-pct, .type-card.is-CAPEX .lbl.is-used { color: var(--capex); }
 .type-card.is-CBS .type-pct, .type-card.is-CBS .lbl.is-used { color: var(--cbs); }

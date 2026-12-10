@@ -1,7 +1,7 @@
 /*
  * ทดสอบ Memo ขอดำเนินการใช้งบบนหน้าเว็บจริง (Playwright ↔ fake-supabase ↔ Postgres จริง):
  *   - งบที่เปิดใช้แล้ว ไม่มีปุ่ม "Memo ขอดำเนินการใช้งบ" ที่หัวหน้างบ (Memo เดิมยังเปิดดูได้ในส่วนขอดำเนินการใช้งบครั้งแรก)
- *   - งบที่ยังไม่เปิดใช้ ทำ Memo ได้ และเลข Memo บอกประเภท MEMO-CA-ปี-ลำดับ (CAPEX) ที่เซิร์ฟเวอร์ออกให้
+ *   - งบที่ยังไม่เปิดใช้ ทำ Memo ได้ และเลข Memo บอกประเภท MEMO-บริษัท-CA-ปี2หลัก-ลำดับ (CAPEX · v37) ที่เซิร์ฟเวอร์ออกให้
  *   PGDATABASE=sp node web_memo.js     (ฐานข้อมูลต้องรัน shim.sql + schema_v2.sql + schema_v2b.sql แล้ว)
  */
 const path = require('path');
@@ -25,7 +25,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   await mk('ctrl', 'ctrl@example.com', 'คุมงบ', 'controller');
   await sql("update public.v2_profiles set departments = $1, department = $2 where id = $3::uuid", [['ฝ่าย'], 'ฝ่าย', ids.biz]);
 
-  const now = new Date().toISOString(); const year = new Date().getFullYear();
+  const now = new Date().toISOString(); const year = new Date().getFullYear(); const yy = String(year).slice(-2);
   const bud = (id, code, state, extra) => Object.assign({ id, type: 'CAPEX', code, name: 'งบ ' + code, company: 'PBI', fiscalYear: year, department: 'ฝ่าย', ownerId: ids.biz, structure: 'items', state, setup: true,
     items: [{ id: id + 'i', code: code + '-01', name: 'รายการ', qty: '', unit: '', amount: 100000, vat: 0, glCode: '', glName: '' }],
     history: [], attachments: [], meeting: {}, createdBy: ids.ctrl, createdAt: now, financeOwner: '', submittedAt: now,
@@ -53,7 +53,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
     ok(!!(await p.$('#app a[href="#/budget/cam/memo?view=1"]')), who[0] + ': งบที่เปิดใช้แล้ว ยังมีลิงก์เปิดดู Memo เดิม');
 
     if (who[0] === 'biz') {
-      // งบที่ยังไม่เปิดใช้: ทำ Memo → เลขที่ MEMO-CA-ปี-ลำดับ
+      // งบที่ยังไม่เปิดใช้: ทำ Memo → เลขที่ MEMO-PBI-CA-ปี2หลัก-ลำดับ
       await go('#/budget/cwt');
       ok(!!(await p.$('#app .open-steps a.btn[href="#/budget/cwt/memo"]')), 'biz: งบรอเปิดใช้มีลิงก์ทำ Memo');
       await go('#/budget/cwt/memo');
@@ -63,9 +63,9 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
       await p.waitForTimeout(2000);
       const r = await sql("select data -> 'openMemo' ->> 'no' as no from public.v2_docs where kind = 'budget' and id = 'cwt'");
       const no = r && r[0] && r[0].no;
-      ok(no === 'MEMO-CA-' + year + '-0001', 'biz: เลข Memo ที่เซิร์ฟเวอร์ออก ควรเป็น MEMO-CA-' + year + '-0001 จริงๆ ' + no);
+      ok(no === 'MEMO-PBI-CA-' + yy + '-001', 'biz: เลข Memo ที่เซิร์ฟเวอร์ออก ควรเป็น MEMO-PBI-CA-' + yy + '-001 (แยกบริษัท) จริงๆ ' + no);
       await go('#/budget/cwt');
-      ok((await p.textContent('#app')).includes('MEMO-CA-' + year + '-0001'), 'biz: หน้างบแสดงเลข Memo MEMO-CA');
+      ok((await p.textContent('#app')).includes('MEMO-PBI-CA-' + yy + '-001'), 'biz: หน้างบแสดงเลข Memo MEMO-PBI-CA');
     }
     ok(errs.length === 0, who[0] + ': ไม่มี JS error ' + errs.join('|'));
     await ctx.close();
