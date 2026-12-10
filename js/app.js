@@ -2026,8 +2026,8 @@
       '<td><input name="itCode" value="' + esc(it.code || '') + '" placeholder="เช่น 1 หรือ 2026-01-XX001" aria-label="รหัสรายการย่อย"></td>' +
       '<td><input name="itName" value="' + esc(it.name || '') + '" placeholder="เช่น ค่าแรงดูแลกล้า" aria-label="ชื่อรายการ"></td>' +
       '<td><input name="itAmount" type="number" min="0" step="0.01" class="right" placeholder="0.00" value="' + esc(total === 0 ? '' : total) + '" aria-label="วงเงิน (รวม VAT)"></td>' +
-      '<td class="center nowrap"><button type="button" class="btn small" data-add-sub-row data-for="CBS" title="เพิ่ม Item ย่อย (เช่น 1.1)">+ ย่อย</button> ' +
-      '<button type="button" class="row-x" data-remove-item title="ลบรายการ" aria-label="ลบรายการ">' + ICO.close + '</button></td></tr>';
+      '<td><div class="item-acts"><button type="button" class="btn small" data-add-sub-row data-for="CBS" title="เพิ่ม Item ย่อย (เช่น 1.1)">+ ย่อย</button>' +
+      '<button type="button" class="row-x" data-remove-item title="ลบรายการ" aria-label="ลบรายการ">' + ICO.close + '</button></div></td></tr>';
   }
 
   /**
