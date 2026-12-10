@@ -3180,6 +3180,7 @@
           : 'โครงการ ' + b.code + ' ' + b.name + ' ' + (b.department ? 'ของ' + b.department + ' ' : '')) + ' กรอบวงเงินรวมทั้งสิ้น ' + amt(total) + (!multi && b.note ? '\n\n' + b.note : ''),
       consider: 'เพื่อให้สามารถดำเนินโครงการตามแผนได้ จึงขออนุมัติดำเนินการใช้งบประมาณโครงการ ' + (multi ? members.map((x) => x.code).join(', ') : b.code) + ' ทั้งโครงการ ตามรายการดังนี้',
       propose: 'จึงเรียนเสนอเพื่อโปรดพิจารณาอนุมัติงบประมาณดำเนินการโครงการ ' + (multi ? members.map((x) => x.code).join(', ') : b.code),
+      detail: '',
       doaSize: '', doaVersion: '', doaClause: '', doaReviewer: '', doaApprover: '',
       signerName: ownerText(b),
       signerTitle: mp.proposer || '',
@@ -3229,6 +3230,7 @@
         '<div class="mh-row"><span class="lbl lbl-s">เลขที่</span><div class="mh-val">' + esc((b[memoKeyOf(b)] || {}).no || '........') + '</div></div>' +
         '<div class="mh-row mh-sub"><span class="lbl lbl-s">รหัสงบ</span><div class="mh-val">' + esc(groupMembers(groupLead(b)).map((x) => x.code).join(', ')) + '</div></div></td></tr>' +
       '<tr><td colspan="2"><div class="mh-row"><span class="lbl">เรื่อง</span><div class="mh-val">' + inp('subject', 'เรื่อง') + '</div></div></td></tr>' +
+      (edit || d.detail ? '<tr><td colspan="2"><div class="mh-row"><span class="lbl">รายละเอียดการขอใช้</span><div class="mh-val">' + (edit ? area('detail', 2, 'รายละเอียดการขอใช้ (ถ้ามี)') : text(d.detail)) + '</div></div></td></tr>' : '') +
       '<tr><td colspan="2"><div class="mh-row"><span class="lbl">เอกสารแนบ</span><div class="mh-val">' + (edit ? area('ref', 1, 'เอกสารที่แนบประกอบ เช่น งบประมาณลงทุน (CAPEX) ประจำปี') : text(d.ref)) + '</div></div></td></tr>' +
       '</tbody></table>' +
       '<h2 class="memo-h">1. เรื่องสืบเนื่อง</h2>' +
@@ -6629,6 +6631,7 @@
       cc: mp.cc.join(' , '),
       subject: 'ขอเบิกใช้งบ ' + b.name + ' ครั้งที่ ' + seq,
       ref: refText,
+      detail: '',
       background,
       consider,
       signerName: userName(r.requesterId),
@@ -6638,7 +6641,7 @@
     };
     return { b, r, cname, seq, approved, priorRows, after, groups, invCodes, byInv, scopeCodes, capexItems, amt, defaults };
   }
-  const MEMO_DOC_KEYS = ['to', 'date', 'cc', 'subject', 'ref', 'background', 'consider', 'propose', 'doaSize', 'doaVersion', 'doaClause', 'doaReviewer', 'doaApprover', 'signerName', 'signerTitle', 'reviewers', 'approvers'];
+  const MEMO_DOC_KEYS = ['to', 'date', 'cc', 'subject', 'detail', 'ref', 'background', 'consider', 'propose', 'doaSize', 'doaVersion', 'doaClause', 'doaReviewer', 'doaApprover', 'signerName', 'signerTitle', 'reviewers', 'approvers'];
   /** ค่าที่ใช้ใน Memo: ค่าที่ผู้ขอกรอกไว้ (r.memoDoc) ทับค่าเริ่มต้นจากระบบ */
   function memoDocOf(model) {
     const saved = model.r.memoDoc || {};
@@ -6684,6 +6687,7 @@
         '<div class="mh-row"><span class="lbl lbl-s">เลขที่</span><div class="mh-val">' + esc((r.memo || {}).no || '........') + '</div></div>' +
         '<div class="mh-row mh-sub"><span class="lbl lbl-s">คำขอ</span><div class="mh-val">' + esc(r.no) + '</div></div></td></tr>' +
       '<tr><td colspan="2"><div class="mh-row"><span class="lbl">เรื่อง</span><div class="mh-val">' + inp('subject', 'เรื่อง') + '</div></div></td></tr>' +
+      (edit || d.detail ? '<tr><td colspan="2"><div class="mh-row"><span class="lbl">รายละเอียดการขอใช้</span><div class="mh-val">' + (edit ? area('detail', 2, 'รายละเอียดการขอใช้ (ถ้ามี)') : text(d.detail)) + '</div></div></td></tr>' : '') +
       '<tr><td colspan="2"><div class="mh-row"><span class="lbl">สำเนาถึง</span><div class="mh-val">' + inp('cc', 'ผู้รับสำเนา (คั่นด้วย ,)') + '</div></div></td></tr>' +
       '<tr><td colspan="2"><div class="mh-row"><span class="lbl">อ้างอิง</span><div class="mh-val">' + (edit ? area('ref', 1, 'มติ / เอกสารอนุมัติที่อ้างอิง') : text(d.ref)) + '</div></div></td></tr>' +
       '</tbody></table>' +
@@ -7070,7 +7074,7 @@
   // ---------------------------------------------------------------- สรุปการใช้งบประมาณ (บริษัท → หน่วยงาน → งบ → รายการดำเนินการ)
 
   /** ตัวกรองหน้าสรุปการใช้งบ (จำไว้ตลอดการใช้งาน — กลับมาหน้านี้แล้วยังเป็นค่าเดิม) · cos / depts ว่าง = ทั้งหมดที่มีสิทธิ์ */
-  const bsFilter = { year: null, type: 'all', cos: [], depts: [] };
+  const bsFilter = { year: null, type: 'all', cos: [], depts: [], shut: new Set() }; // shut = งบที่ผู้ใช้ย่อรายการดำเนินการไว้ (ค่าเริ่มต้น = แสดงทุกงบ)
   /**
    * ชุดข้อมูลหน้าสรุป (โหมด Supabase): โหลดจาก v2_summary_load ทุกครั้งที่เปิดหน้านี้ — Business ได้ทุกงบของหน่วยงานตัวเอง (ดูอย่างเดียว)
    * ใบเบิกของคนอื่นเป็นแบบย่อ (_redacted: ยอด / สถานะ / เลขที่) แยกไว้ที่ reqUsage · ใช้เฉพาะหน้านี้ (สลับ db ชั่วคราวแล้วคืนค่า) — หน้าอื่นยังตามสิทธิ์เดิม
@@ -7141,13 +7145,13 @@
     return ev;
   }
   /** แถวรายการดำเนินการ: แสดงเฉพาะตัวเลขในคอลัมน์ที่ตรงกัน (เปิดใช้ / ปรับปรุง / ใช้แล้ว / คงเหลือสะสม) — รายละเอียด (วันที่ · ชนิด · เลขที่ใบเบิก · หมายเหตุ) อยู่ใน tooltip ของแถว */
-  function bsLedgerRow(b, e) {
+  function bsLedgerRow(b, e, open) {
     const sign = (v) => (v > 0.005 ? '+' : '') + money(v);
     const r = e.r || {};
     const what = e.k === 'open' ? 'เปิดใช้งบ' : e.k === 'adj' ? (e.amt > 0.005 ? 'ปรับเพิ่มงบ' : e.amt < -0.005 ? 'ปรับลดงบ' : 'ปรับปรุงงบ (วงเงินเท่าเดิม)')
       : [r.no || r.docNo || 'เบิกใช้งบ', r.purpose, statusText(r)].filter(Boolean).join(' · ');
     const tip = [e.at ? fmtDay(e.at) : '', what, e.k !== 'req' ? e.note : ''].filter(Boolean).join(' · ');
-    return '<tr class="led-row" data-bud="' + esc(b.id) + '" title="' + esc(tip) + '"><td></td>' +
+    return '<tr class="led-row" data-bud="' + esc(b.id) + '"' + (open === false ? ' hidden' : '') + ' title="' + esc(tip) + '"><td></td>' +
       '<td class="num"></td><td class="num">' + (e.k === 'open' ? money(e.amt) : '') + '</td>' +
       '<td class="num' + (e.k === 'adj' ? (e.amt > 0.005 ? ' pos' : e.amt < -0.005 ? ' neg' : '') : '') + '">' + (e.k === 'adj' ? sign(e.amt) : '') + '</td>' +
       '<td class="num"></td><td class="num">' + (e.k === 'req' ? money(e.amt) : '') + '</td><td class="num">' + moneyCell(e.bal) + '</td></tr>';
@@ -7214,9 +7218,11 @@
           return '<tr class="dept-row parent-row"><td><strong>' + esc(bsDeptText(d)) + '</strong></td>' + cells(sd, false) + '<td class="num">' + moneyCell(sd.remaining) + '</td></tr>' +
             inD.map((b) => {
               const sb = bsSums([b]), led = bsLedger(b);
-              return '<tr class="bud-row"><td><a href="#/budget/' + esc(b.id) + '"><strong>' + esc(b.code) + '</strong></a> ' + esc(b.name) + (isClosedBudget(b) ? ' ' + badge('closed', BUDGET_STATE.closed) : '') +
-                '<span class="muted">' + led.length + ' รายการดำเนินการ</span></td>' +
-                cells(sb, false) + '<td class="num">' + moneyCell(sb.remaining) + '</td></tr>' + led.map((e) => bsLedgerRow(b, e)).join('');
+              const open = !bsFilter.shut.has(b.id);
+              return '<tr class="bud-row"><td><div class="rp-name"><button type="button" class="rp-toggle" data-bs-led="' + esc(b.id) + '" aria-expanded="' + open + '"' + (led.length ? '' : ' disabled') +
+                ' aria-label="ซ่อน / แสดงรายการดำเนินการของ ' + esc(b.code) + '">' + ICO.down + '</button><div><a href="#/budget/' + esc(b.id) + '"><strong>' + esc(b.code) + '</strong></a> ' + esc(b.name) + (isClosedBudget(b) ? ' ' + badge('closed', BUDGET_STATE.closed) : '') +
+                '<span class="muted">' + led.length + ' รายการดำเนินการ</span></div></div></td>' +
+                cells(sb, false) + '<td class="num">' + moneyCell(sb.remaining) + '</td></tr>' + led.map((e) => bsLedgerRow(b, e, open)).join('');
             }).join('');
         }).join('') + '</tbody>';
     }).join('');
@@ -7289,11 +7295,19 @@
       ['cos', 'depts'].forEach((k) => { if (!pickEl(k).querySelector('.bud-pick-pop').hidden && !e.composedPath().includes(pickEl(k))) popOpen(k, false); });
     });
     table.addEventListener('click', (e) => {
+      const led = e.target.closest('[data-bs-led]');
+      if (led) {
+        const id = led.dataset.bsLed, open = led.getAttribute('aria-expanded') !== 'true';
+        if (open) bsFilter.shut.delete(id); else bsFilter.shut.add(id);
+        led.setAttribute('aria-expanded', String(open));
+        led.closest('tbody').querySelectorAll('tr.led-row').forEach((tr) => { if (tr.dataset.bud === id) tr.hidden = !open; });
+        return;
+      }
       const btn = e.target.closest('[data-rp-toggle]');
       if (!btn) return;
       const open = btn.getAttribute('aria-expanded') !== 'true';
       btn.setAttribute('aria-expanded', String(open));
-      btn.closest('tbody').querySelectorAll('tr.dept-row, tr.bud-row, tr.led-row').forEach((tr) => { tr.hidden = !open; });
+      btn.closest('tbody').querySelectorAll('tr.dept-row, tr.bud-row, tr.led-row').forEach((tr) => { tr.hidden = !open || (tr.classList.contains('led-row') && bsFilter.shut.has(tr.dataset.bud)); });
     });
     if (AUTH_REMOTE) {
       loadBsDb().then(() => { if (document.body.contains(box)) { ready = true; refresh(); } }).catch((ex) => {
