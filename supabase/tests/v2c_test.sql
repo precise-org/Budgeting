@@ -295,11 +295,13 @@ insert into public.v2_docs (kind, id, company, owner_id, requester_id, budget_id
   ('budget', 'ga1', 'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CBS', 'active', 5, '{"revisions":[{"no":0,"total":100000}]}'), 1, false),
   ('budget', 'ga2', 'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CBS', 'active', 5, '{"revisions":[{"no":0,"total":100000}]}'), 1, false),
   ('budget', 'ga3', 'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CAPEX', 'active', 5, '{"revisions":[{"no":0,"total":100000}]}'), 1, false),
-  ('budget', 'ga4', 'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CBS', 'active', 5, '{"revisions":[{"no":0,"total":100000}]}'), 1, false);
+  ('budget', 'ga4', 'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CBS', 'active', 5, '{"revisions":[{"no":0,"total":100000}]}'), 1, false),
+  ('budget', 'ga5', 'PBI', '00000000-0000-0000-0000-000000000005', '', '', 'ฝ่ายวิศวกรรม', pg_temp.bud('CBS', 'active', 5, '{"revisions":[{"no":0,"total":100000}]}'), 1, false);
 set role authenticated;
 select pg_temp.as_user(5);
 select pg_temp.ok(pg_temp.try_save('budget', 'ga1', 1, pg_temp.bud('CBS', 'active', 5, '{"revisions":[{"no":0,"total":100000}],"name":"ชื่อใหม่"}')) like '%แก้ชื่อ / ข้อมูลทั่วไป%', 'Business แก้ชื่อโครงการของงบที่เปิดใช้แล้วไม่ได้');
 select pg_temp.ok(pg_temp.try_save('budget', 'ga1', 1, pg_temp.bud('CBS', 'active', 5, '{"revisions":[{"no":0,"total":100000}],"note":"x"}')) like '%แก้ชื่อ / ข้อมูลทั่วไป%', 'Business แก้หมายเหตุ/ข้อมูลทั่วไปของงบที่เปิดใช้แล้วไม่ได้');
+select pg_temp.ok(pg_temp.try_save('budget', 'ga5', 1, pg_temp.bud('CBS', 'active', 5, '{"revisions":[{"no":0,"total":100000}],"formSign":{"signerName":"ผู้ขอ","reviewers":["หัวหน้า"],"approvers":["ประธาน"]}}')) = 'OK', 'Business แก้ผู้ลงนามในใบสรุปขออนุมัติ (formSign) ของงบที่เปิดใช้แล้วได้');
 select pg_temp.ok(pg_temp.try_save('budget', 'ga1', 1, pg_temp.bud('CBS', 'active', 5, '{"revisions":[{"no":0,"total":100000}],"items":[{"id":"i1","code":"1","amount":100000,"vat":0,"glCode":"","glName":""},{"id":"i2","code":"1.1","amount":0,"vat":0,"glCode":"","glName":""}],"history":[{"action":"เพิ่ม Item ย่อย"}]}')) = 'OK', 'Business เพิ่ม Item ย่อย (+ประวัติ) ในงบที่เปิดใช้แล้วได้');
 select pg_temp.ok(pg_temp.try_save('budget', 'ga3', 1, pg_temp.bud('CAPEX', 'active', 5, '{"revisions":[{"no":0,"total":100000}],"cashflow":{"i1":{"2026-11":1000}},"cashflowAt":"2026-11-01","cashflowBy":"x"}')) = 'OK', 'Business วาง Plan Cashflow (cashflow / cashflowAt / cashflowBy) ได้');
 select pg_temp.ok(pg_temp.try_save('budget', 'ga3', 2, pg_temp.bud('CAPEX', 'active', 5, '{"revisions":[{"no":0,"total":100000}],"cashflow":{"i1":{"2026-11":1000}},"cashflowSkip":{"2026-12":{"by":"x"}},"cashflowAt":"2026-11-01","cashflowBy":"x"}')) = 'OK', 'Business กด "เดือนนี้ไม่มีแผน" (cashflowSkip) ได้');

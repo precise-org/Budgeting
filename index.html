@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ระบบขอเบิกใช้งบประมาณ</title>
   <!-- เปลี่ยนเลขนี้ (และ ?v= ด้านล่าง) ทุกครั้งที่ขึ้นเว็บ เพื่อให้เบราว์เซอร์โหลดเวอร์ชันใหม่เอง -->
-  <meta name="app-version" content="2026.12.10-4">
+  <meta name="app-version" content="2026.12.10-5">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="css/style.css?v=2026.12.10-4">
+  <link rel="stylesheet" href="css/style.css?v=2026.12.10-5">
 </head>
 <body>
   <header class="topbar no-print">
@@ -17,6 +17,13 @@
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
     </button>
     <a class="brand" href="#/">ระบบขอเบิกใช้งบประมาณ</a>
+    <div class="user-menu bell-menu" id="bellMenu" hidden>
+      <button type="button" class="bell-btn" id="bellBtn" aria-haspopup="menu" aria-expanded="false" aria-label="แจ้งเตือน">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M10 21a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <span class="count" id="bellCount" hidden></span>
+      </button>
+      <div class="user-dropdown bell-panel" id="bellPanel" role="menu" hidden></div>
+    </div>
     <div class="user-menu">
       <button type="button" class="user-btn" id="userBtn" aria-haspopup="menu" aria-expanded="false">
         <span class="avatar" aria-hidden="true">
@@ -36,8 +43,8 @@
     </aside>
     <main id="app"></main>
   </div>
-  <script src="js/config.js?v=2026.12.10-4"></script>
-  <script src="js/remote.js?v=2026.12.10-4"></script>
-  <script src="js/app.js?v=2026.12.10-4"></script>
+  <script src="js/config.js?v=2026.12.10-5"></script>
+  <script src="js/remote.js?v=2026.12.10-5"></script>
+  <script src="js/app.js?v=2026.12.10-5"></script>
 </body>
 </html>
