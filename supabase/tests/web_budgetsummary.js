@@ -182,12 +182,26 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok(tg && tg.cells[5] === '2,000.00' && tg.cells[6] === '38,000.00' && tg.cells[0].includes('1 รายการดำเนินการ') === false && tg.cells[0].includes('2 รายการดำเนินการ'), 'งบของ biz2: ยอดใช้แล้ว 2,000 (ใบเบิกแบบย่อ) · 2 รายการดำเนินการ: ' + JSON.stringify(tg && tg.cells));
 
   // รายการดำเนินการของงบ: แสดงใต้ทุกงบตลอด (ไม่ต้องกดขยาย)
-  ok(!(await p.$('[data-bs-led], [data-bs-ledall]')), 'ไม่มีปุ่มเปิด / ปิดรายการของงบ — รายการดำเนินการแสดงตลอด');
+  ok(!!(await p.$('#bsTable tr.bud-row:has(a[href="#/budget/ta"]) [data-bs-led="ta"][aria-expanded="true"]')) && !(await p.$('[data-bs-ledall]')), 'ทุกงบมีปุ่มเปิด / ปิดรายการดำเนินการของงบ (ค่าเริ่มต้น = เปิดอยู่)');
   const la = await ledRows(p, 'ta');
   ok(la.length === 3 && la[0][0].includes('เปิดใช้งบ') && la[0][2] === '50,000.00' && la[0][6] === '50,000.00'
     && la[1][0].includes('ปรับเพิ่มงบ') && la[1][0].includes('เพิ่มงบตามมติที่ 2') && la[1][3] === '+10,000.00' && la[1][6] === '60,000.00'
     && la[2][0].includes('REQ-rq1') && la[2][0].includes('ทดสอบ') && la[2][5] === '1,000.00' && la[2][6] === '59,000.00',
     'งบ ta: เปิดใช้งบ 50,000 → ปรับเพิ่ม +10,000 → เบิก REQ-rq1 1,000 · คงเหลือสะสม 50,000 / 60,000 / 59,000: ' + JSON.stringify(la));
+  // เส้น: เฉพาะคั่นระหว่างงบ — แถวรายการดำเนินการไม่มีเส้นรายช่อง
+  const bw = await p.$eval('#bsTable tr.led-row td:nth-child(3)', (td) => { const cs = getComputedStyle(td); return cs.borderTopWidth + '/' + cs.borderBottomWidth; });
+  const bb = await p.$eval('#bsTable tr.bud-row', (tr) => { const cs = getComputedStyle(tr.cells[2]); return cs.borderTopWidth; });
+  ok(bw === '0px/0px' && bb === '1px', 'แถวรายการดำเนินการไม่มีเส้น · แถวงบมีเส้นบนคั่นระหว่างงบ: ' + bw + ' ' + bb);
+  // ปุ่มเปิด / ปิดรายการของแต่ละงบ
+  await p.click('#bsTable [data-bs-led="ta"]'); await p.waitForTimeout(150);
+  ok((await ledRows(p, 'ta')).length === 0 && (await p.getAttribute('#bsTable [data-bs-led="ta"]', 'aria-expanded')) === 'false', 'กดปิด: รายการดำเนินการของงบ ta ซ่อน');
+  ok((await ledRows(p, 'tc')).length === 2, 'ปิดงบ ta ไม่กระทบงบอื่น (tc ยังแสดง 2 รายการ)');
+  await p.click('#bsTable tbody[data-co="PBI"] [data-rp-toggle]'); await p.waitForTimeout(100);
+  await p.click('#bsTable tbody[data-co="PBI"] [data-rp-toggle]'); await p.waitForTimeout(100);
+  ok((await ledRows(p, 'ta')).length === 0 && (await ledRows(p, 'tc')).length === 2, 'ย่อ / ขยายบริษัทแล้ว งบ ta ที่ปิดรายการไว้ยังคงปิดอยู่');
+  await p.selectOption('[data-bs=type]', 'all'); await p.waitForTimeout(150);
+  ok((await ledRows(p, 'ta')).length === 0, 'ตัวกรองเปลี่ยน: สถานะปิดรายการของงบ ta จำไว้');
+  await p.click('#bsTable [data-bs-led="ta"]'); await p.waitForTimeout(150);
   ok(await p.$$eval('#bsTable tr.led-row td:first-child', (tds) => tds.every((td) => td.textContent.trim() === '')), 'แถวรายการดำเนินการไม่มีข้อความรายละเอียด — เหลือเฉพาะตัวเลขในคอลัมน์ (รายละเอียดอยู่ใน tooltip)');
   ok(la.length === 3, 'โยกงบภายในโครงการที่วงเงินรวมเท่าเดิม (ta) ไม่ขึ้นในลิส: ' + la.length + ' แถว');
   const lc = await ledRows(p, 'tc');

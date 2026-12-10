@@ -1198,6 +1198,11 @@ button.link { color: var(--brand); }
 .rp-table tr.dept-row td:first-child { padding-left: 64px; }
 .rp-table tr.bud-row td:first-child { padding-left: 96px; }
 .rp-table tr.led-row td { padding-top: var(--s-1); padding-bottom: var(--s-1); font-size: var(--fs-sm); }
+/* เส้นคั่นเฉพาะระหว่างงบ (เส้นบนของแถวบริษัท / หน่วยงาน / งบ) — แถวรายการดำเนินการไม่มีเส้นรายช่อง */
+.rp-table tr.co-row td, .rp-table tr.dept-row td, .rp-table tr.bud-row td, .rp-table tr.led-row td { border-bottom: 0; }
+.rp-table tr.co-row td, .rp-table tr.dept-row td, .rp-table tr.bud-row td { border-top: 1px solid var(--line); }
+.rp-table tr.bud-row td:first-child .rp-name { align-items: flex-start; }
+.rp-toggle:disabled { visibility: hidden; cursor: default; }
 .rp-table tr.led-row td:first-child { padding-left: 120px; }
 .rp-table .num.is-ok { color: var(--ok); }
 .rp-table tfoot td { background: var(--surface-2); font-weight: 600; font-variant-numeric: tabular-nums; }
