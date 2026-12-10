@@ -48,17 +48,20 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok(!(await p.$('.doc .signs')), 'no signature lines');
   const docTxt = (await p.textContent('.doc')).replace(/\s+/g, ' ');
   ok(!/ตัดงบทันที|ตัดงบเมื่อ|ผู้คุมงบอนุมัติ =|ส่งหลักฐานเคลียร์/.test(docTxt), 'เอกสารบอกแค่ประเภทการใช้งบ ไม่อธิบายขั้นตอนการทำงาน');
-  // หน้าท้าย: รายการที่เคยเบิกใช้ไปของงบนี้
-  const prev = ((await p.textContent('.doc .doc-prev').catch(() => '')) || '').replace(/\s+/g, ' ');
+  // หน้าท้าย: รายการที่เคยเบิกใช้ไปของงบนี้ — เป็นกระดาษแผ่นแยก (article.doc ของตัวเอง) ทั้งบนจอและตอนพิมพ์
+  ok((await p.$$eval('article.doc', (e) => e.length)) === 2 && !(await p.$('article.doc .doc-prev')), 'preview: หน้าท้ายเป็นกระดาษแผ่นแยกจากใบเบิก (2 แผ่น)');
+  ok(await p.$eval('article.doc.doc-prev', (e) => e.getBoundingClientRect().top - e.previousElementSibling.getBoundingClientRect().bottom >= 8), 'preview: มีระยะห่างระหว่างแผ่น');
+  const prev = ((await p.textContent('article.doc.doc-prev').catch(() => '')) || '').replace(/\s+/g, ' ');
   console.log(prev);
   ok(/รายการที่เคยเบิกใช้ไปแล้วของงบนี้/.test(prev), 'previous page present');
   ok(/OPEX-2026-0000/.test(prev) && /ซื้ออุปกรณ์ก่อนหน้า/.test(prev) && /บริษัท เอ/.test(prev) && /5,000\.00/.test(prev), 'earlier approved request listed');
   ok(/OPEX-2026-0002/.test(prev) && /ปิดยอดแล้ว/.test(prev) && /300\.00/.test(prev) && !/700\.00/.test(prev), 'closed request shows cut amount');
   ok(!/OPEX-2026-0003/.test(prev) && !/OPEX-2026-0001 /.test(prev.replace(/ก่อนใบเบิกเลขที่ OPEX-2026-0001/, '').replace(/ใบเบิกนี้ \(เลขที่ OPEX-2026-0001\)/, '')), 'later / current requests not in list');
   ok(/5,300\.00/.test(prev) && /1,070\.00/.test(prev) && /93,630\.00/.test(prev), 'totals: before 5,300 · now 1,070 · remaining 93,630');
-  ok(await p.$eval('.doc-prev', (e) => getComputedStyle(e).breakBefore === 'auto'), 'screen: no forced break');
+  ok(await p.$eval('article.doc.doc-prev', (e) => getComputedStyle(e).breakBefore === 'auto'), 'screen: no forced break');
+  if (process.env.SHOT) await p.screenshot({ path: require('path').join(process.env.SHOT, 'doc-preview.png'), fullPage: true });
   await p.emulateMedia({ media: 'print' });
-  ok(await p.$eval('.doc-prev', (e) => getComputedStyle(e).breakBefore === 'page'), 'print: starts on a new page');
+  ok(await p.$eval('article.doc.doc-prev', (e) => getComputedStyle(e).breakBefore === 'page'), 'print: starts on a new page');
 
   await p.screenshot({ path: require('os').tmpdir() + '/trail.png', fullPage: true });
   console.log('pass', pass, 'fail', fail);

@@ -6708,7 +6708,9 @@
       .sort((x, y) => String(x.approvedAt).localeCompare(String(y.approvedAt)) || String(x.docNo || '').localeCompare(String(y.docNo || '')));
     const prevAmt = (x) => (x.status === 'closed' ? cutTotal(x) : linesAmount(x, null));
     const prevText = (x) => esc(x.purpose || ((x.lines || [])[0] || {}).description || '-');
-    const prevPage = '<div class="section doc-prev"><h2>รายการที่เคยเบิกใช้ไปแล้วของงบนี้ (ก่อนใบเบิกเลขที่ ' + esc(r.docNo) + ')</h2>' +
+    // เป็นกระดาษแผ่นแยก (article.doc ของตัวเอง) ทั้งตอน Preview บนจอและตอนพิมพ์ — มีหัวบริษัท + เลขที่ใบเบิกกำกับ เผื่อแยกแนบเฉพาะแผ่นนี้
+    const prevPage = '<article class="doc doc-prev"><header><div><h1>' + esc(companyMap()[b.company] || b.company) + '</h1><div class="doc-sub">รายการที่เคยเบิกใช้ไปแล้วของงบนี้</div></div>' +
+      '<div class="docno">แนบใบเบิกใช้งบเลขที่ <strong>' + esc(r.docNo) + '</strong><br>วันที่ออกเอกสาร ' + fmtDay(r.approvedAt) + '</div></header><div class="section">' +
       '<table><tbody>' + tr('รหัสโครงการ (Project No.)', esc(b.code + ' ' + b.name)) +
       tr('จำนวนเงินงบประมาณ (รวม VAT)', '<span class="num-cell">' + money(proj.approved) + ' บาท</span>') + '</tbody></table>' +
       (prevReqs.length
@@ -6720,13 +6722,11 @@
       '<table style="margin-top:.75rem"><tbody>' +
       tr('ใช้/จองไปแล้วก่อนหน้า', '<span class="num-cell">' + money(proj.before) + ' บาท</span>') +
       tr('ใบเบิกนี้ (เลขที่ ' + esc(r.docNo) + ')', '<span class="num-cell">' + money(proj.now) + ' บาท</span>') +
-      tr('งบประมาณคงเหลือ (หลังใช้ครั้งนี้)', '<span class="num-cell"><strong>' + moneyCell(proj.after) + ' บาท</strong></span>') + '</tbody></table></div>';
+      tr('งบประมาณคงเหลือ (หลังใช้ครั้งนี้)', '<span class="num-cell"><strong>' + moneyCell(proj.after) + ' บาท</strong></span>') + '</tbody></table></div></article>';
 
     return '<div class="actions no-print" style="margin:0 0 1rem">' +
       '<button class="btn primary" onclick="window.print()">พิมพ์ / บันทึกเป็น PDF</button></div>' +
-      '<article class="doc">' + head + info + detail + lines +
-      signs + prevPage +
-      '</article>';
+      '<article class="doc">' + head + info + detail + lines + signs + '</article>' + prevPage;
   }
 
 
