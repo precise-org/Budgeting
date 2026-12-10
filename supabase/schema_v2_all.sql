@@ -49,6 +49,8 @@ alter table public.v2_profiles add column if not exists proxy_for text[] not nul
 update public.v2_profiles set roles = array[role] where cardinality(roles) = 0 and role is not null;
 -- หน่วยงานของผู้ใช้: Business มี 1 หน่วยงาน (งบขึ้นเป็นหน่วยงานของเจ้าของงบ) · ธุรการที่ Admin ตั้งให้มีได้หลายหน่วยงาน · department = หน่วยงานแรก (เก็บไว้ให้โค้ด/Edge Function เก่าใช้ต่อได้)
 alter table public.v2_profiles add column if not exists departments text[] not null default '{}';
+-- กระดิ่งแจ้งเตือน (v39): เวลาที่ผู้ใช้กด "อ่านแล้ว" ล่าสุด — เหตุการณ์ของงบ / ใบเบิกตัวเองที่เกิดหลังเวลานี้ = ยังไม่อ่าน (บัญชีเดิมเริ่มนับจากตอนรันสคีมา ไม่มีของเก่าค้าง)
+alter table public.v2_profiles add column if not exists notice_seen_at timestamptz not null default now();
 update public.v2_profiles set departments = array[department] where cardinality(departments) = 0 and btrim(department) <> '';
 
 create or replace function public._v2_sync_roles() returns trigger
@@ -173,7 +175,18 @@ begin
   if p_login then
     update public.v2_profiles set last_login_at = now(), reset_requested_at = null, password_set_at = coalesce(password_set_at, now()) where id = u.id returning * into u;
   end if;
-  return public._v2_user_json(u, true) || jsonb_build_object('permissions', to_jsonb(public._v2_perms(u.roles)));
+  return public._v2_user_json(u, true) || jsonb_build_object('permissions', to_jsonb(public._v2_perms(u.roles)), 'noticeSeenAt', u.notice_seen_at);
+end $$;
+
+/** กดอ่านแจ้งเตือนแล้ว: เลื่อนเวลา "อ่านล่าสุด" ของตัวเอง (เลื่อนไปข้างหน้าอย่างเดียว · ไม่เกินเวลาปัจจุบัน + 1 วัน เผื่อนาฬิกาเครื่องคลาดเคลื่อน) — คืนค่าที่เก็บจริง */
+create or replace function public.v2_mark_notices_seen(p_at timestamptz default null) returns timestamptz
+language plpgsql volatile security definer set search_path = public as $$
+declare u public.v2_profiles; v timestamptz;
+begin
+  u := public._v2_user();
+  if u.id is null then raise exception 'ไม่มีสิทธิ์ใช้งาน' using errcode = '42501'; end if;
+  update public.v2_profiles set notice_seen_at = greatest(notice_seen_at, least(coalesce(p_at, now()), now() + interval '1 day')) where id = u.id returning notice_seen_at into v;
+  return v;
 end $$;
 
 /** รายชื่อผู้ใช้ที่เปิดใช้งาน (ไม่มีอีเมล) — ไว้เลือก/แท็กงานถึงคน ใช้ได้ทุกคนที่ล็อกอิน */
@@ -474,6 +487,8 @@ end $$;
 revoke all on function public._v2_user(), public._v2_perms(text), public._v2_perms(text[]), public._v2_need(text), public._v2_managers(uuid),
   public._v2_user_json(public.v2_profiles, boolean), public._v2_perm_catalog(), public._v2_master_keys(), public._v2_master_check(text, jsonb), public._v2_master_in_use(text, text) from public, anon, authenticated;
 
+revoke all on function public.v2_mark_notices_seen(timestamptz) from public, anon, authenticated;
+grant execute on function public.v2_mark_notices_seen(timestamptz) to authenticated;
 revoke all on function public.v2_me(boolean), public.v2_directory(), public.v2_list_users(),
   public.v2_update_user(uuid, text, text, text, text, text[], text), public.v2_update_user(uuid, text, text, text, text, text[], text[], text[], text[]), public.v2_request_reset(text),
   public.v2_list_roles(), public.v2_save_role(text, text, text, text[]), public.v2_delete_role(text) from public, anon, authenticated;
@@ -1745,6 +1760,6 @@ grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(time
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 38 $$;
+language sql immutable set search_path = public as $$ select 39 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;

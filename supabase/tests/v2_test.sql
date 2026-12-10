@@ -298,4 +298,19 @@ reset role;
 update public.v2_profiles set department = 'ฝ่าย IT' where id = '00000000-0000-0000-0000-000000000003';
 select pg_temp.ok((select departments from public.v2_profiles where id = '00000000-0000-0000-0000-000000000003') = array['ฝ่าย IT'], 'แก้คอลัมน์ department ตรงๆ ซิงก์เข้า departments');
 update public.v2_profiles set department = '' where id = '00000000-0000-0000-0000-000000000003';
+-- ---------------------------------------------------------------- v39: กระดิ่งแจ้งเตือน — เวลา "อ่านล่าสุด" เก็บที่บัญชีผู้ใช้
+reset role;
+update public.v2_profiles set notice_seen_at = '2026-01-01T00:00:00Z' where id = '00000000-0000-0000-0000-000000000003';
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000003', false);
+select pg_temp.ok((public.v2_me() ->> 'noticeSeenAt')::timestamptz = '2026-01-01T00:00:00Z', 'v2_me ส่ง noticeSeenAt ของตัวเองให้');
+select pg_temp.ok(public.v2_mark_notices_seen('2026-03-01T00:00:00Z') = '2026-03-01T00:00:00Z', 'กดอ่านแล้ว: เลื่อนเวลาไปข้างหน้าได้');
+select pg_temp.ok(public.v2_mark_notices_seen('2026-02-01T00:00:00Z') = '2026-03-01T00:00:00Z', 'เลื่อนถอยหลังไม่ได้ (คงค่าที่ใหม่กว่า)');
+select pg_temp.ok(public.v2_mark_notices_seen('2099-01-01T00:00:00Z') <= now() + interval '1 day' + interval '1 minute', 'เลื่อนไปอนาคตไกลไม่ได้ (ไม่เกินปัจจุบัน + 1 วัน)');
+select pg_temp.ok((public.v2_mark_notices_seen() is not null), 'ไม่ระบุเวลา = ใช้เวลาปัจจุบัน');
+reset role;
+select pg_temp.ok((select notice_seen_at from public.v2_profiles where id = '00000000-0000-0000-0000-000000000002') > now() - interval '1 day', 'บัญชีที่มีอยู่/สร้างใหม่เริ่มนับจากตอนสร้าง (ไม่มีแจ้งเตือนเก่าค้าง)');
+set role anon;
+select pg_temp.expect_fail($$select public.v2_mark_notices_seen()$$, 'anon กดอ่านแจ้งเตือนไม่ได้');
+reset role;
 \echo ALL V2 TESTS PASSED

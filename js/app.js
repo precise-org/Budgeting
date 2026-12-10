@@ -1596,11 +1596,110 @@
 
   // ---- แจ้งงานใหม่ในเว็บ: (ก) ชื่อแท็บของเบราว์เซอร์แสดงจำนวนงานที่ต้องทำ เช่น "(3) ระบบขอเบิกใช้งบประมาณ" ·
   //      (ข) ข้อความเด้งมุมขวาล่างเมื่อมีงานใหม่เข้า (ใช้ .sync-bar + .alert.info เดิม) — งานนับตามเลขของเมนู "งานทั้งหมด"
+  // ---- กระดิ่งแจ้งเตือน (v39): เหตุการณ์ที่ "คนอื่น" ทำกับงบ / ใบเบิก / คำขอเพิ่มงบของตัวเอง (อนุมัติ ส่งกลับ ปฏิเสธ ปรับวงเงิน ธุรการทำแทน โอนงบ ความคืบหน้าของใบเบิก)
+  //      ดึงจากประวัติของเอกสารที่ซิงก์มาอยู่แล้ว (history / events) — ไม่มีตารางแจ้งเตือนแยก · "อ่านแล้ว" = เวลาล่าสุดที่เก็บที่บัญชีผู้ใช้ (v2_profiles.notice_seen_at)
+  const bell = { seen: 0, keys: null, uid: null, open: false, shown: new Set() };
+  const BELL_DAYS = 60;
+  const BELL_MAX = 30;
+  const bellOn = () => AUTH_REMOTE && !!me() && (can('request.create') || can('budget.create'));
+  function noticeFeed(u) {
+    const since = Date.now() - BELL_DAYS * 864e5;
+    const out = [];
+    const push = (kind, id, title, href, h) => {
+      const t = h && Date.parse(h.at);
+      if (!t || t < since || !h.by || h.by === u.id) return;
+      out.push({ key: kind + ':' + id + ':' + h.at + ':' + (h.action || ''), t, at: h.at, by: h.by, action: h.action || '', note: h.note || '', title, href });
+    };
+    db.budgets.forEach((b) => {
+      if (b.ownerId !== u.id) return;
+      (b.history || []).forEach((h) => push('b', b.id, b.code + ' · ' + b.name, '#/budget/' + b.id, h));
+    });
+    db.requests.forEach((r) => {
+      const b = budgetById(r.budgetId);
+      if (r.requesterId !== u.id && !(b && b.ownerId === u.id)) return;
+      (r.events || []).forEach((h) => push('r', r.id, 'ใบเบิก ' + (r.docNo || r.no) + (r.purpose ? ' · ' + r.purpose : ''), '#/request/' + r.id, h));
+    });
+    (db.changes || []).forEach((c) => {
+      const b = budgetById(c.budgetId);
+      if (c.createdBy !== u.id && !(b && b.ownerId === u.id)) return;
+      (c.history || []).forEach((h) => push('c', c.id, 'คำขอเพิ่มงบ ' + c.no + (b ? ' · ' + b.code : ''), '#/change/' + c.id, h));
+    });
+    return out.sort((x, y) => y.t - x.t);
+  }
+  const bellUnread = (feed) => feed.filter((x) => x.t > bell.seen);
+  /** วาดปุ่มกระดิ่ง (จำนวนที่ยังไม่อ่าน) — เรียกทุกครั้งที่วาดเมนู / ข้อมูลซิงก์ใหม่ · คืนรายการที่ยังไม่อ่าน */
+  function renderBell() {
+    const wrap = document.getElementById('bellMenu');
+    if (!wrap) return [];
+    const on = bellOn();
+    wrap.hidden = !on;
+    if (!on) return [];
+    const unread = bellUnread(noticeFeed(me()));
+    const n = document.getElementById('bellCount');
+    n.textContent = unread.length > 99 ? '99+' : String(unread.length);
+    n.hidden = !unread.length;
+    document.getElementById('bellBtn').setAttribute('aria-label', 'แจ้งเตือน' + (unread.length ? ' ยังไม่อ่าน ' + unread.length + ' รายการ' : ''));
+    return unread;
+  }
+  function bellFill() {
+    const feed = noticeFeed(me());
+    bell.shown = new Set(bellUnread(feed).map((x) => x.key)); // แถวที่ยังไม่อ่านตอนเปิด — คงไฮไลต์ไว้จนกว่าจะปิดแผง
+    const panel = document.getElementById('bellPanel');
+    panel.innerHTML = '<div class="menu-label">แจ้งเตือน' + (feed.length ? ' · ' + BELL_DAYS + ' วันล่าสุด' : '') + '</div>' +
+      (feed.length ? feed.slice(0, BELL_MAX).map((x) =>
+        '<button type="button" role="menuitem" data-bell-href="' + esc(x.href) + '"' + (bell.shown.has(x.key) ? ' class="unread"' : '') + '><strong>' + esc(x.title) + '</strong>' +
+        '<span>' + esc(userName(x.by)) + ' · ' + esc(x.action) + '</span>' + (x.note ? '<small>' + esc(x.note) + '</small>' : '') +
+        '<small>' + esc(fmtDate(x.at)) + '</small></button>').join('') : '<p class="muted bell-empty">ยังไม่มีความเคลื่อนไหวของงบหรือใบเบิกของคุณ</p>');
+  }
+  /** เปิดแผงแจ้งเตือน (กดกระดิ่ง หรือกด "ดูแจ้งเตือน" ในข้อความเด้ง) */
+  function bellOpen() {
+    const panel = document.getElementById('bellPanel');
+    if (!panel || !bellOn()) return;
+    bellFill();
+    panel.hidden = false;
+    bell.open = true;
+    document.getElementById('bellBtn').setAttribute('aria-expanded', 'true');
+  }
+  /** ปิดแผง = ถือว่าอ่านแล้ว (เลื่อนเวลา "อ่านล่าสุด" ไปที่เหตุการณ์ล่าสุดที่เห็น — เก็บที่บัญชีผู้ใช้ ไม่ใช่ที่เครื่อง) */
+  function bellClose() {
+    const panel = document.getElementById('bellPanel');
+    if (!panel || !bell.open) return;
+    panel.hidden = true;
+    bell.open = false;
+    document.getElementById('bellBtn').setAttribute('aria-expanded', 'false');
+    const feed = noticeFeed(me());
+    if (feed.length && feed[0].t > bell.seen) {
+      bell.seen = feed[0].t;
+      renderNav(location.hash.split('?')[0] || ''); // วาดกระดิ่ง + ชื่อแท็บใหม่
+      window.RemoteApi.v2MarkNoticesSeen(feed[0].at).catch(() => { /* บันทึกไม่สำเร็จ = ครั้งหน้ายังขึ้นเป็นยังไม่อ่าน */ });
+    }
+  }
+  let bellReady = false;
+  function initBell() {
+    if (bellReady || !document.getElementById('bellBtn')) return;
+    bellReady = true;
+    const btn = document.getElementById('bellBtn');
+    const panel = document.getElementById('bellPanel');
+    btn.addEventListener('click', (e) => { e.stopPropagation(); if (bell.open) bellClose(); else bellOpen(); });
+    panel.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const it = e.target.closest('[data-bell-href]');
+      if (!it) return;
+      const href = it.getAttribute('data-bell-href');
+      bellClose();
+      go(href);
+    });
+    document.addEventListener('click', () => bellClose());
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') bellClose(); });
+    document.addEventListener('click', (e) => { if (e.target.closest('[data-open-bell]')) { e.stopPropagation(); bellOpen(); } });
+  }
+
   const BASE_TITLE = document.title;
   const taskNotice = { uid: null, keys: null, pending: [], timer: null };
   /** ล้างสถานะแจ้งงาน (ตอนออกจากระบบ / หน้าล็อกอิน) */
   function resetTaskNotice() {
     taskNotice.uid = null; taskNotice.keys = null; taskNotice.pending = [];
+    bell.keys = null; bell.uid = null; bell.seen = 0; bell.open = false;
     clearTimeout(taskNotice.timer);
     document.title = BASE_TITLE;
     const t = document.getElementById('taskToast');
@@ -1608,15 +1707,20 @@
   }
   function updateTaskNotice(u, tabs) {
     const act = tabs.filter((t) => t.act);
-    const total = act.reduce((n, t) => n + t.n, 0);
+    const unread = renderBell();
+    const total = act.reduce((n, t) => n + t.n, 0) + unread.length;
     document.title = (total ? '(' + total + ') ' : '') + BASE_TITLE;
     const keys = new Map();
     act.forEach((t) => t.sections.forEach((s) => s.list.forEach((x) => { if (x && x.id) keys.set(t.key + ':' + x.id, { key: t.key, label: t.label }); })));
     // ครั้งแรกหลังเข้าระบบ (หรือเปลี่ยนผู้ใช้) = ตั้งฐานเปรียบเทียบเฉย ๆ ไม่เด้ง
-    if (taskNotice.uid !== u.id || !taskNotice.keys) { taskNotice.uid = u.id; taskNotice.keys = keys; return; }
+    if (taskNotice.uid !== u.id || !taskNotice.keys) { taskNotice.uid = u.id; taskNotice.keys = keys; bell.uid = u.id; bell.keys = new Set(unread.map((x) => x.key)); return; }
     const fresh = [];
     keys.forEach((v, k) => { if (!taskNotice.keys.has(k)) fresh.push(v); });
     taskNotice.keys = keys;
+    // แจ้งเตือนใหม่ (กระดิ่ง): เหตุการณ์ที่ยังไม่อ่านและเพิ่งเข้ามาระหว่างเปิดหน้าอยู่
+    const bkeys = new Set(unread.map((x) => x.key));
+    if (bell.uid === u.id && bell.keys) bkeys.forEach((k) => { if (!bell.keys.has(k) && !bell.open) fresh.push({ key: 'bell', label: 'แจ้งเตือน' }); });
+    bell.keys = bkeys;
     if (!fresh.length) return;
     taskNotice.pending = taskNotice.pending.concat(fresh);
     showTaskToast();
@@ -1628,6 +1732,8 @@
     taskNotice.pending.forEach((f) => { by[f.label] = by[f.label] || { key: f.key, n: 0 }; by[f.label].n += 1; });
     const labels = Object.keys(by);
     const total = taskNotice.pending.length;
+    const bellN = taskNotice.pending.filter((f) => f.key === 'bell').length;
+    const taskN = total - bellN;
     taskNotice.pending = [];
     let bar = document.getElementById('taskToast');
     if (!bar) {
@@ -1637,10 +1743,14 @@
       bar.setAttribute('role', 'status');
       document.body.appendChild(bar);
     }
-    const href = labels.length === 1 ? '#/tasks?tab=' + by[labels[0]].key : '#/tasks';
-    bar.innerHTML = '<div class="alert info"><strong>มีงานใหม่ ' + total + ' รายการ</strong><div>' +
+    const taskLabels = labels.filter((l) => by[l].key !== 'bell');
+    const href = taskLabels.length === 1 ? '#/tasks?tab=' + by[taskLabels[0]].key : '#/tasks';
+    const head = taskN && bellN ? 'มีงานใหม่ ' + taskN + ' · แจ้งเตือนใหม่ ' + bellN + ' รายการ' : taskN ? 'มีงานใหม่ ' + taskN + ' รายการ' : 'มีแจ้งเตือนใหม่ ' + bellN + ' รายการ';
+    bar.innerHTML = '<div class="alert info"><strong>' + head + '</strong><div>' +
       labels.map((l) => esc(l) + ' ' + by[l].n).join(' · ') + '</div>' +
-      '<div class="actions"><a class="btn small primary" href="' + href + '" data-toast-close>ดูงาน</a><button type="button" class="btn small" data-toast-close>ปิด</button></div></div>';
+      '<div class="actions">' + (taskN ? '<a class="btn small primary" href="' + href + '" data-toast-close>ดูงาน</a>' : '') +
+      (bellN ? '<button type="button" class="btn small primary" data-open-bell data-toast-close>ดูแจ้งเตือน</button>' : '') +
+      '<button type="button" class="btn small" data-toast-close>ปิด</button></div></div>';
     bar.hidden = false;
     bar.querySelectorAll('[data-toast-close]').forEach((el) => el.addEventListener('click', () => { bar.hidden = true; }));
     clearTimeout(taskNotice.timer);
@@ -9386,7 +9496,7 @@
   // ข้อมูลหลัก (db.master) ไม่อยู่ในชั้นนี้ — เก็บแยกที่ v2_master (loadRemoteMaster / bindMaster)
   // แอปแก้ข้อมูลใน db แล้วเรียก save() ตามเดิม → save() ตั้งเวลาให้ syncPush() ส่งเฉพาะเอกสารที่เปลี่ยน (เทียบกับ snapshot ล่าสุดที่ตรงกับเซิร์ฟเวอร์)
   // เลขเวอร์ชันสคีมาที่เว็บนี้ต้องการ — ต้องเท่ากับ v2_schema_version() ใน supabase/schema_v2b.sql (ตรวจด้วย supabase/tests/check_schema.js)
-  const SCHEMA_VERSION = 38;
+  const SCHEMA_VERSION = 39;
   let schemaStale = false; // ฐานข้อมูลยังไม่ได้รันสคีมาล่าสุด → แสดงแถบเตือน
   async function checkSchemaVersion() {
     try {
@@ -9702,6 +9812,7 @@
       if (meRow) {
         currentUserId = meRow.id;
         USERS = [profileToUser(meRow)];
+        bell.seen = Date.parse(meRow.noticeSeenAt) || 0; // กระดิ่งแจ้งเตือน: เวลาที่อ่านล่าสุด (เก็บที่บัญชีผู้ใช้)
         await loadRemoteRoles();
         await refreshAccounts();
         await loadRemoteMaster(); // ข้อมูลหลักบน Supabase (v2_master)
@@ -9723,6 +9834,7 @@
       return;
     }
     accountsReady = true;
+    initBell();
     syncStartPolling();
     syncSchedule(); // ผู้ดูแลระบบเข้าครั้งแรก: สร้างเอกสารข้อมูลหลักตั้งต้นบนเซิร์ฟเวอร์
     lastBudgetList = null;
