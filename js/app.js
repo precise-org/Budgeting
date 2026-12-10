@@ -1191,6 +1191,11 @@
   /** ธุรการล้วน (ไม่ได้ดูงานทั้งบริษัทด้วยบทบาทอื่น): สร้างงบเองไม่ได้ — ให้ Business เจ้าของงบสร้างและเปิดใช้งบเอง */
   const proxyOnly = () => isProxy() && !canViewAll();
   const actsFor = (b) => !!b && (b.ownerId === me().id || proxyOf(b));
+  /**
+   * Business เห็นงบ / ใบเบิก / คำขอเพิ่มงบของ "หน่วยงานเดียวกับตัวเอง" (v38 — อ่านอย่างเดียว ไม่ต้องเป็นเจ้าของงบ)
+   * ส่วนการแก้ / ขอเบิก ยังเป็นของเจ้าของงบ (หรือธุรการ) ตาม actsFor — ฐานข้อมูลบังคับเหมือนกัน
+   */
+  const deptSees = (b) => !!b && !!b.department && (can('request.create') || can('budget.create')) && deptsOf(me()).includes(b.department);
   /** ผู้คุมงบ (ตรวจ / ยืนยันงบได้) ในบริษัทที่มีสิทธิ์ของงบที่เปิดใช้แล้ว — ช่วยบันทึก "เพิ่มงบ" แทนหน่วยงานได้ เมื่อหน่วยงานแจ้งผลที่อนุมัติแล้วมาทางผู้คุมงบ */
   const controllerOf = (b) => !!b && isLive(b) && can('budget.verify') && budgetScoped(b);
   const roleLabel = (u) => (u && (u.roleName || rolesOf(u).map((k) => ROLE_LABEL[k] || k).join(', '))) || '';
@@ -1708,7 +1713,7 @@
   function viewBudgets(params, mineRoute) {
     const u = me();
     const mine = !!mineRoute || !canViewAll();
-    const all = db.budgets.filter((b) => (mine ? actsFor(b) : budgetScoped(b)));
+    const all = db.budgets.filter((b) => (mine ? actsFor(b) || deptSees(b) : budgetScoped(b)));
     if (TYPE_LABEL[params.get('type')]) budgetFilter.type = params.get('type');
     const depts = uniq(all.map((b) => b.department)).sort();
     const years = uniq(all.map((b) => String(b.fiscalYear))).sort().reverse();
@@ -1739,7 +1744,7 @@
       tile('remaining', 'งบคงเหลือ') + '</div>';
 
     // ---- แผงตารางทะเบียนงบ
-    const cols = BUDGET_COLS.map((c) => (mine && c[0] === 'dept' ? ['dept', 'หน่วยงาน'] : c));
+    const cols = BUDGET_COLS.map((c) => (mine && c[0] === 'dept' && all.every((b) => b.ownerId === u.id || actsFor(b)) ? ['dept', 'หน่วยงาน'] : c));
     const rows = all.map((b) => {
       const us = usage(b);
       const search = [b.name, b.code, b.parentCode, b.department, b.company, ownerLabel(b)]
@@ -1768,7 +1773,7 @@
         '<td class="nowrap"><a class="mono" href="#/budget/' + b.id + '">' + esc(b.code) + '</a><div>' + badge(b.type, TYPE_SHORT[b.type]) + '</div></td>' +
         '<td class="b-name"><a href="#/budget/' + b.id + '">' + esc(b.name) + '</a><div class="muted">' + esc(sub) + '</div></td>' +
         '<td class="nowrap">' + esc(b.company) + ' · ' + esc(b.fiscalYear) + '</td>' +
-        '<td>' + esc(b.department) + (mine ? '' : '<div class="muted">' + esc(ownerLabel(b)) + '</div>') + '</td>' +
+        '<td>' + esc(b.department) + (mine && (own || acts0) ? '' : '<div class="muted">' + esc(ownerLabel(b)) + '</div>') + '</td>' +
         '<td>' + budgetStateBadge(b) + '</td>' +
         '<td class="num">' + money(total) + (active ? '' : '<div class="muted">' + (b.setup ? 'วงเงินงบ' : 'ที่ขออนุมัติ') + '</div>') + '</td>' +
         (active
@@ -5730,7 +5735,7 @@
 
   function viewRequests() {
     const u = me();
-    const list = canViewAll() ? db.requests.filter(reqScoped) : db.requests.filter((r) => r.requesterId === u.id || proxyOf(budgetById(r.budgetId)));
+    const list = canViewAll() ? db.requests.filter(reqScoped) : db.requests.filter((r) => r.requesterId === u.id || proxyOf(budgetById(r.budgetId)) || deptSees(budgetById(r.budgetId)));
     return '<div class="page-head"><h1>' + 'รายการเบิกใช้งบ' + '</h1></div>' + takeFlash() + requestTable(list, true);
   }
 
@@ -6765,7 +6770,7 @@
   /** ตัวกรองของหน้ารายงาน (ปี / บริษัท / ประเภท) จาก URL */
   function reportFilter(params) {
     // งบที่อนุมัติแล้ว (ลงงบให้ Business แล้ว + เปิดใช้แล้ว) ที่ผู้ใช้มองเห็น — งบที่ยังไม่เปิดใช้ Business เห็นเฉพาะของตน (ธุรการเห็นเฉพาะที่เปิดใช้แล้ว)
-    const all = db.budgets.filter((b) => CF_STATES.includes(b.state || 'active') && (canViewAll() ? budgetScoped(b) : isLive(b) ? actsFor(b) : !!b.ownerId && b.ownerId === me().id));
+    const all = db.budgets.filter((b) => CF_STATES.includes(b.state || 'active') && (canViewAll() ? budgetScoped(b) : isLive(b) ? actsFor(b) || deptSees(b) : !!b.ownerId && b.ownerId === me().id));
     const years = uniq(all.map((b) => String(b.fiscalYear))).sort().reverse();
     const thisYear = String(new Date().getFullYear());
     const year = params.has('year') ? params.get('year') : (years.includes(thisYear) ? thisYear : 'all');
@@ -6811,7 +6816,7 @@
 
     // ---- สรุปงบประมาณ (อนุมัติแล้วทั้งหมด / เปิดใช้แล้ว / ยังไม่เปิดใช้)
     const notOpen = round2(t.approved - t.open);
-    const summary = '<div class="rp-sec"><h2>สรุปงบประมาณ</h2><span class="muted">' + (canViewAll() ? 'ทุกงบที่คุณเห็น' : 'เฉพาะงบของคุณ') + ' · ตามตัวกรองด้านบน</span></div>' +
+    const summary = '<div class="rp-sec"><h2>สรุปงบประมาณ</h2><span class="muted">' + (canViewAll() ? 'ทุกงบที่คุณเห็น' : 'งบของคุณและของหน่วยงานเดียวกัน') + ' · ตามตัวกรองด้านบน</span></div>' +
       '<div class="stat-tiles cols-3">' +
       rpTile('งบประมาณทั้งหมด', money(t.approved), 'รวมวงเงินงบที่เปิดใช้แล้วและยังไม่เปิดใช้', 'งบทั้งหมด ' + t.n + ' งบ', '', 'is-accent') +
       rpTile('งบประมาณที่เปิดใช้แล้ว', money(t.open), rpPct(t.open, t.approved) + ' ของงบประมาณทั้งหมด', 'งบที่เปิดใช้แล้ว ' + t.openN + ' งบ') +
@@ -6909,7 +6914,7 @@
     bsDb = { uid: me().id, budgets: shell.budgets, requests: shell.requests, brief: res.docs.filter(isBrief).map((d) => d.data) };
   }
   /** Business เห็นทุกงบของหน่วยงานที่ตัวเองมีสิทธิ์ (ไม่ผูกกับเจ้าของงบ) — ตรงกับ v2_summary_load */
-  const bsDeptOk = (b) => (can('request.create') || can('budget.create')) && !!b.department && deptsOf(me()).includes(b.department);
+  const bsDeptOk = deptSees;
   /** งบที่ผู้ใช้มีสิทธิ์ดู: เฉพาะงบที่เปิดใช้แล้ว / ปิดงบแล้ว · ผู้คุมงบ / ผู้ดูทุกงบ = ทุกงบในบริษัทที่ดูแล · Business = ทุกงบของหน่วยงานตัวเอง · ธุรการ = งบที่ดูแลแทน */
   const bsVisible = () => db.budgets.filter((b) => isLive(b) && (canViewAll() ? budgetScoped(b) : actsFor(b) || bsDeptOk(b)));
   /** วงเงินตอนเปิดใช้งบ (ฉบับแรกของประวัติการปรับงบ) — ไม่มีประวัติ = วงเงินปัจจุบัน */
@@ -9381,7 +9386,7 @@
   // ข้อมูลหลัก (db.master) ไม่อยู่ในชั้นนี้ — เก็บแยกที่ v2_master (loadRemoteMaster / bindMaster)
   // แอปแก้ข้อมูลใน db แล้วเรียก save() ตามเดิม → save() ตั้งเวลาให้ syncPush() ส่งเฉพาะเอกสารที่เปลี่ยน (เทียบกับ snapshot ล่าสุดที่ตรงกับเซิร์ฟเวอร์)
   // เลขเวอร์ชันสคีมาที่เว็บนี้ต้องการ — ต้องเท่ากับ v2_schema_version() ใน supabase/schema_v2b.sql (ตรวจด้วย supabase/tests/check_schema.js)
-  const SCHEMA_VERSION = 37;
+  const SCHEMA_VERSION = 38;
   let schemaStale = false; // ฐานข้อมูลยังไม่ได้รันสคีมาล่าสุด → แสดงแถบเตือน
   async function checkSchemaVersion() {
     try {
