@@ -36,7 +36,7 @@ create index if not exists v2_docs_updated_idx on public.v2_docs (updated_at);
 create index if not exists v2_docs_budget_idx on public.v2_docs (budget_id);
 
 create table if not exists public.v2_counters (
-  key  text primary key,                       -- เช่น REQ-2026
+  key  text primary key,                       -- เช่น REQ-PCC-26 · MEMO-PCC-CA-26 (ชนิด-บริษัท-[ประเภท]-ปี 2 หลัก · v37) · แบบเดิม REQ-2026
   n    integer not null default 0
 );
 
@@ -921,13 +921,14 @@ begin
   -- 1) ออกเลขที่แทน token (ตัวนับรายคำนำหน้า-ปี · ไม่ซ้ำ ไม่มีช่องว่าง เพราะอยู่ในธุรกรรมเดียวกับการบันทึก)
   txt_docs := coalesce(p_docs, '[]')::text;
   txt_log := coalesce(p_log, '[]')::text;
-  for rec in select m[1] as t from regexp_matches(txt_docs || ' ' || txt_log, '(@@NO:[A-Z]{2,10}(?:-(?:CA|OP|C|O))?-[0-9]{4}:[A-Za-z0-9]{4,24}@@)', 'g') as m loop
+  for rec in select m[1] as t from regexp_matches(txt_docs || ' ' || txt_log, '(@@NO:[A-Z]{2,10}(?:-[A-Z0-9]{1,12})*-[0-9]{2,4}:[A-Za-z0-9]{4,24}@@)', 'g') as m loop
     tok := rec.t;
     if tmap ? tok then continue; end if;
-    v_key := substring(tok from '@@NO:([A-Z]{2,10}(?:-(?:CA|OP|C|O))?-[0-9]{4}):');
+    v_key := substring(tok from '@@NO:([A-Z]{2,10}(?:-[A-Z0-9]{1,12})*-[0-9]{2,4}):');
     insert into public.v2_counters as c (key, n) values (v_key, 1)
       on conflict (key) do update set n = c.n + 1 returning c.n into v_n;
-    tmap := tmap || jsonb_build_object(tok, v_key || '-' || lpad(v_n::text, 4, '0'));
+    -- v37: ปี 2 หลัก (…-26) ลำดับ 3 หลัก (ขยายเป็น 4 หลักเองเมื่อเกิน 999) · token รูปแบบเดิมที่ลงท้ายปี 4 หลัก (…-2026) ยังออกลำดับ 4 หลัก
+    tmap := tmap || jsonb_build_object(tok, v_key || '-' || case when length(v_n::text) >= (case when v_key ~ '-[0-9]{4}$' then 4 else 3 end) then v_n::text else lpad(v_n::text, case when v_key ~ '-[0-9]{4}$' then 4 else 3 end, '0') end);
   end loop;
   for rec in select k, v from jsonb_each_text(tmap) as e(k, v) loop
     txt_docs := replace(txt_docs, rec.k, rec.v);
@@ -1243,6 +1244,6 @@ grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(time
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 36 $$;
+language sql immutable set search_path = public as $$ select 37 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;

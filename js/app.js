@@ -1079,24 +1079,31 @@
     db.budgets.forEach((b) => { (b.history || []).forEach((h) => out.push(h.ref)); if (b.openMemo) out.push(b.openMemo.no); });
     return out.filter(Boolean);
   }
-  function nextNo(prefix, at) {
-    const year = new Date(at || Date.now()).getFullYear();
-    // โหมด Supabase: เซิร์ฟเวอร์ออกเลขจริง (ไม่ซ้ำ ไม่มีช่องว่าง) ตอนบันทึก — ที่นี่ใส่ token ชั่วคราว แล้วเซิร์ฟเวอร์แทนที่เป็นเลขที่
-    if (AUTH_REMOTE) return '@@NO:' + prefix + '-' + year + ':' + randomToken(10) + '@@';
-    const head = prefix + '-' + year + '-';
-    const key = prefix + '-' + year;
+  /**
+   * เลขที่เอกสาร: ชนิด-บริษัท-[ประเภท]-ปี 2 หลัก-ลำดับ 3 หลัก (v37) — ตัวนับแยกตามบริษัท / ชนิด / ปี เริ่ม 001 ใหม่ทุกปี
+   *   เช่น REQ-PCC-26-001 · CAPEX-PCC-26-001 · OPEX-PBI-26-014 · INC / TRF / DEC · MEMO-PCC-CA-26-001 (CA = CAPEX · OP = OPEX)
+   * ลำดับเกิน 999 ในปีเดียวของบริษัทเดียวจะขยายเป็น 4 หลักเอง (1000) · ปี = ค.ศ. 2 หลัก (2026 → 26)
+   * company = รหัสบริษัทของงบนั้น (เก็บเฉพาะ A-Z 0-9 พิมพ์ใหญ่ สูงสุด 12 ตัว) · sub = ตัวบอกประเภทของ Memo (CA / OP)
+   * เลขที่ออกไปแล้วในรูปแบบเดิม (เช่น MEMO-CA-2026-0001) คงเดิม ไม่แก้
+   */
+  const noCo = (company) => String(company || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+  function nextNo(prefix, company, at, sub) {
+    const yy = String(new Date(at || Date.now()).getFullYear()).slice(-2);
+    const key = [prefix, noCo(company), sub, yy].filter(Boolean).join('-');
+    // โหมด Supabase: เซิร์ฟเวอร์ออกเลขจริง (ไม่ซ้ำ ไม่มีช่องว่าง) ตอนบันทึก — ที่นี่ใส่ token ชั่วคราว แล้วเซิร์ฟเวอร์แทน
+    if (AUTH_REMOTE) return '@@NO:' + key + ':' + randomToken(10) + '@@';
+    const head = key + '-';
     db.seq.no = db.seq.no || {};
     // กันเลขซ้ำกับเลขที่มีอยู่แล้ว (เช่น ข้อมูลเดิม)
     const used = usedNumbers().filter((n) => String(n).startsWith(head)).map((n) => parseInt(String(n).slice(head.length), 10)).filter((n) => n > 0);
     const n = Math.max(db.seq.no[key] || 0, ...used, 0) + 1;
     db.seq.no[key] = n;
-    return head + String(n).padStart(4, '0');
+    return head + String(n).padStart(3, '0');
   }
-  const nextReqNo = () => nextNo(DOC_PREFIX.req);
-  /** Memo มีตัวบอกประเภท: MEMO-CA-ปี-ลำดับ (CAPEX) · MEMO-OP-ปี-ลำดับ (OPEX) — ตัวนับแยกกัน (Memo ที่ออกก่อนหน้าคงเลขเดิม MEMO-C / MEMO-O) */
-  const memoPrefix = (type) => DOC_PREFIX.memo + '-' + (type === 'CBS' ? 'OP' : 'CA');
-  const nextMemoNo = (type) => nextNo(memoPrefix(type));
-  const nextDocNo = (r, b, at) => nextNo(DOC_PREFIX[r.type] || 'DOC', at);
+  const nextReqNo = (company) => nextNo(DOC_PREFIX.req, company);
+  /** Memo มีตัวบอกประเภท: MEMO-บริษัท-CA-ปี-ลำดับ (CAPEX) · MEMO-บริษัท-OP-ปี-ลำดับ (OPEX) — ตัวนับแยกกัน */
+  const nextMemoNo = (type, company) => nextNo(DOC_PREFIX.memo, company, undefined, type === 'CBS' ? 'OP' : 'CA');
+  const nextDocNo = (r, b, at) => nextNo(DOC_PREFIX[r.type] || 'DOC', b && b.company, at);
 
   // ---------------------------------------------------------------- helpers
 
@@ -3279,7 +3286,7 @@
       const sel = split().cap.filter((x) => canOpenBudget(x) && !x.openMemo && !x.openGroup);
       if (sel.length < 2 || !sel.every((x) => x.company === sel[0].company)) return;
       const lead = sel[0];
-      const no = nextMemoNo(lead.type);
+      const no = nextMemoNo(lead.type, lead.company);
       lead.openMemo = { no, files: [], createdAt: new Date().toISOString(), group: sel.map((x) => x.id) };
       sel.slice(1).forEach((x) => { x.openGroup = { lead: lead.id, no }; });
       sel.forEach((x) => addHistory(x, 'รวม Memo ขอดำเนินการใช้งบ ' + sel.length + ' งบ', sel.map((y) => y.code).join(', '), no));
@@ -5642,7 +5649,7 @@
         Object.assign(r, fields, { status: 'pending', steps: stepsFor(b), resubmittedAt: now });
       } else {
         r = Object.assign({
-          id: nextId('r'), no: nextReqNo(), budgetId: b.id, type: b.type,
+          id: nextId('r'), no: nextReqNo(b.company), budgetId: b.id, type: b.type,
           requesterId: b.ownerId || me().id, createdAt: now, status: 'pending', steps: stepsFor(b), history: [], events: []
         }, isProxy() && b.ownerId !== me().id ? { proxyBy: me().id } : {}, fields);
         db.requests.push(r);
@@ -6607,7 +6614,7 @@
       if (isBudget) {
         const key = memoKeyOf(ob);
         const first = !ob[key];
-        if (first) ob[key] = { no: nextMemoNo(ob.type), files: [], createdAt: new Date().toISOString() };
+        if (first) ob[key] = { no: nextMemoNo(ob.type, ob.company), files: [], createdAt: new Date().toISOString() };
         ob[key].doc = doc;
         addHistory(ob, (first ? 'ทำ' : 'แก้ไข') + (ob.type === 'CBS' ? ' Memo ขออนุมัติงบ OPEX' : ' Memo ขอดำเนินการใช้งบ'), '', ob[key].no);
         save();
@@ -7631,7 +7638,7 @@
         Object.assign(c, { reason, lines });
         addHistory(c, 'แก้ไขคำขอเพิ่มงบ', '', c.no);
       } else {
-        c = { id: nextId('g'), no: nextNo(DOC_PREFIX.inc), budgetId: b.id, state: 'draft', reason, lines,
+        c = { id: nextId('g'), no: nextNo(DOC_PREFIX.inc, b.company), budgetId: b.id, state: 'draft', reason, lines,
           meeting: {}, attachments: [], createdBy: b.ownerId || me().id, createdAt: new Date().toISOString(), history: [] };
         if (controllerOf(b) && b.ownerId !== me().id) c.filedBy = me().id; // ผู้คุมงบบันทึกแทนหน่วยงาน (หน่วยงานแจ้งผลที่อนุมัติแล้วมาทางผู้คุมงบ)
         else if (isProxy() && b.ownerId !== me().id) c.proxyBy = me().id;
@@ -7976,7 +7983,7 @@
         if (errors.length) { showErrors(errors); return; }
         adjustItem(src.it, -amount);
         adjustItem(dst.it, amount);
-        const no = nextNo(DOC_PREFIX.trf);
+        const no = nextNo(DOC_PREFIX.trf, src.b.company);
         const detail = no + ' · ' + money(amount) + ' บาท จาก ' + label(src) + ' ไป ' + label(dst) + ' — ' + reason;
         const internal = dst.b === src.b;
         const adj = { amount, from: label(src), to: label(dst), internal, reason, srcAfter: usage(src.b, src.it.id).remaining, dstAfter: usage(dst.b, dst.it.id).remaining };
@@ -8002,7 +8009,7 @@
       if (tab === 'inc') {
         // เพิ่มงบโดยตรงของผู้คุมงบ = คำขอเพิ่มงบ (INC) ที่เพิ่มงบแล้วทันที — ฐานข้อมูลยอมให้วงเงินเพิ่มเท่ายอดนี้ (v32)
         adjustItem(x.it, amount);
-        const c = { id: nextId('g'), no: nextNo(DOC_PREFIX.inc), budgetId: x.b.id, state: 'approved', direct: true, reason,
+        const c = { id: nextId('g'), no: nextNo(DOC_PREFIX.inc, x.b.company), budgetId: x.b.id, state: 'approved', direct: true, reason,
           lines: [{ itemId: x.it.id, amount, after: usage(x.b, x.it.id).remaining }], meeting: {}, attachments: [],
           createdBy: me().id, createdAt: now, approvedAt: now, approvedBy: me().id, history: [] };
         db.changes = (db.changes || []).concat(c);
@@ -8016,7 +8023,7 @@
         return;
       }
       adjustItem(x.it, -amount);
-      const no = nextNo(DOC_PREFIX.dec);
+      const no = nextNo(DOC_PREFIX.dec, x.b.company);
       const detail = no + ' · ' + money(amount) + ' บาท ที่ ' + label(x) + ' — ' + reason;
       addRevision(x.b, 'ลดงบ ' + detail);
       x.b.history.push({ at: now, by: me().id, action: 'ลดงบ', note: detail, ref: no, adj: { amount, label: label(x), reason, after: usage(x.b, x.it.id).remaining } });
@@ -9374,7 +9381,7 @@
   // ข้อมูลหลัก (db.master) ไม่อยู่ในชั้นนี้ — เก็บแยกที่ v2_master (loadRemoteMaster / bindMaster)
   // แอปแก้ข้อมูลใน db แล้วเรียก save() ตามเดิม → save() ตั้งเวลาให้ syncPush() ส่งเฉพาะเอกสารที่เปลี่ยน (เทียบกับ snapshot ล่าสุดที่ตรงกับเซิร์ฟเวอร์)
   // เลขเวอร์ชันสคีมาที่เว็บนี้ต้องการ — ต้องเท่ากับ v2_schema_version() ใน supabase/schema_v2b.sql (ตรวจด้วย supabase/tests/check_schema.js)
-  const SCHEMA_VERSION = 36;
+  const SCHEMA_VERSION = 37;
   let schemaStale = false; // ฐานข้อมูลยังไม่ได้รันสคีมาล่าสุด → แสดงแถบเตือน
   async function checkSchemaVersion() {
     try {
@@ -9387,7 +9394,7 @@
   const SYNC_KINDS = [['budget', 'budgets'], ['request', 'requests'], ['change', 'changes']];
   const sync = { docs: new Map(), since: null, timer: null, retryTimer: null, pollTimer: null, inflight: false, again: false, status: 'idle', error: '' };
   const syncKey = (kind, id) => kind + ':' + id;
-  const tokenRe = /@@NO:[A-Z]{2,10}(?:-(?:CA|OP|C|O))?-[0-9]{4}:[A-Za-z0-9]{4,24}@@/g;
+  const tokenRe = /@@NO:[A-Z]{2,10}(?:-[A-Z0-9]{1,12})*-[0-9]{2,4}:[A-Za-z0-9]{4,24}@@/g;
 
   /** เอกสารทั้งหมดในหน่วยความจำ → [{kind,id,obj}] */
   function syncCollect() {

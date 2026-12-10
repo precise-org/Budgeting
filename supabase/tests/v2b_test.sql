@@ -115,6 +115,21 @@ do $$ declare r jsonb; begin
   r := public.v2_save_docs('[{"kind":"request","id":"r4n","version":0,"data":{"budgetId":"b1","requesterId":"00000000-0000-0000-0000-000000000005","a":"@@NO:MEMO-CA-2026:m4444444@@","b":"@@NO:MEMO-OP-2026:m5555555@@","c":"@@NO:MEMO-CA-2026:m6666666@@"}}]');
   perform pg_temp.ok(r -> 'tokens' ->> '@@NO:MEMO-CA-2026:m4444444@@' = 'MEMO-CA-2026-0001' and r -> 'tokens' ->> '@@NO:MEMO-OP-2026:m5555555@@' = 'MEMO-OP-2026-0001'
     and r -> 'tokens' ->> '@@NO:MEMO-CA-2026:m6666666@@' = 'MEMO-CA-2026-0002', 'เลข Memo บอกประเภท CA / OP และตัวนับแยกกัน');
+  -- v37: เลขที่แยกตามบริษัท  KEY-บริษัท-[CA|OP]-ปี2หลัก-ลำดับ3หลัก  (ตัวนับแยกกันทุกบริษัท/ชนิด/ปี)
+  r := public.v2_save_docs('[{"kind":"request","id":"r4p","version":0,"data":{"budgetId":"b1","requesterId":"00000000-0000-0000-0000-000000000005","a":"@@NO:REQ-PBI-26:p1111111@@","b":"@@NO:REQ-PCC-26:p2222222@@","c":"@@NO:REQ-PBI-26:p3333333@@","d":"@@NO:MEMO-PCC-CA-26:p4444444@@","e":"@@NO:MEMO-PCC-OP-26:p5555555@@","f":"@@NO:MEMO-PCC-CA-26:p6666666@@","g":"@@NO:CAPEX-PCC-26:p7777777@@"}}]');
+  perform pg_temp.ok(r -> 'tokens' ->> '@@NO:REQ-PBI-26:p1111111@@' = 'REQ-PBI-26-001' and r -> 'tokens' ->> '@@NO:REQ-PCC-26:p2222222@@' = 'REQ-PCC-26-001'
+    and r -> 'tokens' ->> '@@NO:REQ-PBI-26:p3333333@@' = 'REQ-PBI-26-002', 'เลขที่แยกตามบริษัท: ตัวนับของแต่ละบริษัทเริ่ม 001 แยกกัน');
+  perform pg_temp.ok(r -> 'tokens' ->> '@@NO:MEMO-PCC-CA-26:p4444444@@' = 'MEMO-PCC-CA-26-001' and r -> 'tokens' ->> '@@NO:MEMO-PCC-OP-26:p5555555@@' = 'MEMO-PCC-OP-26-001'
+    and r -> 'tokens' ->> '@@NO:MEMO-PCC-CA-26:p6666666@@' = 'MEMO-PCC-CA-26-002' and r -> 'tokens' ->> '@@NO:CAPEX-PCC-26:p7777777@@' = 'CAPEX-PCC-26-001', 'Memo แยกบริษัท + ประเภท CA/OP และเลขเอกสารงบแยกบริษัท');
+end $$;
+-- ลำดับเกิน 999 ขยายเป็น 4 หลัก
+reset role;
+insert into public.v2_counters (key, n) values ('REQ-PCC-27', 999) on conflict (key) do update set n = 999;
+set role authenticated;
+select pg_temp.as_user(5);
+do $$ declare r jsonb; begin
+  r := public.v2_save_docs('[{"kind":"request","id":"r4q","version":0,"data":{"budgetId":"b1","requesterId":"00000000-0000-0000-0000-000000000005","a":"@@NO:REQ-PCC-27:q1111111@@"}}]');
+  perform pg_temp.ok(r -> 'tokens' ->> '@@NO:REQ-PCC-27:q1111111@@' = 'REQ-PCC-27-1000', 'ลำดับเกิน 999 ขยายเป็น 4 หลัก');
 end $$;
 
 -- ปลอมผู้ขอ / ข้ามบริษัท
@@ -124,9 +139,9 @@ select pg_temp.as_user(3);
 select pg_temp.expect_fail($$select public.v2_save_docs('[{"kind":"request","id":"r1","version":1,"data":{"budgetId":"b1","requesterId":"00000000-0000-0000-0000-000000000005","status":"HACK"}}]')$$, 'ผู้คุมงบ PCC แก้คำขอของงบ PBI ไม่ได้', 'ไม่มีสิทธิ์');
 
 -- การมองเห็นคำขอ
-select pg_temp.as_user(5); select pg_temp.ok(pg_temp.ids(public.v2_load(), 'request') = 'r1,r2,r3,r4,r4m,r4n', 'ผู้ขอเห็นคำขอของตัวเอง');
+select pg_temp.as_user(5); select pg_temp.ok(pg_temp.ids(public.v2_load(), 'request') = 'r1,r2,r3,r4,r4m,r4n,r4p,r4q', 'ผู้ขอเห็นคำขอของตัวเอง');
 select pg_temp.as_user(6); select pg_temp.ok(pg_temp.ids(public.v2_load(), 'request') = '', 'business คนอื่นไม่เห็นคำขอ');
-select pg_temp.as_user(2); select pg_temp.ok(pg_temp.ids(public.v2_load(), 'request') = 'r1,r2,r3,r4,r4m,r4n', 'ผู้คุมงบ PBI เห็นทุกคำขอของบริษัท');
+select pg_temp.as_user(2); select pg_temp.ok(pg_temp.ids(public.v2_load(), 'request') = 'r1,r2,r3,r4,r4m,r4n,r4p,r4q', 'ผู้คุมงบ PBI เห็นทุกคำขอของบริษัท');
 select pg_temp.as_user(3); select pg_temp.ok(pg_temp.ids(public.v2_load(), 'request') = '', 'ผู้คุมงบ PCC ไม่เห็นคำขอ PBI');
 -- จัดซื้อบันทึก PR/PO ที่คำขอได้ · ผู้คุมงบตัดสินใจได้
 select pg_temp.as_user(4);
