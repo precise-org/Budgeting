@@ -110,7 +110,8 @@ strong { font-weight: 600; }
 .icon-btn:hover { background: var(--surface-2); }
 .user-menu { position: relative; margin-left: auto; }
 .bell-menu { margin-left: auto; }
-.bell-menu + .user-menu { margin-left: 0; }
+/* ซ่อนกระดิ่งอยู่ (hidden) ต้องไม่ตัด margin-left:auto ของเมนูผู้ใช้ ไม่งั้น Profile ไปติดชื่อระบบ */
+.bell-menu:not([hidden]) + .user-menu { margin-left: 0; }
 .user-btn {
   display: flex; align-items: center; gap: var(--s-3); padding: var(--s-1) var(--s-2); border: 0; border-radius: var(--radius-sm);
   background: none; font: inherit; color: var(--text); cursor: pointer; text-align: left;

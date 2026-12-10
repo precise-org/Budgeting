@@ -3864,8 +3864,8 @@
       '<td><input name="siAmount" type="number" min="0" step="0.01" class="right" value="' + esc(it.amount || '') + '" placeholder="ไม่กำหนด" aria-label="วงเงินก่อน VAT เว้นว่าง = ไม่กำหนด"></td>' +
       '<td class="center"><input name="siVat" type="checkbox"' + (Number(it.vat) > 0 ? ' checked' : '') + ' aria-label="VAT 7%"></td>' +
       '<td><input name="siGl" value="' + esc(it.glCode || '') + '" aria-label="GL Code"></td>' +
-      '<td class="nowrap">' + (lv === 1 ? '<button type="button" class="btn small" data-add-child title="เพิ่ม Item ย่อยระดับถัดไป (เช่น 1.1.1)">+ ย่อย</button> ' : '') +
-      (locked ? '<span class="muted" title="มีการขอใช้แล้ว ลบไม่ได้" aria-label="มีการขอใช้แล้ว ลบไม่ได้">' + ICO.lock + '</span>' : '<button type="button" class="btn small bad" data-remove-sub title="ลบ" aria-label="ลบ">' + ICO.close + '</button>') + '</td></tr>';
+      '<td><div class="item-acts">' + (lv === 1 ? '<button type="button" class="btn small" data-add-child title="เพิ่ม Item ย่อยระดับถัดไป (เช่น 1.1.1)">+ ย่อย</button>' : '') +
+      (locked ? '<span class="muted" title="มีการขอใช้แล้ว ลบไม่ได้" aria-label="มีการขอใช้แล้ว ลบไม่ได้">' + ICO.lock + '</span>' : '<button type="button" class="btn small bad" data-remove-sub title="ลบ" aria-label="ลบ">' + ICO.close + '</button>') + '</div></td></tr>';
   }
 
   /**
@@ -4065,7 +4065,7 @@
         '<div class="muted section-hint">วงเงิน Item หลัก <strong>' + money(itemTotal(m)) + '</strong> บาท · จัดสรรให้ Item ย่อยแล้ว <strong data-alloc>0.00</strong> · ยังไม่จัดสรร <strong data-free>0.00</strong></div></div>' +
         '<button type="button" class="btn" data-add-sub="' + esc(m.id) + '">+ เพิ่ม Item ย่อย</button></div>' +
         '<div class="table-wrap"><table class="edit-table"><thead><tr><th style="width:8.5rem">รหัส</th><th style="min-width:12rem">รายการ</th><th style="width:6rem">จำนวน</th><th style="width:5.5rem">หน่วย</th>' +
-        '<th class="num" style="width:9rem">วงเงินก่อน VAT</th><th style="width:4rem">VAT 7%</th><th style="width:7rem">GL Code <small class="muted">(ไม่บังคับ)</small></th><th style="width:6.5rem"></th></tr></thead>' +
+        '<th class="num" style="width:9rem">วงเงินก่อน VAT</th><th style="width:4rem">VAT 7%</th><th style="width:7rem">GL Code <small class="muted">(ไม่บังคับ)</small></th><th style="width:8rem"></th></tr></thead>' +
         '<tbody>' + subs.map((x) => subItemRow(b, x, itemInUse(b, x))).join('') + '</tbody></table></div>' +
         '</section>';
     }).join('');

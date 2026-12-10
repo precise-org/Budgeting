@@ -71,7 +71,7 @@
 | แผงตาราง | `.rr-panel` > `.rr-panel-head` (`.rr-panel-title` Kanit 16.5px + `.rr-count` พิลล์จำนวนรายการ + `.rr-panel-filters` ตัวกรองชิดขวา) · `.rr-filter-row` (ค้นหา + dropdown 3 ช่อง) · `.rr-table-scroll` > `.rr-data-table` (หัวตารางพื้น `--surface-2`, หัวคอลัมน์เรียงได้ใช้ `.th-sort` + `.sort-ind` ↕ / ▲ / ▼) · `.rr-panel-foot` (แบ่งหน้า) |
 | ตาราง | `table` 13px, `th` พื้น `--surface-2`, ตัวเลข `td.num` (tabular-nums) |
 | กล่องขั้นตอนของงบ (`.card.stepper-card` > `ol.stepper` + `li.done/.current`) | ทุกหน้าที่มีแถบสถานะ (หน้าสร้างงบ / หน้ารายละเอียดงบ) ใช้ `stepperHtml()` ตัวเดียว = การ์ดของตัวเองเสมอ · วงกลมเลขขั้น (เขียว = ผ่านแล้ว · ส้ม = ขั้นปัจจุบัน) + ชื่อขั้น (`em`) ห่างจากวงกลม `--s-2` · ข้อความสถานะ (`p`) อยู่ในการ์ดเดียวกัน คั่นด้วยเส้นบาง |
-| ตารางรายการในฟอร์มสร้างงบ (`.item-table`) | OPEX: แถว Item ย่อยใช้ `tr.lv1` / `tr.lv2` (พื้น `--surface-2` · ช่องรหัสเยื้องเข้า) · ปุ่ม `.btn.small` "+ ย่อย" คู่กับ `.row-x` ในคอลัมน์ท้าย (`.c-del` 7.5rem) จัดเป็นแถวเดียวชิดขวาด้วย `.item-acts` (flex · ไม่ตกบรรทัด) · ใช้ token เดิม ไม่มีสีใหม่ |
+| ตารางรายการในฟอร์มสร้างงบ (`.item-table`) | OPEX: แถว Item ย่อยใช้ `tr.lv1` / `tr.lv2` (พื้น `--surface-2` · ช่องรหัสเยื้องเข้า) · ปุ่ม `.btn.small` "+ ย่อย" คู่กับ `.row-x` ในคอลัมน์ท้าย (`.c-del` 7.5rem) จัดเป็นแถวเดียวชิดขวาด้วย `.item-acts` (flex · ไม่ตกบรรทัด) · ใช้เหมือนกันในหน้า จัดการ Item ย่อย · ใช้ token เดิม ไม่มีสีใหม่ |
 | ป้ายสถานะ | `.badge.approved` (ok) `.pending` (wip) `.rejected` / `.cancelled` (fail) `.draft` / `.closed` (none); ป้ายประเภท `.badge.CAPEX` / `.badge.CBS` เป็นแท็กเส้นขอบสีประจำสาย |
 | แบนเนอร์เตือน | `.alert.info` / `.success` / `.error` / `.warn` (warn ใช้ `--decision`) |
 | สถานะว่าง | `.empty` |

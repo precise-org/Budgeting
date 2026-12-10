@@ -107,6 +107,8 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   // ---- ผู้คุมงบ: ไม่มีกระดิ่ง (ไม่ใช่ Business)
   const uc = await login('ctrl@example.com');
   ok(await uc.p.$eval('#bellMenu', (e) => e.hidden), 'ผู้คุมงบ: ไม่แสดงกระดิ่ง');
+  const pos = await uc.p.evaluate(() => { const r = document.getElementById('userBtn').getBoundingClientRect(); return [r.right, window.innerWidth]; });
+  ok(pos[0] > pos[1] - 80, 'ผู้คุมงบ (ไม่มีกระดิ่ง): เมนู Profile ชิดขวาของ header ไม่ไปติดชื่อระบบ (right=' + Math.round(pos[0]) + ' / ' + pos[1] + ')');
 
   await b.close(); await fake.close();
   console.log(fail ? 'WEB BELL FAILED ' + fail : 'WEB BELL OK (' + pass + ')');
