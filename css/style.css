@@ -449,8 +449,9 @@ button.link { background: none; border: 0; padding: 0; color: var(--primary); cu
 .doc .num-cell { display: block; text-align: right; font-variant-numeric: tabular-nums; }
 .doc .center { text-align: center; font-size: 15px; }
 .doc .signs small { color: #444; }
-@media print { .doc .approval-trail { page-break-inside: avoid; } .doc .doc-prev { break-before: page; page-break-before: always; } }
-.doc .doc-prev { margin-top: var(--s-6); }
+@media print { .doc .approval-trail { page-break-inside: avoid; } .doc.doc-prev { break-before: page; page-break-before: always; } }
+/* หน้าท้ายใบเบิก (รายการที่เคยเบิกใช้) เป็นกระดาษแผ่นแยก — บนจอเว้นระยะจากแผ่นแรก ตอนพิมพ์ขึ้นหน้าใหม่ */
+.doc.doc-prev { margin-top: var(--s-5); }
 .doc .neg { color: #b00; }
 
 /* พิมพ์: margin 0 ทำให้เบราว์เซอร์ไม่พิมพ์วันที่ / ชื่อหน้า / URL (header-footer) — เว้นขอบด้วย padding ของเอกสาร ซ้ำทุกหน้าด้วย box-decoration-break */
@@ -1144,6 +1145,13 @@ button.link { color: var(--brand); }
 .rp-filters .bud-pick { margin-top: 0; max-width: none; }
 /* ตัวกรองบนสุดของหน้ารายงานติดใต้แถบหัวเว็บตอนเลื่อน (ตามมาตลอด) — จอแคบ (≤ 760px) ไม่ติดเพราะเรียงเป็นคอลัมน์เดียวกินที่จอ */
 @media (min-width: 761px) { section.rp-filters { position: sticky; top: var(--topbar-h); z-index: 20; } }
+/* หน้าสรุปการใช้งบ: ตัวกรองไม่ค้าง — ให้หัวตารางค้างใต้แถบหัวเว็บแทน (จอ ≥ 1280px ที่ตารางไม่ต้องเลื่อนแนวนอน · overflow: clip ยังตัดมุมโค้งได้แต่ไม่ทำให้เกิดกรอบเลื่อน sticky จึงทำงาน · จอแคบใช้เลื่อนแนวนอนตามเดิม ไม่ค้าง) */
+@media (min-width: 761px) { section.rp-filters#bsFilters { position: static; } }
+@media (min-width: 1280px) {
+  .rr-panel.bs-panel { overflow: clip; }
+  .bs-scroll { overflow: visible; }
+  .bs-scroll .rr-data-table thead th { position: sticky; top: var(--topbar-h); z-index: 5; box-shadow: inset 0 -1px 0 var(--line); }
+}
 .rp-sec { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: var(--s-2) var(--s-4); margin: 0 0 var(--s-3); }
 .rp-sec h2 { margin: 0; font-size: var(--fs-h2); }
 .rp-sec .muted { font-size: var(--fs-xs); }
@@ -1320,7 +1328,6 @@ button.link { color: var(--brand); }
 @media (max-width: 720px) { .item-group .item-table, .groups-box .item-table { min-width: 420px; } }
 .type-pick.wide { flex-basis: 440px; }
 .stepper.stepper-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.import-company { grid-template-columns: minmax(0, 360px); margin-top: var(--s-3); }
 .file-btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
 
 /* ---- เข้าสู่ระบบ / บัญชีของฉัน (โหมดทดลอง) ---- */

@@ -3319,14 +3319,28 @@
     { k: 'ref', h: 'อ้างอิงการอนุมัติ (ถ้ามี)', w: 20 }, { k: 'note', h: 'หมายเหตุ', w: 24 }
   ];
   let importPreview = null; // { file, company, budgets: [{ data, errors, rows }] }
-  let importCompany = ''; // บริษัทที่เลือกก่อนนำเข้า (ไฟล์ไม่ได้ระบุบริษัท — บัญชีแต่ละบริษัททำงบของบริษัทตัวเอง)
+  /**
+   * บริษัทของแท็บชีท: อ่านจาก "ตัวย่อบริษัท" (รหัสบริษัทในข้อมูลหลัก เช่น PBI) ที่อยู่ในชื่อแท็บ — "PBI Capex Request", "Opex Request PCC", "PBI สรุปโปรเจ็ค"
+   * ตัวย่อต้องเป็นคำเดี่ยว (ไม่ติดกับตัวอักษร / ตัวเลขอื่น) ไม่สนตัวพิมพ์เล็ก-ใหญ่ · เจอหลายบริษัทใช้รหัสที่ยาวสุด
+   * ไม่เจอตัวย่อ: ถ้าผู้คุมงบมีสิทธิ์บริษัทเดียว ถือว่าเป็นบริษัทนั้น (assumed) · ไม่งั้นแจ้งข้อผิดพลาดที่งบของแท็บนั้น
+   * คืน { code, ok (มีสิทธิ์), assumed, error }
+   */
+  function sheetCompany(name) {
+    const all = (db.master.companies || []).map((c) => c.code).filter(Boolean).sort((a, b) => b.length - a.length);
+    const hit = all.find((c) => new RegExp('(^|[^A-Za-z0-9])' + c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^A-Za-z0-9])', 'i').test(String(name || '')));
+    if (hit) return scopeOk(hit) ? { code: hit, ok: true } : { code: hit, ok: false, error: 'ไม่มีสิทธิ์นำเข้างบของบริษัท ' + hit + ' (ตามตัวย่อในชื่อแผ่น "' + name + '")' };
+    const mine = (db.master.companies || []).filter((c) => c.code && scopeOk(c.code));
+    if (mine.length === 1) return { code: mine[0].code, ok: true, assumed: true };
+    return { code: '', ok: false, error: 'ชื่อแผ่น "' + name + '" ไม่มีตัวย่อบริษัท (เช่น "' + ((mine[0] || {}).code || 'PBI') + ' Capex Request") — ใส่ตัวย่อบริษัทในชื่อแผ่นแล้วเลือกไฟล์ใหม่' };
+  }
   let importPick = new Set(); // ลำดับ (index ใน importPreview.budgets) ของงบที่เลือกจะนำเข้า — ตรวจไฟล์ใหม่ = เลือกทุกงบที่พร้อมนำเข้า
   let importRaw = null; // { file, sheets } ไฟล์ที่อ่านแล้ว — เปลี่ยนบริษัทแล้วตรวจใหม่ได้โดยไม่ต้องเลือกไฟล์อีก
   function runImport() {
-    if (!importRaw || !importCompany) { importPreview = null; return; }
+    if (!importRaw) { importPreview = null; return; }
     try {
-      const res = govImport(importRaw.sheets, importCompany) || importBudgets(importRaw.sheets[0].rows, importCompany);
-      importPreview = Object.assign({ file: importRaw.file, company: importCompany }, res.error ? { error: res.error } : res);
+      const res = govImport(importRaw.sheets) || importBudgets(importRaw.sheets[0].rows, importRaw.sheets[0].name);
+      importPreview = Object.assign({ file: importRaw.file }, res.error ? { error: res.error } : res);
+      if (!res.error) importPreview.companies = uniq(res.budgets.map((x) => x.data.company).filter(Boolean)).sort();
       if (!res.error && !res.budgets.length) importPreview.error = 'ไม่พบข้อมูลในไฟล์';
     } catch (err) {
       importPreview = { file: importRaw.file, error: err.message || 'อ่านไฟล์ไม่ได้' };
@@ -3433,7 +3447,9 @@
   }
 
   /** แถวจากไฟล์ → งบ (จัดกลุ่มตามรหัสโครงการ) พร้อมตรวจความถูกต้อง */
-  function importBudgets(rows, company) {
+  function importBudgets(rows, sheetName) {
+    const sc = sheetCompany(sheetName);
+    const company = sc.code;
     const norm = (x) => String(x == null ? '' : x).replace(/\s+/g, '').toLowerCase();
     const head = (rows[0] || []).map(norm);
     const idx = {};
@@ -3472,7 +3488,8 @@
       const dept = get(r0, 'dept');
       if (dept && !findDept(dept)) errors.push('ไม่พบหน่วยงาน "' + dept + '" ในข้อมูลหลัก (ใส่รหัสหรือชื่อเต็มของหน่วยงาน)');
       if (!dept) errors.push('ไม่ได้ระบุหน่วยงาน');
-      else if (findDept(dept)) { const re = ownerRightsError(owner, findDept(dept).code, company); if (re) errors.push(re); }
+      else if (findDept(dept) && sc.ok) { const re = ownerRightsError(owner, findDept(dept).code, company); if (re) errors.push(re); }
+      if (sc.error) errors.push(sc.error);
       if (!g.code) errors.push('ไม่ได้ระบุรหัสโครงการ');
       else if (codeTaken(g.code)) errors.push('รหัสโครงการ "' + g.code + '" มีอยู่แล้วในระบบ');
       if (!get(r0, 'name')) errors.push('ไม่ได้ระบุชื่อโครงการ');
@@ -3501,8 +3518,11 @@
       return { data, errors: uniq(errors), lines: g.rows.length };
     });
     // แถวที่รหัสโครงการเดียวกัน = Item ของงบเดียวกัน (ต้องชื่อ / ประเภท / เจ้าของ / หน่วยงาน / ปีตรงกัน ไม่งั้นผิด — ดูด้านบน)
-    return { budgets };
+    return { budgets, sheetMap: [{ sheet: sheetName, company: sc.code, assumed: !!sc.assumed, error: sc.error || '' }] };
   }
+
+  /** ตัวย่อบริษัทแรกที่ผู้คุมงบมีสิทธิ์ — ใช้ตั้งชื่อแท็บในไฟล์ตัวอย่าง */
+  const importCoCode = () => ((db.master.companies || []).find((c) => c.code && scopeOk(c.code)) || (db.master.companies || [])[0] || { code: 'PBI' }).code;
 
   function importTemplate() {
     const y = new Date().getFullYear() + 1;
@@ -3515,7 +3535,7 @@
     ];
     const guide = [
       ['1 แถว = 1 Item · แถวที่ "รหัสโครงการ" เดียวกันรวมเป็นงบเดียวกัน (ข้อมูลระดับงบใช้จากแถวแรกของโครงการ)'],
-      ['ประเภทงบ: CAPEX เท่านั้น (OPEX ใช้ไฟล์รูปแบบ Governance) · ไม่ต้องใส่บริษัทในไฟล์ — เลือกบริษัทที่หน้า Import ก่อนเลือกไฟล์ ทุกงบในไฟล์จะเป็นบริษัทที่เลือก'],
+      ['ประเภทงบ: CAPEX เท่านั้น (OPEX ใช้ไฟล์รูปแบบ Governance) · ไม่ต้องใส่บริษัทในไฟล์ · ไม่ต้องเลือกบริษัทที่หน้า Import — ระบบอ่านบริษัทจาก"ตัวย่อบริษัท" ในชื่อแท็บชีทแรก (เช่น "' + importCoCode() + ' งบประจำปี") ทุกงบในไฟล์เป็นบริษัทนั้น · ไฟล์ .csv ใช้ตัวย่อในชื่อไฟล์'],
       ['Business เจ้าของงบ: ชื่อ หรือรหัสผู้ใช้ (' + USERS.filter(canRequestUser).map((u) => u.name).join(', ') + ')'],
       ['หน่วยงาน: ใส่รหัสหน่วยงานตามข้อมูลหลัก (' + db.master.departments.map((d) => d.code + (d.name ? ' = ' + d.name : '')).join(', ') + ')'],
       ['วงเงินรวม VAT'],
@@ -3523,32 +3543,27 @@
       ['บันทึกเป็น .xlsx หรือ .csv (UTF-8) ก็ได้']
     ];
     return buildXlsx([
-      { name: 'งบประจำปี', cols: IMPORT_COLS.map((c) => ({ h: c.h, w: c.w, num: c.num })), rows },
+      { name: importCoCode() + ' งบประจำปี', cols: IMPORT_COLS.map((c) => ({ h: c.h, w: c.w, num: c.num })), rows },
       { name: 'คำอธิบาย', cols: [{ h: 'วิธีกรอก', w: 120 }], rows: guide }
     ]);
   }
 
   function viewImport() {
     if (!can('budget.manage')) return '<div class="alert error">Import งบได้เฉพาะผู้คุมงบ</div>';
-    const cos = (db.master.companies || []).filter((c) => scopeOk(c.code));
-    if (!importCompany && cos.length === 1) importCompany = cos[0].code;
-    if (importCompany && !cos.some((c) => c.code === importCompany)) importCompany = '';
     let html = '<div class="page-head"><div><h1>Import งบประจำปีจาก Excel</h1><div class="page-sub">ลงงบ CAPEX / OPEX หลายงบพร้อมกันจากไฟล์ Governance Framework — งบที่ Import จะรอ Business เจ้าของงบ ขอดำเนินการใช้งบครั้งแรก</div></div></div>' +
       takeFlash() +
-      '<section class="card form-section"><ol class="import-steps"><li><strong>เลือกบริษัทที่จะนำเข้า</strong> (ในไฟล์ไม่ต้องระบุบริษัท — ทุกงบในไฟล์จะเป็นบริษัทที่เลือก)</li>' +
-      '<li>เลือกไฟล์ .xlsx หรือ .csv (ใช้ไฟล์ Governance Framework ตัวจริงได้เลย หรือดาวน์โหลดไฟล์ตัวอย่างไปกรอก) ระบบจะแสดงตัวอย่างและตรวจข้อมูลก่อน</li><li>กด "นำเข้า" — งบที่มีข้อผิดพลาดจะไม่ถูกนำเข้า</li></ol>' +
-      '<div class="alert info">รองรับ 2 รูปแบบ: <strong>ไฟล์ Capex / Opex Governance Framework</strong> (แผ่นที่มีหัวตาราง "Capex ID" / "Opex ID" — ระบบรู้เองจากหัวตาราง ชื่อแผ่นอะไรก็ได้) และรูปแบบรายการ Item เดิม (1 แถว = 1 Item, CAPEX เท่านั้น)</div>' +
-      '<div class="form-grid import-company"><label class="field req"><span>บริษัทที่นำเข้า</span><div class="select-wrap"><select id="importCompany" aria-label="บริษัทที่นำเข้า">' +
-      '<option value="">— เลือกบริษัท —</option>' + cos.map((c) => opt(c.code, c.code + (c.name ? ' — ' + c.name : ''), importCompany)).join('') + '</select></div></label></div>' +
+      '<section class="card form-section"><ol class="import-steps"><li><strong>เลือกไฟล์</strong> .xlsx หรือ .csv (ใช้ไฟล์ Governance Framework ตัวจริงได้เลย หรือดาวน์โหลดไฟล์ตัวอย่างไปกรอก) — <strong>ไม่ต้องเลือกบริษัท</strong> ระบบอ่านบริษัทจาก<strong>ตัวย่อในชื่อแท็บชีท</strong> (เช่น "PBI Capex Request", "PCC Opex Request") ระบบจะแสดงตัวอย่างและตรวจข้อมูลก่อน</li><li>กด "นำเข้า" — งบที่มีข้อผิดพลาดจะไม่ถูกนำเข้า</li></ol>' +
+      '<div class="alert info">รองรับ 2 รูปแบบ: <strong>ไฟล์ Capex / Opex Governance Framework</strong> (แผ่นที่มีหัวตาราง "Capex ID" / "Opex ID" — ระบบรู้เองจากหัวตาราง · ชื่อแท็บต้องมีตัวย่อบริษัทตามข้อมูลหลัก ไฟล์เดียวมีหลายบริษัทได้ แท็บละบริษัท) และรูปแบบรายการ Item เดิม (1 แถว = 1 Item, CAPEX เท่านั้น)</div>' +
       '<div class="actions"><button type="button" class="btn" id="importTemplateGov">ไฟล์ตัวอย่างรูปแบบ Governance (.xlsx)</button>' +
       '<button type="button" class="btn" id="importTemplate">ไฟล์ตัวอย่างรูปแบบรายการ Item (.xlsx)</button>' +
-      '<label class="btn primary file-btn" id="importFileBtn"' + (importCompany ? '' : ' aria-disabled="true" title="เลือกบริษัทก่อน"') + '>เลือกไฟล์ Excel / CSV<input type="file" id="importFile"' + (importCompany ? '' : ' disabled') + ' accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden></label>' +
-      '<a class="btn" href="#/budgets">กลับ</a></div>' + (importCompany ? '' : '<p class="guard-hint">เลือกบริษัทก่อน แล้วจึงเลือกไฟล์ที่นำเข้า</p>') + '</section>';
+      '<label class="btn primary file-btn" id="importFileBtn">เลือกไฟล์ Excel / CSV<input type="file" id="importFile" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden></label>' +
+      '<a class="btn" href="#/budgets">กลับ</a></div></section>';
     const pv = importPreview;
     if (!pv) return html;
     if (pv.error) return html + '<div class="alert error">' + esc(pv.file) + ': ' + esc(pv.error) + '</div>';
     const okList = pv.budgets.filter((x) => !x.errors.length);
-    html += '<div class="alert info">นำเข้าเป็นบริษัท <strong>' + esc(pv.company || importCompany) + '</strong> ทุกงบในไฟล์</div>';
+    // บริษัทที่อ่านได้จากชื่อแท็บ (แท็บละบริษัท) — แท็บที่อ่านไม่ได้แจ้งที่งบของแท็บนั้นในตารางด้านล่าง
+    html += '<div class="alert info">บริษัทที่อ่านจากชื่อแท็บชีท: ' + (pv.sheetMap || []).map((m) => '"' + esc(m.sheet) + '" → <strong>' + (m.company ? esc(m.company) : 'อ่านไม่ได้') + '</strong>' + (m.assumed ? ' (ไม่มีตัวย่อในชื่อแท็บ — ใช้บริษัทเดียวที่คุณมีสิทธิ์)' : '')).join(' · ') + '</div>';
     if (pv.kind === 'gov') {
       html += '<div class="alert info">อ่านไฟล์รูปแบบ Governance: พบ ' + pv.sheets + ' แผ่นรายการ' + (pv.skipped.length ? ' · <strong>ข้าม ' + pv.skipped.length + ' แถวที่สถานะไม่ใช่ "' + GOV_APPROVED + '"</strong> (' +
         esc(pv.skipped.slice(0, 8).map((x) => x.code || 'แถว ' + x.line).join(', ')) + (pv.skipped.length > 8 ? ' …' : '') + ')' : '') + '</div>' +
@@ -3590,14 +3605,9 @@
     };
     tpl.addEventListener('click', () => download(importTemplate(), 'budget-import-template.xlsx'));
     document.getElementById('importTemplateGov').addEventListener('click', () => download(govTemplate(), 'budget-governance-template.xlsx'));
-    document.getElementById('importCompany').addEventListener('change', (e) => {
-      importCompany = e.target.value;
-      runImport(); // เปลี่ยนบริษัทแล้วตรวจไฟล์เดิมใหม่ให้เลย
-      render();
-    });
     document.getElementById('importFile').addEventListener('change', async (e) => {
       const f = e.target.files[0];
-      if (!f || !importCompany) return;
+      if (!f) return;
       try {
         importRaw = { file: f.name, sheets: /\.csv$/i.test(f.name) ? [{ name: f.name, rows: parseCsv(await f.text()) }] : await readXlsxSheets(await f.arrayBuffer()) };
         runImport();
@@ -3652,9 +3662,9 @@
         db.budgets.push(b);
       });
       ensureMaster(db);
-      logAction('Import งบจาก Excel', '', importPreview.file + ' · บริษัท ' + importPreview.company + ' · ' + ok.length + ' งบ');
+      logAction('Import งบจาก Excel', '', importPreview.file + ' · บริษัท ' + uniq(ok.map((x) => x.data.company)).join(', ') + ' · ' + ok.length + ' งบ');
       save();
-      const co = importPreview.company;
+      const co = uniq(ok.map((x) => x.data.company)).join(', ');
       importPreview = null;
       importRaw = null;
       importPick = new Set();
@@ -4528,7 +4538,7 @@
 
   /** ไฟล์ตัวอย่างรูปแบบ Governance (ข้อมูลสมมติทั้งหมด) */
   function govTemplate() {
-    const co = (db.master.companies[0] || {}).code || 'PBI';
+    const co = importCoCode();
     const y = new Date().getFullYear() + 1;
     const dept = (db.master.departments[0] || {}).code || 'ฝ่ายตัวอย่าง';
     const owner = (USERS.filter(canRequestUser)[0] || {}).name || 'ชื่อ นามสกุล';
@@ -4542,7 +4552,7 @@
     ];
     const guide = [
       ['รูปแบบเดียวกับไฟล์ Capex / Opex Governance Framework และไฟล์ที่ระบบ Export (เลือก "รูปแบบไฟล์ Governance")'],
-      ['ไม่ต้องระบุบริษัทในไฟล์ — เลือกบริษัทที่หน้า Import ก่อนเลือกไฟล์ ทุกงบในไฟล์จะเป็นบริษัทที่เลือก · ชื่อแผ่นงานอะไรก็ได้ (ระบบหาแผ่นรายการจากหัวตาราง "Capex ID" / "Opex ID")'],
+      ['ไม่ต้องเลือกบริษัทที่หน้า Import — ระบบอ่านบริษัทจาก"ตัวย่อบริษัท" (รหัสบริษัทในข้อมูลหลัก) ในชื่อแท็บชีท เช่น "' + co + ' Capex Request", "' + co + ' Opex Request", "' + co + ' สรุปโปรเจ็ค" · ไฟล์เดียวมีหลายบริษัทได้ แท็บละบริษัท · ชื่อแท็บไม่มีตัวย่อ: ใช้ได้เฉพาะผู้คุมงบที่มีสิทธิ์บริษัทเดียว (ไม่งั้นงบของแท็บนั้นนำเข้าไม่ได้) · ระบบหาแผ่นรายการจากหัวตาราง "Capex ID" / "Opex ID"'],
       ['หัวตารางอยู่แถวที่ 3 ข้อมูลเริ่มแถวที่ 4 (ระบบหาแถวหัวตารางจาก "Capex ID" / "Opex ID" ให้เอง) · แถวที่ไม่มี ID (เช่น แถวรวม) จะถูกข้าม'],
       ['นำเข้าเฉพาะแถวที่ "สถานะอนุมัติ" = "' + GOV_APPROVED + '" · แถวอื่นถูกข้าม และแจ้งในหน้าตรวจข้อมูล'],
       ['แผ่น "สรุปโปรเจ็ค" (ถ้ามี) ใช้อ่าน "กลุ่มรายการ" ของแต่ละ ID · ตาราง Pivot ด้านขวาไม่ถูกนำเข้า'],
@@ -4557,7 +4567,7 @@
    * อ่านไฟล์รูปแบบ Governance → { budgets, skipped, notes } · คืน null ถ้าไฟล์นี้ไม่ใช่รูปแบบ Governance
    * sheets = [{ name, rows }]
    */
-  function govImport(sheets, company) {
+  function govImport(sheets) {
     const headOf = (sh, test) => {
       for (let i = 0; i < Math.min(sh.rows.length, 12); i++) {
         const h = (sh.rows[i] || []).map(normTxt);
@@ -4576,13 +4586,15 @@
     });
     if (!lists.length) return null;
     const groupOf = {};
+    // กลุ่มรายการแยกตามบริษัทของแท็บ (ตัวย่อในชื่อแท็บ เช่น "PBI สรุปโปรเจ็ค") — ID ซ้ำข้ามบริษัทไม่ปนกัน
     summaries.forEach(({ sh, i, h }) => {
       const gi = h.indexOf('กลุ่มรายการ');
       const ii = h.indexOf('id');
+      const co = sheetCompany(sh.name).code;
       sh.rows.slice(i + 1).forEach((r) => {
         const id = String(r[ii] == null ? '' : r[ii]).trim();
         const g = String(r[gi] == null ? '' : r[gi]).trim();
-        if (id && g && g !== GOV_NO_GROUP && !(id in groupOf)) groupOf[id] = g;
+        if (id && g && g !== GOV_NO_GROUP && !((co + '|' + id) in groupOf)) groupOf[co + '|' + id] = g;
       });
     });
     const owners = USERS.filter(canRequestUser);
@@ -4599,6 +4611,7 @@
     const notes = [];
     const seen = new Set();
     const newDepts = new Set();
+    const sheetMap = [];
     lists.forEach(({ sh, i, h, type }) => {
       const col = (test) => h.findIndex((x) => x && test(x));
       const ix = {
@@ -4607,10 +4620,10 @@
         reason: col((x) => x.startsWith('เหตุผลสนับสนุน')), amount: col((x) => x.startsWith('มูลค่า')), year: col((x) => x.startsWith('เฉลี่ยปี') || x === 'ปีงบประมาณ'),
         owner: col((x) => x.startsWith('owner') || x.startsWith('เจ้าของactionplan')), fin: col((x) => x.startsWith('เจ้าของฝ่ายการเงิน')), status: col((x) => x.startsWith('สถานะอนุมัติ'))
       };
-      // ชื่อแผ่นงานที่ขึ้นต้นด้วยรหัสบริษัทอื่น (เช่น ไฟล์ที่ระบบ Export) — ใช้บริษัทที่เลือกไว้เสมอ แต่แจ้งเตือน
-      const m = String(sh.name).match(/^(.*?)\s*(capex|opex)\s*request/i);
-      const prefix = m ? m[1].trim() : '';
-      if (prefix && normTxt(prefix) !== normTxt(company)) notes.push('แผ่น "' + sh.name + '" ระบุบริษัท ' + prefix + ' — นำเข้าเป็นบริษัท ' + company + ' ตามที่เลือก');
+      // บริษัทมาจากตัวย่อในชื่อแท็บ ("PBI Capex Request") — ไม่ต้องเลือกบริษัทที่หน้า Import
+      const sc = sheetCompany(sh.name);
+      const company = sc.code;
+      sheetMap.push({ sheet: sh.name, company, assumed: !!sc.assumed, error: sc.error || '' });
       const get = (r, k) => (ix[k] >= 0 && r[ix[k]] !== undefined && r[ix[k]] !== null ? String(r[ix[k]]).trim() : '');
       sh.rows.slice(i + 1).forEach((r, k) => {
         const line = i + k + 2;
@@ -4624,6 +4637,7 @@
           skipped.push({ sheet: sh.name, line, code, status: get(r, 'status') });
           return;
         }
+        if (sc.error) errors.push(sc.error);
         if (!name) errors.push('ไม่ได้ระบุชื่อโครงการ');
         const amount = round2(num(get(r, 'amount')));
         if (!(amount > 0)) errors.push('มูลค่าต้องมากกว่า 0 (ถ้าเป็นสูตร ให้เปิดไฟล์ใน Excel แล้วบันทึกอีกครั้ง เพื่อให้มีค่าที่คำนวณแล้ว)');
@@ -4636,7 +4650,7 @@
         else if (!findDept(dept)) newDepts.add(dept);
         const ownerRaw = get(r, 'owner');
         const owner = findOwner(ownerRaw);
-        { const re = ownerRightsError(owner, dept ? (findDept(dept) || {}).code || dept : '', company); if (re) errors.push(re); }
+        if (sc.ok) { const re = ownerRightsError(owner, dept ? (findDept(dept) || {}).code || dept : '', company); if (re) errors.push(re); }
         if (!ownerRaw) warnings.push('ไม่ได้ระบุ Owner');
         else if (!owner) warnings.push('ยังไม่พบผู้ใช้ชื่อ "' + ownerRaw + '" ในระบบ — เก็บเป็นชื่อตามไฟล์ (ผู้คุมงบผูกกับผู้ใช้ได้ที่หน้าแก้ไขงบ)');
         const fy = asYear(get(r, 'year'));
@@ -4646,7 +4660,7 @@
         const data = {
           type, code, name, company, fiscalYear: fy || new Date().getFullYear() + 1, department: (findDept(dept) || {}).code || dept,
           ownerId: owner ? owner.id : '', ownerName: owner ? '' : ownerRaw, structure: 'project', note: '', items: [item],
-          listGroup: groupOf[code] || '', priorityGroup: get(r, 'prio'), investGroup: type === 'CAPEX' ? get(r, 'invest') : '',
+          listGroup: groupOf[company + '|' + code] || '', priorityGroup: get(r, 'prio'), investGroup: type === 'CAPEX' ? get(r, 'invest') : '',
           priorityReason: get(r, 'reason'), financeOwner: get(r, 'fin'), meeting: { date: '', no: '', note: '', by: '' }
         };
         budgets.push({ data, errors, warnings, lines: 1, sheet: sh.name, line });
@@ -4660,7 +4674,7 @@
       l.forEach((x) => x.errors.push('ID "' + x.data.code + '" ซ้ำในไฟล์ ' + l.length + ' แถว (' + where + ') — แก้ไฟล์ให้เหลือแถวเดียว'));
     });
     if (newDepts.size) notes.push('หน่วยงานที่ยังไม่มีในข้อมูลหลัก (จะเพิ่มให้อัตโนมัติ): ' + Array.from(newDepts).join(', '));
-    return { kind: 'gov', budgets, skipped, notes, sheets: lists.length };
+    return { kind: 'gov', budgets, skipped, notes, sheets: lists.length, sheetMap };
   }
 
   const EXPORT_SHEETS = [
@@ -6708,7 +6722,9 @@
       .sort((x, y) => String(x.approvedAt).localeCompare(String(y.approvedAt)) || String(x.docNo || '').localeCompare(String(y.docNo || '')));
     const prevAmt = (x) => (x.status === 'closed' ? cutTotal(x) : linesAmount(x, null));
     const prevText = (x) => esc(x.purpose || ((x.lines || [])[0] || {}).description || '-');
-    const prevPage = '<div class="section doc-prev"><h2>รายการที่เคยเบิกใช้ไปแล้วของงบนี้ (ก่อนใบเบิกเลขที่ ' + esc(r.docNo) + ')</h2>' +
+    // เป็นกระดาษแผ่นแยก (article.doc ของตัวเอง) ทั้งตอน Preview บนจอและตอนพิมพ์ — มีหัวบริษัท + เลขที่ใบเบิกกำกับ เผื่อแยกแนบเฉพาะแผ่นนี้
+    const prevPage = '<article class="doc doc-prev"><header><div><h1>' + esc(companyMap()[b.company] || b.company) + '</h1><div class="doc-sub">รายการที่เคยเบิกใช้ไปแล้วของงบนี้</div></div>' +
+      '<div class="docno">แนบใบเบิกใช้งบเลขที่ <strong>' + esc(r.docNo) + '</strong><br>วันที่ออกเอกสาร ' + fmtDay(r.approvedAt) + '</div></header><div class="section">' +
       '<table><tbody>' + tr('รหัสโครงการ (Project No.)', esc(b.code + ' ' + b.name)) +
       tr('จำนวนเงินงบประมาณ (รวม VAT)', '<span class="num-cell">' + money(proj.approved) + ' บาท</span>') + '</tbody></table>' +
       (prevReqs.length
@@ -6720,13 +6736,11 @@
       '<table style="margin-top:.75rem"><tbody>' +
       tr('ใช้/จองไปแล้วก่อนหน้า', '<span class="num-cell">' + money(proj.before) + ' บาท</span>') +
       tr('ใบเบิกนี้ (เลขที่ ' + esc(r.docNo) + ')', '<span class="num-cell">' + money(proj.now) + ' บาท</span>') +
-      tr('งบประมาณคงเหลือ (หลังใช้ครั้งนี้)', '<span class="num-cell"><strong>' + moneyCell(proj.after) + ' บาท</strong></span>') + '</tbody></table></div>';
+      tr('งบประมาณคงเหลือ (หลังใช้ครั้งนี้)', '<span class="num-cell"><strong>' + moneyCell(proj.after) + ' บาท</strong></span>') + '</tbody></table></div></article>';
 
     return '<div class="actions no-print" style="margin:0 0 1rem">' +
       '<button class="btn primary" onclick="window.print()">พิมพ์ / บันทึกเป็น PDF</button></div>' +
-      '<article class="doc">' + head + info + detail + lines +
-      signs + prevPage +
-      '</article>';
+      '<article class="doc">' + head + info + detail + lines + signs + '</article>' + prevPage;
   }
 
 
@@ -7016,7 +7030,7 @@
     }).join('');
     const t = bsSums(s.list);
     return cos.length
-      ? '<div class="rr-table-scroll"><table class="rr-data-table rp-table"><thead><tr><th>บริษัท / งบประมาณ</th><th class="num">จำนวนงบ</th><th class="num">งบที่เปิดใช้ทั้งหมด</th>' +
+      ? '<div class="rr-table-scroll bs-scroll"><table class="rr-data-table rp-table"><thead><tr><th>บริษัท / งบประมาณ</th><th class="num">จำนวนงบ</th><th class="num">งบที่เปิดใช้ทั้งหมด</th>' +
         '<th class="num">การปรับปรุงงบ</th><th class="num">งบที่ใช้ได้</th><th class="num">งบใช้แล้ว</th><th class="num">งบคงเหลือ</th></tr></thead>' + body +
         '<tfoot><tr><td>รวมทั้งหมด</td>' + cells(t, true) + '<td class="num is-ok">' + moneyCell(t.remaining) + '</td></tr>' +
         '<tr class="rp-note"><td colspan="7" class="muted">ยอดรายหน่วยงานรวมอยู่ในยอดบริษัทแล้ว ไม่ต้องบวกซ้ำ · งบใช้แล้ว = ตัดงบแล้ว + จองไว้ · รายการดำเนินการ: ช่องงบคงเหลือเป็นยอดคงเหลือสะสมหลังรายการนั้น</td></tr></tfoot></table></div>' +
@@ -7033,7 +7047,7 @@
       '<section class="card rp-filters cols-4" id="bsFilters">' +
       sel('year', 'ปีงบประมาณ', bsYearOpts(s)) + bsPick('cos', 'บริษัท') + bsPick('depts', 'หน่วยงาน') +
       sel('type', 'ประเภทงบ', [['all', 'ทั้งหมด']].concat(RP_TYPES.map(([k, n]) => [k, k === 'CBS' ? n + ' (' + OPEX_NOTE + ')' : n])).map(([v, t]) => opt(v, t, bsFilter.type)).join('')) + '</section>' +
-      '<section class="rr-panel rp-panel"><div class="rr-panel-head"><div><h2 class="rr-panel-title">สรุปงบตามบริษัท / หน่วยงาน</h2><div class="muted section-hint">วงเงินที่เปิดใช้ การปรับปรุงงบ ยอดที่ใช้แล้ว และยอดคงเหลือ · ใต้แต่ละงบคือรายการดำเนินการของงบนั้น</div></div></div>' +
+      '<section class="rr-panel rp-panel bs-panel"><div class="rr-panel-head"><div><h2 class="rr-panel-title">สรุปงบตามบริษัท / หน่วยงาน</h2><div class="muted section-hint">วงเงินที่เปิดใช้ การปรับปรุงงบ ยอดที่ใช้แล้ว และยอดคงเหลือ · ใต้แต่ละงบคือรายการดำเนินการของงบนั้น</div></div></div>' +
       '<div id="bsTable">' + (loading ? '<div class="empty">กำลังโหลดข้อมูล…</div>' : withBsDb(() => bsTable(s))) + '</div></section>';
   }
 
