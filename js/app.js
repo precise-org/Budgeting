@@ -3180,7 +3180,6 @@
           : 'โครงการ ' + b.code + ' ' + b.name + ' ' + (b.department ? 'ของ' + b.department + ' ' : '')) + ' กรอบวงเงินรวมทั้งสิ้น ' + amt(total) + (!multi && b.note ? '\n\n' + b.note : ''),
       consider: 'เพื่อให้สามารถดำเนินโครงการตามแผนได้ จึงขออนุมัติดำเนินการใช้งบประมาณโครงการ ' + (multi ? members.map((x) => x.code).join(', ') : b.code) + ' ทั้งโครงการ ตามรายการดังนี้',
       propose: 'จึงเรียนเสนอเพื่อโปรดพิจารณาอนุมัติงบประมาณดำเนินการโครงการ ' + (multi ? members.map((x) => x.code).join(', ') : b.code),
-      detail: '',
       doaSize: '', doaVersion: '', doaClause: '', doaReviewer: '', doaApprover: '',
       signerName: ownerText(b),
       signerTitle: mp.proposer || '',
@@ -3230,7 +3229,6 @@
         '<div class="mh-row"><span class="lbl lbl-s">เลขที่</span><div class="mh-val">' + esc((b[memoKeyOf(b)] || {}).no || '........') + '</div></div>' +
         '<div class="mh-row mh-sub"><span class="lbl lbl-s">รหัสงบ</span><div class="mh-val">' + esc(groupMembers(groupLead(b)).map((x) => x.code).join(', ')) + '</div></div></td></tr>' +
       '<tr><td colspan="2"><div class="mh-row"><span class="lbl">เรื่อง</span><div class="mh-val">' + inp('subject', 'เรื่อง') + '</div></div></td></tr>' +
-      (edit || d.detail ? '<tr><td colspan="2"><div class="mh-row"><span class="lbl">รายละเอียดการขอใช้</span><div class="mh-val">' + (edit ? area('detail', 2, 'รายละเอียดการขอใช้ (ถ้ามี)') : text(d.detail)) + '</div></div></td></tr>' : '') +
       '<tr><td colspan="2"><div class="mh-row"><span class="lbl">เอกสารแนบ</span><div class="mh-val">' + (edit ? area('ref', 1, 'เอกสารที่แนบประกอบ เช่น งบประมาณลงทุน (CAPEX) ประจำปี') : text(d.ref)) + '</div></div></td></tr>' +
       '</tbody></table>' +
       '<h2 class="memo-h">1. เรื่องสืบเนื่อง</h2>' +
@@ -6631,7 +6629,6 @@
       cc: mp.cc.join(' , '),
       subject: 'ขอเบิกใช้งบ ' + b.name + ' ครั้งที่ ' + seq,
       ref: refText,
-      detail: '',
       background,
       consider,
       signerName: userName(r.requesterId),
@@ -6641,7 +6638,7 @@
     };
     return { b, r, cname, seq, approved, priorRows, after, groups, invCodes, byInv, scopeCodes, capexItems, amt, defaults };
   }
-  const MEMO_DOC_KEYS = ['to', 'date', 'cc', 'subject', 'detail', 'ref', 'background', 'consider', 'propose', 'doaSize', 'doaVersion', 'doaClause', 'doaReviewer', 'doaApprover', 'signerName', 'signerTitle', 'reviewers', 'approvers'];
+  const MEMO_DOC_KEYS = ['to', 'date', 'cc', 'subject', 'ref', 'background', 'consider', 'propose', 'doaSize', 'doaVersion', 'doaClause', 'doaReviewer', 'doaApprover', 'signerName', 'signerTitle', 'reviewers', 'approvers'];
   /** ค่าที่ใช้ใน Memo: ค่าที่ผู้ขอกรอกไว้ (r.memoDoc) ทับค่าเริ่มต้นจากระบบ */
   function memoDocOf(model) {
     const saved = model.r.memoDoc || {};
@@ -6687,7 +6684,6 @@
         '<div class="mh-row"><span class="lbl lbl-s">เลขที่</span><div class="mh-val">' + esc((r.memo || {}).no || '........') + '</div></div>' +
         '<div class="mh-row mh-sub"><span class="lbl lbl-s">คำขอ</span><div class="mh-val">' + esc(r.no) + '</div></div></td></tr>' +
       '<tr><td colspan="2"><div class="mh-row"><span class="lbl">เรื่อง</span><div class="mh-val">' + inp('subject', 'เรื่อง') + '</div></div></td></tr>' +
-      (edit || d.detail ? '<tr><td colspan="2"><div class="mh-row"><span class="lbl">รายละเอียดการขอใช้</span><div class="mh-val">' + (edit ? area('detail', 2, 'รายละเอียดการขอใช้ (ถ้ามี)') : text(d.detail)) + '</div></div></td></tr>' : '') +
       '<tr><td colspan="2"><div class="mh-row"><span class="lbl">สำเนาถึง</span><div class="mh-val">' + inp('cc', 'ผู้รับสำเนา (คั่นด้วย ,)') + '</div></div></td></tr>' +
       '<tr><td colspan="2"><div class="mh-row"><span class="lbl">อ้างอิง</span><div class="mh-val">' + (edit ? area('ref', 1, 'มติ / เอกสารอนุมัติที่อ้างอิง') : text(d.ref)) + '</div></div></td></tr>' +
       '</tbody></table>' +
