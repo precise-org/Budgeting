@@ -71,6 +71,9 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok(t2[0][1] === '180,000.00' && t2[1][1] === '30,000.00' && t2[2][1] === '15,000.00' && t2[3][1] === '135,000.00' && /75\.00%/.test(t2[3][2]), 'สรุปการใช้งบที่เปิดใช้แล้ว: ตัด 30,000 · จอง 15,000 · คงเหลือ 135,000 (75%) ' + JSON.stringify(t2));
   const tc = await p.$$eval('.type-card', (cs) => cs.map((c) => c.textContent.replace(/\s+/g, ' ').trim()));
   ok(tc.length === 2 && /CAPEX 40\.00%/.test(tc[0]) && /40,000\.00 บาท/.test(tc[0]) && /OPEX 6\.25%/.test(tc[1]) && /75,000\.00/.test(tc[1]), 'ภาพรวม CAPEX 40% (ตัด+จอง 40,000 จาก 100,000) · OPEX 6.25% (จอง 5,000 จาก 80,000) ' + JSON.stringify(tc).slice(0, 300));
+  // กล่อง CAPEX / OPEX: % อยู่บรรทัดบน รายละเอียดลงมาใต้เสมอ เหมือนกันทั้งสองกล่อง (จอ 1440)
+  const hd = await p.$$eval('.type-card-head', (hs) => hs.map((h) => { const a = h.querySelector('.type-pct').getBoundingClientRect(), b = h.lastElementChild.getBoundingClientRect(); return { below: b.top >= a.bottom - 1, left: Math.abs(b.left - a.left) <= 1 }; }));
+  ok(hd.length === 2 && hd.every((x) => x.below && x.left), 'ภาพรวม: รายละเอียดอยู่ใต้ % ทั้ง CAPEX และ OPEX ' + JSON.stringify(hd));
   const rows = await p.$$eval('.rp-table tbody tr, .rp-table tfoot tr', (rs) => rs.map((r) => Array.from(r.cells).map((c) => c.textContent.replace(/\s+/g, ' ').trim())));
   const co = Object.fromEntries(await p.$$eval('.rp-table tr.co-row, .rp-table tfoot tr:first-child', (rs) => rs.map((r) => [r.closest('tbody') ? r.closest('tbody').dataset.co : 'รวมทั้งหมด', Array.from(r.cells).map((c) => c.textContent.replace(/\s+/g, ' ').trim())])));
   ok(co.PBI && co.PBI[1] === '2' && co.PBI[2] === '150,000.00' && co.PBI[3] === '150,000.00' && co.PBI[4] === '30,000.00' && co.PBI[5] === '15,000.00' && co.PBI[6] === '105,000.00', 'ตารางบริษัท PBI ' + JSON.stringify(co.PBI));
