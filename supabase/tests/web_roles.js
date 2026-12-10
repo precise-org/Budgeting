@@ -15,7 +15,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
 // หน้า / การกระทำที่ตรวจ: [รหัส, ชื่อ, hash, ตัวเลือกที่ต้องเจอถ้าทำได้]
 const PROBES = [
   ['create', 'สร้างงบใหม่', '#/budget/new', '#budgetForm'],
-  ['import', 'Import งบ', '#/budget/import', '#importCompany'],
+  ['import', 'Import งบ', '#/budget/import', '#importFile'],
   ['adjust', 'ปรับปรุงงบ', '#/adjust', '#adjustForm, form'],
   ['request', 'ขอเบิกใช้งบ', '#/request/new/ca', '#requestForm'],
   ['change', 'ขอเพิ่มงบ', '#/change/new/ca', 'form'],

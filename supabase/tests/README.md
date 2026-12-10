@@ -51,5 +51,6 @@ PGDATABASE=sp node run.js      # ตั้ง PGHOST / PGPORT / PGUSER ตาม
   `PGDATABASE=sp node web_investor.js`
 - `web_import.js` — Import งบ: เลือกได้ว่าจะนำเข้างบไหน (ติ๊กรายงบ / เลือกทั้งหมด / ค้นหาแล้วเลือกเฉพาะที่แสดง) · งบซ้ำกับในระบบ / ซ้ำในไฟล์ (Governance: ทุกแถวที่ซ้ำผิด · รายการ Item: รหัสซ้ำแต่ข้อมูลไม่ตรง = ผิด)
   `PGDATABASE=sp node web_import.js`
+- `web_importco.js` — **Import อ่านบริษัทจากตัวย่อในชื่อแท็บชีท (ไม่มีช่องเลือกบริษัท)**: ไฟล์ .xlsx เดียวหลายแท็บ / หลายบริษัท (`PBI Capex Request`, `pcc opex request` ไม่สนตัวพิมพ์ · `PBI สรุปโปรเจ็ค` อ่านกลุ่มรายการของบริษัทนั้น) · ชื่อแท็บไม่มีตัวย่อ / `PBIX` / บริษัทนอกสิทธิ์ = งบของแท็บนั้นผิด นำเข้าไม่ได้ · .csv ใช้ตัวย่อในชื่อไฟล์ (สร้าง .xlsx ด้วยคำสั่ง `zip` ในเครื่อง) (`PGDATABASE=sp node web_importco.js`)
 - `check_schema.js` — ไม่ใช้ฐานข้อมูล: ตรวจว่า `schema_v2_all.sql` เป็นปัจจุบัน และ `SCHEMA_VERSION` ใน js/app.js = `v2_schema_version()` ใน schema_v2b.sql · **รันทุกครั้งที่แก้ supabase/schema_v2*.sql**: `node check_schema.js`
 - `web_users.js` (บริษัท / หน่วยงานแยกหน้า — หน่วยงาน = รหัส + ชื่อเต็ม ไม่ผูกกับบริษัท / ผู้ใช้ / ฟอร์มงบ / ธุรการ) · `web_schema.js` (แถบเตือนฐานข้อมูลยังไม่อัปเดต) — `PGDATABASE=sp node <ไฟล์>`
