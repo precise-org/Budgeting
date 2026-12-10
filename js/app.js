@@ -4782,12 +4782,10 @@
       sel('year', 'ปีงบประมาณ', '<option value="">ทุกปี</option>' + years.map((y) => opt(y, y, String(new Date().getFullYear()))).join('')) +
       sel('company', 'บริษัท', '<option value="">ทุกบริษัท</option>' + optList(db.master.companies, 'code', (c) => c.code + (c.name ? ' — ' + c.name : ''), '')) +
       sel('type', 'ประเภทงบ', '<option value="">ทั้ง CAPEX และ OPEX</option>' + opt('CAPEX', TYPE_LABEL.CAPEX, '') + opt('CBS', TYPE_LABEL.CBS, '')) +
-      '</div></section><section class="card form-section" id="exportBudgetsSec"><div class="export-bud-head"><h2 class="section-title">โครงการ (งบ)</h2><span class="small-note" data-bud-count></span></div>' +
-      '<p class="muted section-hint">เลือกได้หลายงบเพื่อดึงเฉพาะงบนั้นๆ · "ทั้งหมด" = ทุกงบตามปี / บริษัท / ประเภทด้านบน</p>' +
-      '<div class="bud-pick" id="budPick"><button type="button" class="bud-pick-btn" id="budBtn" aria-haspopup="listbox" aria-expanded="false"><span data-bud-label>ทั้งหมด</span>' + ICO.down + '</button>' +
+      '<div class="field"><span id="budLbl">โครงการ (งบ)</span><div class="bud-pick" id="budPick"><button type="button" class="bud-pick-btn" id="budBtn" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="budLbl budVal"><span id="budVal" data-bud-label>ทั้งหมด</span>' + ICO.down + '</button>' +
       '<div class="bud-pick-pop" id="budPop" hidden><label class="input-wrap search">' + ICON_SEARCH + '<input id="budSearch" type="search" placeholder="ค้นหารหัส / ชื่อโครงการ" aria-label="ค้นหาโครงการ" autocomplete="off"></label>' +
-      '<div class="bud-pick-opts" id="budOpts" role="listbox" aria-multiselectable="true"></div></div></div>' +
-      '<div id="budSelected"></div></section>' +
+      '<div class="bud-pick-opts" id="budOpts" role="listbox" aria-multiselectable="true" aria-label="โครงการ (งบ)"></div></div></div></div>' +
+      '</div></section>' +
       '<section class="card form-section"><h2 class="section-title">ข้อมูลที่ต้องการ</h2><div class="export-list">' +
       exportSheets().map(([k, t, hint]) => '<label class="export-opt"><input type="checkbox" name="sheet" value="' + k + '" checked><span><strong>' + t + '</strong><small>' + hint + '</small></span><em data-count="' + k + '"></em></label>').join('') +
       '</div></section><div class="actions"><button class="btn primary" type="submit">ดาวน์โหลดไฟล์ Excel</button></div></form>';
@@ -4801,39 +4799,32 @@
     const picked = new Set(); // รหัสงบที่เลือกไว้ (เก็บแยกจากช่องติ๊ก เพราะรายการถูกกรอง / ซ่อนด้วยการค้นหาได้)
     const scope = () => ({ year: form.elements.year.value, company: form.elements.company.value, type: form.elements.type.value });
     const filters = () => Object.assign(scope(), { budgetIds: Array.from(picked), sheets: Array.from(form.querySelectorAll('[name="sheet"]:checked')).map((x) => x.value) });
-    const budBtn = form.querySelector('#budBtn'), budPop = form.querySelector('#budPop'), budOpts = form.querySelector('#budOpts'), budSearch = form.querySelector('#budSearch'), budSelected = form.querySelector('#budSelected');
+    const budBtn = form.querySelector('#budBtn'), budPop = form.querySelector('#budPop'), budOpts = form.querySelector('#budOpts'), budSearch = form.querySelector('#budSearch');
     let shown = []; // งบในขอบเขตตัวกรอง ปี / บริษัท / ประเภท
     const tag = (b) => esc(b.company) + ' · ' + esc(TYPE_SHORT[b.type] || b.type);
+    /** ป้ายในช่อง: ไม่เลือก = ทั้งหมด · เลือกแล้วบอกจำนวน + รหัสงบ (ยาวเกินช่องตัด …) */
     const budCount = () => {
-      form.querySelector('[data-bud-count]').textContent = picked.size ? 'เลือกแล้ว ' + picked.size + ' จาก ' + shown.length + ' งบ' : 'ทั้งหมด (' + shown.length + ' งบ)';
-      form.querySelector('[data-bud-label]').textContent = picked.size ? 'เลือกแล้ว ' + picked.size + ' งบ — เลือกเพิ่ม' : 'ทั้งหมด';
-    };
-    /** รายการที่เลือกไว้ แสดงใต้ Dropdown (ไม่เลือก = ทั้งหมด ไม่ต้องแสดงรายการ) */
-    const renderSelected = () => {
       const list = shown.filter((b) => picked.has(b.id));
-      budSelected.innerHTML = list.length
-        ? '<div class="bud-selected-head"><span class="small-note">งบที่เลือก ' + list.length + ' งบ</span><button type="button" class="btn small" data-bud-clear>ล้างที่เลือก (กลับเป็นทั้งหมด)</button></div>' +
-          '<ul class="bud-selected">' + list.map((b) => '<li data-id="' + esc(b.id) + '"><span class="bud-name"><strong>' + esc(b.code) + '</strong><small>' + esc(b.name) + '</small></span><em>' + tag(b) + '</em>' +
-            '<button type="button" class="row-x" data-bud-remove="' + esc(b.id) + '" title="เอาออก" aria-label="เอา ' + esc(b.code) + ' ออก">' + ICO.close + '</button></li>').join('') + '</ul>'
-        : '';
+      form.querySelector('[data-bud-label]').textContent = !list.length ? 'ทั้งหมด' : list.length === 1 ? list[0].code : 'เลือก ' + list.length + ' งบ: ' + list.map((b) => b.code).join(', ');
     };
-    /** ตัวเลือกใน Dropdown: เฉพาะงบที่ยังไม่ได้เลือก กรองตามช่องค้นหา */
+    /** ตัวเลือกใน Dropdown: ทุกงบตามตัวกรอง กรองตามช่องค้นหา · งบที่เลือกแล้วติ๊กถูก กดซ้ำเพื่อเอาออก (Dropdown ยังเปิดอยู่) */
     const renderOpts = () => {
       const q = budSearch.value.trim().toLowerCase();
-      const rest = shown.filter((b) => !picked.has(b.id) && (!q || (b.code + ' ' + b.name + ' ' + b.company).toLowerCase().includes(q)));
-      budOpts.innerHTML = '<button type="button" class="bud-opt" role="option" data-bud-all aria-selected="' + (picked.size === 0) + '"><strong>ทั้งหมด</strong><small>ไม่จำกัดโครงการ — ทุกงบตามตัวกรอง (' + shown.length + ' งบ)</small></button>' +
-        (q && rest.length ? '<button type="button" class="bud-opt" role="option" data-bud-found aria-selected="false"><strong>เลือกทั้งหมดที่ค้นเจอ</strong><small>' + rest.length + ' งบ</small></button>' : '') +
-        (rest.length ? rest.map((b) => '<button type="button" class="bud-opt" role="option" data-bud-add="' + esc(b.id) + '" aria-selected="false"><strong>' + esc(b.code) + '</strong><small>' + esc(b.name) + '</small><em>' + tag(b) + '</em></button>').join('')
-          : '<p class="muted small-note bud-none">' + (shown.length ? (q ? 'ไม่พบงบที่ค้นหา' : 'เลือกครบทุกงบแล้ว') : 'ไม่มีงบตามตัวกรองนี้') + '</p>');
+      const found = shown.filter((b) => !q || (b.code + ' ' + b.name + ' ' + b.company).toLowerCase().includes(q));
+      const more = found.filter((b) => !picked.has(b.id));
+      budOpts.innerHTML = '<button type="button" class="bud-opt" role="option" data-bud-all aria-selected="' + (picked.size === 0) + '"><strong>ทั้งหมด</strong><small>ไม่จำกัดโครงการ — ทุกงบตามตัวกรอง (' + shown.length + ' งบ)</small><em>' + (picked.size === 0 ? ICO.check : '') + '</em></button>' +
+        (q && more.length ? '<button type="button" class="bud-opt" role="option" data-bud-found aria-selected="false"><strong>เลือกทั้งหมดที่ค้นเจอ</strong><small>' + more.length + ' งบ</small></button>' : '') +
+        (found.length ? found.map((b) => { const on = picked.has(b.id); return '<button type="button" class="bud-opt" role="option" data-bud-add="' + esc(b.id) + '" aria-selected="' + on + '"><strong>' + esc(b.code) + '</strong><small>' + esc(b.name) + ' · ' + tag(b) + '</small><em>' + (on ? ICO.check : '') + '</em></button>'; }).join('')
+          : '<p class="muted small-note bud-none">' + (shown.length ? 'ไม่พบงบที่ค้นหา' : 'ไม่มีงบตามตัวกรองนี้') + '</p>');
     };
     const renderBuds = () => {
       shown = withExportDb(() => exportBudgets(scope())).slice().sort((a, b) => (a.company + a.code).localeCompare(b.company + b.code));
       const ids = new Set(shown.map((b) => b.id));
       Array.from(picked).forEach((id) => { if (!ids.has(id)) picked.delete(id); });
-      renderOpts(); renderSelected(); budCount();
+      renderOpts(); budCount();
     };
     const popOpen = (on) => { budPop.hidden = !on; budBtn.setAttribute('aria-expanded', String(on)); if (on) { renderOpts(); budSearch.focus(); } };
-    const budChanged = () => { renderOpts(); renderSelected(); budCount(); counts(); };
+    const budChanged = () => { renderOpts(); budCount(); counts(); };
     const counts = () => {
       const all = exportData(Object.assign(filters(), { sheets: exportSheets().map((x) => x[0]) }));
       exportSheets().forEach(([k, t]) => {
@@ -4850,12 +4841,10 @@
     form.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !budPop.hidden) { popOpen(false); budBtn.focus(); } });
     document.addEventListener('click', (e) => { if (!document.body.contains(form)) return; if (!budPop.hidden && !e.composedPath().includes(form.querySelector('#budPick'))) popOpen(false); }); // composedPath: ตัวเลือกที่กดถูกวาดใหม่จนหลุดจาก DOM แล้ว e.target.closest จะหาไม่เจอ
     form.addEventListener('click', (e) => {
-      const add = e.target.closest('[data-bud-add]'), rm = e.target.closest('[data-bud-remove]');
-      if (add) { picked.add(add.dataset.budAdd); budChanged(); budSearch.focus(); }
-      else if (e.target.closest('[data-bud-found]')) { budOpts.querySelectorAll('[data-bud-add]').forEach((o) => picked.add(o.dataset.budAdd)); budSearch.value = ''; budChanged(); }
+      const add = e.target.closest('[data-bud-add]');
+      if (add) { const id = add.dataset.budAdd; if (picked.has(id)) picked.delete(id); else picked.add(id); budChanged(); budSearch.focus(); }
+      else if (e.target.closest('[data-bud-found]')) { budOpts.querySelectorAll('[data-bud-add][aria-selected="false"]').forEach((o) => picked.add(o.dataset.budAdd)); budSearch.value = ''; budChanged(); }
       else if (e.target.closest('[data-bud-all]')) { picked.clear(); budSearch.value = ''; budChanged(); popOpen(false); }
-      else if (rm) { picked.delete(rm.dataset.budRemove); budChanged(); }
-      else if (e.target.closest('[data-bud-clear]')) { picked.clear(); budChanged(); }
     });
     renderBuds();
     counts();
@@ -6712,10 +6701,31 @@
     const signs = '<div class="section approval-trail"><h2>การอนุมัติในระบบ</h2><table><thead><tr><th style="width:26%">ขั้นตอน</th><th>ผู้ดำเนินการ</th><th style="width:24%">วันที่ / เวลา</th></tr></thead><tbody>' +
       trail.map((t) => '<tr><td>' + t[0] + '</td><td>' + t[1] + '</td><td>' + t[2] + '</td></tr>').join('') + '</tbody></table></div>';   // ท้ายเอกสารไม่มีข้อความอธิบาย
 
+    // หน้าสุดท้าย (ขึ้นหน้าใหม่ตอนพิมพ์): รายการที่เคยเบิกใช้ไปแล้วของงบนี้ก่อนใบนี้ — ไว้ตรวจสอบเมื่อ Business นำเอกสารไปแนบต่อที่อื่น
+    // เงื่อนไขเดียวกับ "ใช้/จองไปแล้วก่อนหน้า" ใน balanceAt (ยอดรวมท้ายตารางจึงตรงกัน)
+    const prevReqs = db.requests
+      .filter((x) => x.budgetId === b.id && x.id !== r.id && (x.status === 'approved' || x.status === 'closed') && x.approvedAt <= r.approvedAt)
+      .sort((x, y) => String(x.approvedAt).localeCompare(String(y.approvedAt)) || String(x.docNo || '').localeCompare(String(y.docNo || '')));
+    const prevAmt = (x) => (x.status === 'closed' ? cutTotal(x) : linesAmount(x, null));
+    const prevText = (x) => esc(x.purpose || ((x.lines || [])[0] || {}).description || '-');
+    const prevPage = '<div class="section doc-prev"><h2>รายการที่เคยเบิกใช้ไปแล้วของงบนี้ (ก่อนใบเบิกเลขที่ ' + esc(r.docNo) + ')</h2>' +
+      '<table><tbody>' + tr('รหัสโครงการ (Project No.)', esc(b.code + ' ' + b.name)) +
+      tr('จำนวนเงินงบประมาณ (รวม VAT)', '<span class="num-cell">' + money(proj.approved) + ' บาท</span>') + '</tbody></table>' +
+      (prevReqs.length
+        ? '<table style="margin-top:.75rem"><thead><tr><th style="width:2rem">#</th><th>เลขที่เบิกใช้งบ</th><th>วันที่อนุมัติ</th><th>วัตถุประสงค์ / รายการ</th><th>ผู้รับเงิน</th><th class="num">จำนวนเงิน (รวม VAT)</th></tr></thead><tbody>' +
+          prevReqs.map((x, i) => '<tr><td>' + (i + 1) + '</td><td>' + esc(x.docNo || x.no || '-') + (x.status === 'closed' ? '<br><small>ปิดยอดแล้ว</small>' : '') + '</td><td>' + fmtDay(x.approvedAt) + '</td><td>' + prevText(x) +
+            '</td><td>' + esc(x.payee || '-') + '</td><td class="num">' + money(prevAmt(x)) + '</td></tr>').join('') +
+          '<tr><th colspan="5" class="right">รวมใช้/จองไปแล้วก่อนหน้า</th><td class="num"><strong>' + money(proj.before) + '</strong></td></tr></tbody></table>'
+        : '<p style="margin-top:.75rem">ยังไม่เคยมีการเบิกใช้งบนี้มาก่อนใบนี้</p>') +
+      '<table style="margin-top:.75rem"><tbody>' +
+      tr('ใช้/จองไปแล้วก่อนหน้า', '<span class="num-cell">' + money(proj.before) + ' บาท</span>') +
+      tr('ใบเบิกนี้ (เลขที่ ' + esc(r.docNo) + ')', '<span class="num-cell">' + money(proj.now) + ' บาท</span>') +
+      tr('งบประมาณคงเหลือ (หลังใช้ครั้งนี้)', '<span class="num-cell"><strong>' + moneyCell(proj.after) + ' บาท</strong></span>') + '</tbody></table></div>';
+
     return '<div class="actions no-print" style="margin:0 0 1rem">' +
       '<button class="btn primary" onclick="window.print()">พิมพ์ / บันทึกเป็น PDF</button></div>' +
       '<article class="doc">' + head + info + detail + lines +
-      signs +
+      signs + prevPage +
       '</article>';
   }
 
