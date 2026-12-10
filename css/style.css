@@ -1330,7 +1330,9 @@ button.link { color: var(--brand); }
 .form-divider { height: 1px; background: var(--line); margin: var(--s-2) 0 var(--s-4); }
 .item-table .c-code { width: 28%; }
 .item-table .c-amt { width: 10rem; }
-.item-table .c-del { width: 6rem; }
+.item-table .c-del { width: 7.5rem; }
+/* คอลัมน์ปุ่มท้ายแถว: ปุ่ม + ย่อย กับ ✕ อยู่แถวเดียวกัน ชิดขวาเสมอ (ไม่ตกบรรทัด) */
+.item-acts { display: flex; align-items: center; justify-content: flex-end; gap: var(--s-2); flex-wrap: nowrap; white-space: nowrap; }
 /* OPEX: Item ย่อยในฟอร์มสร้างงบ — เยื้องตามระดับรหัส (1 → 1.1 → 1.1.1) */
 .item-table tr.lv1 td, .item-table tr.lv2 td { background: var(--surface-2); }
 .item-table tr.lv1 td:first-child input { padding-left: 1.2rem; }
