@@ -273,6 +273,29 @@ select pg_temp.expect_fail($$update public.v2_docs set data = '{}'$$, 'แก้
 select pg_temp.expect_fail($$select * from public.v2_counters$$, 'อ่านตัวนับตรงๆ ไม่ได้');
 select pg_temp.expect_fail($$select * from public.v2_log$$, 'อ่าน Log ตรงๆ ไม่ได้');
 select pg_temp.expect_fail($$select public._v2_can_write('admin', 'budget')$$, 'เรียกฟังก์ชันภายในไม่ได้');
+-- ---------------------------------------------------------------- v38: Business เห็นงบ / ใบเบิก / คำขอเพิ่มงบของ "หน่วยงานเดียวกัน" (อ่านอย่างเดียว)
+-- Biz1 (05) เป็นเจ้าของงบ b1 (ฝ่ายวิศวกรรม) · Biz2 (06) อยู่ฝ่ายขาย → ยังไม่เห็น (ทดสอบข้างบนแล้ว) · ย้าย Biz2 มาฝ่ายวิศวกรรม → ต้องเห็น
+select pg_temp.as_user(5);
+select public.v2_save_docs('[{"kind":"budget","id":"bd","version":0,"data":{"company":"PBI","department":"ฝ่ายวิศวกรรม","ownerId":"00000000-0000-0000-0000-000000000005","code":"D","state":"draft"}},
+  {"kind":"budget","id":"bq","version":0,"data":{"company":"PBI","department":"ฝ่ายวิศวกรรม","ownerId":"00000000-0000-0000-0000-000000000005","code":"Q","state":"returned"}},
+  {"kind":"budget","id":"br","version":0,"data":{"company":"PBI","department":"ฝ่ายวิศวกรรม","ownerId":"00000000-0000-0000-0000-000000000005","code":"R","state":"review","submittedAt":"2026-01-01T00:00:00Z"}}]');
+select public.v2_save_docs('[{"kind":"request","id":"rm","version":0,"data":{"budgetId":"b1","requesterId":"00000000-0000-0000-0000-000000000005","status":"memo"}}]');
+reset role;
+update public.v2_profiles set departments = array['ฝ่ายวิศวกรรม'] where id = '00000000-0000-0000-0000-000000000006';
+set role authenticated;
+select pg_temp.as_user(6);
+select pg_temp.ok(pg_temp.ids(public.v2_load(), 'budget') like '%b1%' and pg_temp.ids(public.v2_load(), 'budget') like '%br%' and pg_temp.ids(public.v2_load(), 'budget') not like '%bd%' and pg_temp.ids(public.v2_load(), 'budget') not like '%bq%', 'v38: Business ฝ่ายเดียวกันเห็นงบของเพื่อน (b1 · br ที่ส่งตรวจแล้ว) แต่ไม่เห็นร่าง (bd) / งบที่ส่งกลับให้แก้ (bq)');
+select pg_temp.ok(pg_temp.ids(public.v2_load(), 'request') like 'r1,r2,r3,r4,r4m,r4n,r4p,r4q%' and (',' || pg_temp.ids(public.v2_load(), 'request') || ',') not like '%,rm,%', 'v38: เห็นใบเบิกของงบหน่วยงานเดียวกัน (ไม่เห็นใบที่ยังเป็น Memo)');
+select pg_temp.ok(pg_temp.ids(public.v2_load(), 'change') like '%c1%', 'v38: เห็นคำขอเพิ่มงบของหน่วยงานเดียวกัน');
+select pg_temp.expect_fail($$select public.v2_save_docs('[{"kind":"budget","id":"b1","version":2,"data":{"company":"PBI","department":"ฝ่ายวิศวกรรม","ownerId":"00000000-0000-0000-0000-000000000005","code":"HACK"}}]')$$, 'v38: ฝ่ายเดียวกันแต่ไม่ใช่เจ้าของ แก้งบไม่ได้ (อ่านอย่างเดียว)', 'ไม่มีสิทธิ์');
+select pg_temp.expect_fail($$select public.v2_save_docs('[{"kind":"request","id":"r1","version":3,"data":{"budgetId":"b1","requesterId":"00000000-0000-0000-0000-000000000005","status":"HACK"}}]')$$, 'v38: แก้ใบเบิกของเพื่อนในหน่วยงานไม่ได้');
+-- ย้ายกลับฝ่ายขาย → ไม่เห็นอีก
+reset role;
+update public.v2_profiles set departments = array['ฝ่ายขาย'] where id = '00000000-0000-0000-0000-000000000006';
+set role authenticated;
+select pg_temp.as_user(6);
+select pg_temp.ok(pg_temp.ids(public.v2_load(), 'budget') not like '%b1%' and pg_temp.ids(public.v2_load(), 'budget') not like '%br%' and (',' || pg_temp.ids(public.v2_load(), 'request') || ',') not like '%,r1,%' and (',' || pg_temp.ids(public.v2_load(), 'change') || ',') not like '%,c1,%', 'v38: ย้ายกลับคนละหน่วยงานแล้ว ไม่เห็นงบ / ใบเบิก / คำขอเพิ่มงบของฝ่ายวิศวกรรมอีก');
+
 reset role; set role anon;
 select pg_temp.expect_fail($$select public.v2_load()$$, 'anon โหลดไม่ได้');
 select pg_temp.expect_fail($$select public.v2_save_docs('[]')$$, 'anon บันทึกไม่ได้');

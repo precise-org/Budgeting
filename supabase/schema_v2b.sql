@@ -98,6 +98,7 @@ $$;
  *   เจ้าของ / ผู้ขอ                      → เห็นของตัวเองทุกสถานะ
  *   ผู้คุมงบ และบทบาทอื่นที่ดูทั้งหมด (จัดซื้อ / Admin / บัญชี ฯลฯ) → เห็นเฉพาะงบที่ส่งตรวจแล้วในบริษัทที่มีสิทธิ์ (ร่างที่ยังไม่ส่ง = เจ้าของงบเห็นคนเดียว) (ไม่เห็นงบร่าง และงบที่ยกเลิกทั้งที่ไม่เคยส่ง)
  *   ธุรการ (business.proxy)               → เห็นเฉพาะงบที่เปิดใช้งานแล้วของหน่วยงานที่ดูแล
+ *   Business (request.create / budget.create) → เห็นงบ / ใบเบิก / คำขอเพิ่มงบของหน่วยงานเดียวกับตัวเอง (อ่านอย่างเดียว · v38)
  */
 create or replace function public._v2_doc_readable(u public.v2_profiles, p_kind text, p_company text, p_owner text, p_requester text, p_department text, p_data jsonb) returns boolean
 language sql stable security definer set search_path = public as $$
@@ -118,6 +119,15 @@ language sql stable security definer set search_path = public as $$
                    and not (x.perms && array['budget.manage', 'budget.verify', 'budget.adjust', 'request.decide', 'cut.record'])))
       or (x.perms @> array['business.proxy'] and p_department <> '' and p_department = any (u.departments)
           and (p_kind <> 'budget' or x.st in ('active', 'closed')))
+      -- v38: Business (ผู้ขอใช้งบ) เห็นงบ / ใบเบิก / คำขอเพิ่มงบของ "หน่วยงานเดียวกับตัวเอง" (อ่านอย่างเดียว — การแก้ยังตาม _v2_doc_visible = เจ้าของ / ธุรการ)
+      --   งบ: ไม่เห็นร่างที่ยังไม่ส่ง · งบที่ถูกยกเลิกทั้งที่ไม่เคยส่ง · งบที่ส่งกลับให้เจ้าของแก้ (เรื่องระหว่างผู้คุมงบกับเจ้าของงบ)
+      --   ใบเบิก: ไม่เห็นใบที่ยังอยู่ขั้น Memo · คำขอเพิ่มงบ: ไม่เห็นร่าง
+      or (x.perms && array['request.create', 'budget.create'] and not (x.perms @> array['business.proxy']) and p_department <> '' and p_department = any (u.departments)
+          and case p_kind
+                when 'budget' then not (x.st in ('draft', 'returned', 'open_returned') or (x.st = 'cancelled' and not x.submitted and not x.setup))
+                when 'request' then coalesce(p_data ->> 'status', '') <> 'memo'
+                when 'change' then coalesce(p_data ->> 'state', '') <> 'draft'
+                else false end)
   from x
 $$;
 
@@ -1244,6 +1254,6 @@ grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(time
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 37 $$;
+language sql immutable set search_path = public as $$ select 38 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;

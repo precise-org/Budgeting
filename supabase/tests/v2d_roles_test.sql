@@ -604,7 +604,7 @@ select pg_temp.ok(pg_temp.sm('budget', 'rbp') is null, 'Biz1: หน้าสร
 select pg_temp.ok(pg_temp.sm('request', 'smr7') ->> 'no' = 'REQ-SM7' and (pg_temp.sm('request', 'smr7') ->> '_redacted')::boolean
   and pg_temp.sm('request', 'smr7') -> 'payee' is null and pg_temp.sm('request', 'smr7') -> 'attachments' is null and (pg_temp.sm('request', 'smr7') ->> 'amount')::numeric = 10000,
   'Biz1: ใบเบิกของคนอื่นได้แค่เลขที่ / วัตถุประสงค์ / ยอด (ไม่มีผู้รับเงิน / ไฟล์แนบ)');
-select pg_temp.ok(not exists (select 1 from jsonb_array_elements(public.v2_load(null) -> 'docs') d where d ->> 'id' in ('sm7', 'smr7')), 'Biz1: หน้าอื่น (v2_load) ยังไม่เห็นงบของคนอื่น');
+select pg_temp.ok((select count(*) from jsonb_array_elements(public.v2_load(null) -> 'docs') d where d ->> 'id' in ('sm7', 'smr7') and not coalesce((d -> 'data' ->> '_redacted')::boolean, false)) = 2, 'Biz1: v38 หน้าอื่น (v2_load) เห็นงบ / ใบเบิกของคนอื่นในหน่วยงานเดียวกันแบบเต็ม (อ่านอย่างเดียว)');
 select pg_temp.chk('Business', 'แก้งบของคนอื่นในหน่วยงานเดียวกัน', 'no', pg_temp.try_save('budget', 'sm7', 1, pg_temp.bud('CAPEX', 'active', 6, '{"name":"แก้","revisions":[{"no":0,"total":100000}]}')));
 select pg_temp.as_user(6);
 select pg_temp.ok(pg_temp.sm('budget', 'rb6') is not null and pg_temp.sm('budget', 'sm7') is not null and pg_temp.sm('budget', 'rb') is null, 'Biz2: เห็นงบหน่วยงานตัวเอง + งบของตัวเอง ไม่เห็นงบหน่วยงานอื่น');
