@@ -119,10 +119,16 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok(/จำนวนเงินที่เพิ่มขึ้น ?\+2,500\.00/.test(iside) && /คงเหลือหลังเพิ่มงบ ?42,500\.00/.test(iside), 'การ์ดสรุปเพิ่มงบ: +2,500 → คงเหลือ 42,500 ' + iside);
   await p.click('#incBudgetForm button[type=submit]'); await p.waitForTimeout(600);
   ok((await total('ta')) === 40000 && (await p.$eval('#incBudgetForm [name=reason]', (e) => !e.checkValidity())), 'เพิ่มงบไม่ระบุเหตุผล → ไม่บันทึก (ช่องเหตุผลบังคับกรอก)');
-  await p.fill('#incBudgetForm [name=reason]', 'รองรับงานเพิ่ม'); await p.click('#incBudgetForm button[type=submit]'); await p.waitForTimeout(1800);
+  // v40: เพิ่มงบโดยตรงต้องแนบไฟล์ — ไม่แนบ = ไม่บันทึก
+  await p.fill('#incBudgetForm [name=reason]', 'รองรับงานเพิ่ม'); await p.click('#incBudgetForm button[type=submit]'); await p.waitForTimeout(800);
+  ok((await total('ta')) === 40000 && /แนบเอกสารประกอบ/.test(await txt(p, '#formError')), 'เพิ่มงบโดยตรงไม่แนบไฟล์ → ไม่บันทึก + แจ้งให้แนบ');
+  ok(/บังคับแนบ/.test(await txt(p, '#incBudgetForm')) && !!(await p.$('#incFileInput')), 'ฟอร์มเพิ่มงบมีช่องแนบไฟล์ (บังคับ)');
+  await p.setInputFiles('#incFileInput', { name: 'approve.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') }); await p.waitForTimeout(500);
+  ok(/approve\.pdf/.test(await txt(p, '#incFiles')), 'แนบไฟล์แล้วแสดงรายชื่อไฟล์');
+  await p.click('#incBudgetForm button[type=submit]'); await p.waitForTimeout(1800);
   ok((await total('ta')) === 42500, 'เพิ่มงบ ta 2,500 → 42,500 ในฐานข้อมูล');
   const inc = (await sql("select id, data from public.v2_docs where kind='change' and budget_id='ta'"))[0];
-  ok(inc && inc.data.direct === true && inc.data.state === 'approved' && /^INC-/.test(inc.data.no) && inc.data.lines[0].after === 42500, 'บันทึกเป็นคำขอเพิ่มงบ INC สถานะเพิ่มงบแล้ว (direct) พร้อมคงเหลือหลังรายการ ' + JSON.stringify(inc && inc.data));
+  ok(inc && inc.data.direct === true && inc.data.state === 'approved' && /^INC-/.test(inc.data.no) && inc.data.lines[0].after === 42500 && inc.data.attachments.length === 1 && inc.data.attachments[0].name === 'approve.pdf', 'บันทึกเป็นคำขอเพิ่มงบ INC สถานะเพิ่มงบแล้ว (direct) พร้อมไฟล์แนบและคงเหลือหลังรายการ ' + JSON.stringify(inc && inc.data));
   const incHist = await txt(p, '.adj-history');
   ok(/ประวัติการเพิ่มงบ/.test(incHist) && /\+2,500\.00/.test(incHist) && /42,500\.00/.test(incHist) && /รองรับงานเพิ่ม/.test(incHist) && /เพิ่มวงเงินรวม 2,500\.00/.test(incHist), 'ประวัติการเพิ่มงบแสดงรายการที่เพิ่ม ' + incHist.slice(0, 300));
 
@@ -138,7 +144,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   // หน้ารายละเอียดคำขอเพิ่มงบที่เพิ่มโดยตรง ไม่มีส่วนมติ / เอกสารอนุมัติ
   await ctrl.go('#/change/' + inc.id);
   const chTxt = await txt(p, '#app');
-  ok(/เพิ่มงบโดยตรง/.test(chTxt) && !/แนบไฟล์มติ/.test(chTxt), 'หน้ารายละเอียด INC ที่เพิ่มโดยตรงบอกว่าเป็นการเพิ่มโดยตรงของผู้คุมงบ');
+  ok(/เพิ่มงบโดยตรง/.test(chTxt) && !/แนบไฟล์มติ/.test(chTxt) && /approve\.pdf/.test(chTxt) && !(await p.$('.stepper-card')), 'หน้ารายละเอียด INC ที่เพิ่มโดยตรงบอกว่าเป็นการเพิ่มโดยตรงของผู้คุมงบ + แสดงไฟล์แนบ (ไม่มีแถบ Step)');
 
   ok(ctrl.errs.length === 0, 'ไม่มี JS error ' + JSON.stringify(ctrl.errs));
   console.log(fail ? fail + ' FAILED' : 'WEB BUDGETADJUST OK (' + pass + ')');

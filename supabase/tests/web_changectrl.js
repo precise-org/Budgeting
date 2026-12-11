@@ -68,6 +68,12 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   // บันทึกร่าง
   await ctrl.go('#/change/new/ta');
   ok(!!(await p.$('#changeForm')), 'ผู้คุมงบเปิดฟอร์มเพิ่มงบได้');
+  // v40: แถบ Step บนหัวฟอร์ม — ให้เห็นว่าต้องแนบเอกสารในขั้นที่ 2
+  const stepLabels = async () => p.$$eval('.stepper-card .stepper li em', (ems) => ems.map((e) => e.textContent.trim()));
+  const stepCur = async () => p.$eval('.stepper-card .stepper li.current em', (e) => e.textContent.trim());
+  const sl = await stepLabels();
+  ok(sl.length === 4 && /กรอกคำขอ/.test(sl[0]) && /แนบ/.test(sl[1]) && /ผู้คุมงบตรวจสอบ/.test(sl[2]) && /เพิ่มงบแล้ว/.test(sl[3]) && /กรอกคำขอ/.test(await stepCur()), 'หน้าฟอร์มคำขอเพิ่มงบมีแถบ Step 4 ขั้น (ขั้นที่ 1 = กรอกคำขอ) ' + sl.join('|'));
+  ok(/แนบไฟล์มติที่ประชุม|แนบไฟล์เอกสารอนุมัติ|แนบมติที่ประชุม|แนบเอกสารอนุมัติ/.test(await txt(p, '.stepper-card')) && /อย่างน้อย 1 ไฟล์/.test(await txt(p, '.stepper-card')), 'แถบ Step บอกว่าขั้นถัดไปต้องแนบเอกสารอย่างน้อย 1 ไฟล์');
   await p.fill('#changeForm [name=reason]', 'หน่วยงานแจ้งผลอนุมัติเพิ่มงบแล้ว');
   await p.fill('#changeForm [name=chAmount]', '5000');
   await p.click('#changeForm button[type=submit]'); await p.waitForTimeout(1800);
@@ -75,17 +81,24 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok(!!ch && ch.data.state === 'draft' && ch.data.filedBy === ids.ctrl && ch.data.createdBy === ids.biz, 'ร่างคำขอเพิ่มงบเก็บเป็นของเจ้าของงบ + บันทึกว่าผู้คุมงบบันทึกแทน (filedBy)');
   ok(/บันทึกแทนหน่วยงาน/.test(await p.textContent('#app')), 'หน้าคำขอบอกว่าผู้คุมงบบันทึกแทนหน่วยงาน');
 
-  // แนบหลักฐานการอนุมัติ + ส่ง
+  ok(/แนบ/.test(await stepCur()) && /อย่างน้อย 1 ไฟล์/.test(await txt(p, '.stepper-card')), 'หน้ารายละเอียดร่าง: Step ปัจจุบัน = แนบเอกสาร + บอกว่าต้องแนบ');
+  // ยังไม่แนบไฟล์ → ปุ่มส่งถูกล็อก (บอกว่ายังขาดไฟล์) และไม่ส่ง
   await p.fill('#submitChange [name=meetingNo]', 'มติที่ 9/2026');
+  ok(await p.$eval('#submitChange button[type=submit]', (e) => e.disabled && /ไฟล์/.test(e.title)), 'ยังไม่แนบไฟล์ → ปุ่ม "ส่งให้ผู้คุมงบตรวจสอบ" ถูกล็อก');
+  await p.evaluate(() => document.querySelector('#submitChange').dispatchEvent(new Event('submit', { cancelable: true }))); await p.waitForTimeout(600);
+  ok((await sql("select data->>'state' s from public.v2_docs where kind='change'"))[0].s === 'draft', 'บังคับส่งโดยไม่แนบไฟล์ → ยังเป็นร่าง (ไม่ส่ง)');
+  // แนบหลักฐานการอนุมัติ + ส่ง
   await p.setInputFiles('#changeFiles', PDF); await p.waitForTimeout(1800);
   ok((await p.inputValue('#submitChange [name=meetingNo]')) === 'มติที่ 9/2026', 'แนบไฟล์แล้ว เลขที่มติที่กรอกยังอยู่');
   await p.click('#submitChange button[type=submit]'); await p.waitForTimeout(1800);
   ok((await sql("select data->>'state' s from public.v2_docs where kind='change'"))[0].s === 'review', 'ส่งคำขอเพิ่มงบให้ตรวจ (draft → review)');
+  ok(/ผู้คุมงบตรวจสอบ/.test(await stepCur()), 'หลังส่ง: Step ปัจจุบัน = ผู้คุมงบตรวจสอบ');
 
   // ผู้คุมงบยืนยัน → วงเงินงบเพิ่ม (ฐานข้อมูลยอมเพราะมีคำขอเพิ่มงบที่ยืนยันในชุดเดียวกัน)
   await p.click('#verifyChange [data-verify=approved]'); await p.waitForTimeout(2000);
   ok((await sql("select data->>'state' s from public.v2_docs where kind='change'"))[0].s === 'approved' && (await total('ta')) === 55000, 'ผู้คุมงบยืนยัน → คำขอเป็น "เพิ่มงบแล้ว" และวงเงินงบ ta เพิ่ม 50,000 → 55,000');
 
+  ok(/เพิ่มงบแล้ว/.test(await stepCur()), 'หลังยืนยัน: Step ปัจจุบัน = เพิ่มงบแล้ว');
   ok(ctrl.errs.length === 0, 'ไม่มี JS error ' + JSON.stringify(ctrl.errs));
   console.log(fail ? fail + ' FAILED' : 'WEB CHANGECTRL OK (' + pass + ')');
   await b.close(); if (fake.close) await fake.close();

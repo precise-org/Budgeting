@@ -7796,6 +7796,9 @@
       '<td><button type="button" class="btn small bad" data-remove-ch title="ลบ">' + ICO.close + '</button></td></tr>';
   }
 
+  /** แถบขั้นตอนของคำขอเพิ่มงบ (Business ต้องแนบมติ / เอกสารอนุมัติก่อนส่งผู้คุมงบ) · idx = ขั้นปัจจุบัน */
+  const changeStepper = (type, idx, note) => stepperHtml(['กรอกคำขอ + เหตุผล', 'แนบ' + apprOf(type).short + ' (บังคับ)', 'ผู้คุมงบตรวจสอบ', 'เพิ่มงบแล้ว'], idx, note);
+
   function viewChangeForm(budgetId, changeId) {
     const c = changeId ? changeById(changeId) : null;
     if (changeId && !c) return notFound();
@@ -7808,7 +7811,9 @@
     const isProject = b.structure === 'project';
     const lines = c ? c.lines : [{ itemId: isProject ? b.items[0].id : (ledgerItems(b)[0] || {}).id }];
     return '<div class="page-head"><div><h1>' + (c ? 'แก้ไขคำขอเพิ่มงบ ' + esc(c.no) : 'ขอเพิ่มงบ') + '</h1><div class="page-sub">' + badge(b.type, TYPE_SHORT[b.type]) + ' ' + esc(b.code + ' ' + b.name) +
-      ' — บันทึกเป็นร่าง → ' + (b.type === 'CBS' ? 'เสนอผู้บริหารอนุมัติ → แนบเอกสารอนุมัติ' : 'เข้าที่ประชุม → แนบมติ') + ' → ผู้คุมงบยืนยัน แล้ววงเงินจึงเพิ่ม</div></div></div><div id="formError"></div>' +
+      ' — บันทึกเป็นร่าง → ' + (b.type === 'CBS' ? 'เสนอผู้บริหารอนุมัติ → แนบเอกสารอนุมัติ' : 'เข้าที่ประชุม → แนบมติ') + ' → ผู้คุมงบยืนยัน แล้ววงเงินจึงเพิ่ม</div></div></div>' +
+      changeStepper(b.type, 0, '<p class="muted">ขั้นที่ 1 กรอกเหตุผลและจำนวนที่ขอเพิ่ม แล้วกด "บันทึกร่าง" — จากนั้นระบบพาไปขั้นที่ 2 เพื่อ<strong>แนบ' + apprOf(b.type).file + '</strong> (ต้องแนบอย่างน้อย 1 ไฟล์ จึงจะส่งให้ผู้คุมงบได้)</p>') +
+      '<div id="formError"></div>' +
       '<form id="changeForm" class="card form-section" data-budget="' + b.id + '" data-id="' + esc(changeId || '') + '">' +
       '<label class="field"><span>เหตุผลที่ขอเพิ่มงบ</span><textarea name="reason" rows="3" required>' + esc(c ? c.reason : '') + '</textarea></label>' +
       (isProject
@@ -7891,7 +7896,7 @@
         addHistory(c, 'สร้างคำขอเพิ่มงบ', money(changeTotal(c)) + ' บาท', c.no);
       }
       save();
-      setFlash('success', 'บันทึกคำขอเพิ่มงบ ' + c.no + ' แล้ว — เข้าที่ประชุมแล้วแนบมติและส่งให้ผู้คุมงบ');
+      setFlash('success', 'บันทึกคำขอเพิ่มงบ ' + c.no + ' แล้ว — ขั้นต่อไป: แนบ' + apprOf(b.type).file + 'และส่งให้ผู้คุมงบ');
       go('#/change/' + c.id);
     });
   }
@@ -7911,7 +7916,13 @@
       '<h1>' + esc(c.no) + ' ' + badge(CHANGE_STATE_BADGE[c.state], CHANGE_STATE[c.state]) + '</h1></div>' +
       (actions.length ? '<div class="head-actions">' + actions.join('') + '</div>' : '') + '</div>' + takeFlash();
     if (c.filedBy) html += '<div class="alert info">ผู้คุมงบ ' + esc(userName(c.filedBy)) + ' บันทึกแทนหน่วยงาน (หน่วยงานแจ้งผลที่อนุมัติแล้วมาทางผู้คุมงบ) — แนบหลักฐานการอนุมัติก่อนส่งยืนยัน</div>';
-    if (c.direct) html += '<div class="alert info">ผู้คุมงบ ' + esc(userName(c.createdBy)) + ' เพิ่มงบโดยตรงที่หน้าปรับปรุงงบ (ระบุเหตุผล ไม่ต้องแนบมติ / เอกสารอนุมัติ)</div>';
+    if (c.direct) html += '<div class="alert info">ผู้คุมงบ ' + esc(userName(c.createdBy)) + ' เพิ่มงบโดยตรงที่หน้าปรับปรุงงบ (ระบุเหตุผลและแนบเอกสารประกอบ)</div>';
+    if (!c.direct && c.state !== 'cancelled') {
+      const stepNote = editable
+        ? '<p class="muted">' + (c.attachments && c.attachments.length ? 'แนบ' + apprOf(b.type).file + 'แล้ว — กรอก' + apprOf(b.type).no + ' แล้วกด "ส่งให้ผู้คุมงบตรวจสอบ"' : 'ขั้นนี้ต้องแนบ<strong>' + apprOf(b.type).file + '</strong>อย่างน้อย 1 ไฟล์ ที่ช่อง "' + apprOf(b.type).title + '" ด้านล่าง ก่อนส่งให้ผู้คุมงบ') + '</p>'
+        : '';
+      html += changeStepper(b.type, c.state === 'approved' ? 3 : c.state === 'review' ? 2 : 1, stepNote);
+    }
     if (c.state === 'returned') html += '<div class="alert error">ผู้คุมงบส่งกลับ: ' + esc(c.returnReason || '') + '</div>';
     const rows = c.lines.map((l) => {
       const it = l.itemId === 'new' ? null : itemById(b, l.itemId);
@@ -7923,7 +7934,9 @@
       '</tbody><tfoot><tr><td colspan="2" class="right"><strong>รวมขอเพิ่ม</strong></td><td class="num"><strong>+' + money(changeTotal(c)) + '</strong></td></tr></tfoot></table></div></section>';
     const ap = apprOf(b.type);
     if (!c.direct) main += '<h2>' + ap.title + '</h2><section class="card">';
-    if (c.direct) { /* เพิ่มงบโดยตรงของผู้คุมงบ — ไม่มีมติ / เอกสารอนุมัติ */ } else if (editable) {
+    if (c.direct) {
+      main += '<h2>เอกสารประกอบ</h2><section class="card">' + attachList(c.attachments, { empty: 'ไม่มีไฟล์แนบ (รายการเก่าก่อนบังคับแนบไฟล์)' }) + '</section>';
+    } else if (editable) {
       main += '<form id="submitChange" data-id="' + c.id + '"><div class="form-grid">' +
         '<label class="field"><span>' + ap.date + '</span><input name="meetingDate" type="date" value="' + esc(c.meeting.date || '') + '"></label>' +
         '<label class="field"><span>' + ap.no + '</span><input name="meetingNo" value="' + esc(c.meeting.no || '') + '"></label>' +
@@ -7975,7 +7988,7 @@
         e.preventDefault();
         keep();
         if (!c.meeting.no || !c.attachments.length || (ap.exec && !c.meeting.by)) {
-          alert('กรุณาระบุ' + ap.no + (ap.exec ? ' ' + ap.by : '') + 'และแนบ' + ap.file); return;
+          alert('กรุณาระบุ' + ap.no + (ap.exec ? ' ' + ap.by : '') + 'และแนบ' + ap.file + ' (บังคับอย่างน้อย 1 ไฟล์)'); return;
         }
         c.state = 'review';
         addHistory(c, ap.exec ? 'แนบเอกสารอนุมัติผู้บริหารและส่งให้ผู้คุมงบตรวจสอบ' : 'แนบมติที่ประชุมและส่งให้ผู้คุมงบตรวจสอบ', c.meeting.no, c.no);
@@ -8150,6 +8163,10 @@
       fields = '<div class="form-grid">' + sel('target', 'รายการ', from, '— เลือกรายการ —') +
         amountField(tab === 'inc' ? 'เพิ่มขึ้น (บาท · รวม VAT)' : 'ลดลง (บาท · รวม VAT)', tab === 'inc' ? 'ระบุจำนวนเงินที่ต้องการเพิ่ม โดยรวม VAT แล้ว' : 'ต้องมากกว่า 0 และไม่เกินยอดคงเหลือของรายการ (ยอดที่ตัดงบ / จองแล้วลดไม่ได้)') + reasonField + '</div>';
     }
+    if (tab === 'inc') {
+      fields += '<div class="form-grid"><div class="field full req"><span>เอกสารประกอบการเพิ่มงบ</span><div class="attach-box"><label class="btn small file-btn">+ แนบไฟล์<input type="file" id="incFileInput" accept="application/pdf,image/png,image/jpeg" multiple hidden></label>' +
+        '<div id="incFiles">' + attachList([], { del: true, empty: 'ยังไม่มีไฟล์แนบ' }) + '</div></div><small class="small-note">บังคับแนบอย่างน้อย 1 ไฟล์ (PDF / PNG / JPG) เช่น เอกสารอนุมัติหรือมติที่อนุมัติให้เพิ่มงบ</small></div></div>';
+    }
     const formId = tab === 'move' ? 'moveForm' : tab === 'inc' ? 'incBudgetForm' : 'cutBudgetForm';
     const sumId = tab === 'move' ? 'mvSummary' : tab === 'inc' ? 'incSummary' : 'cutSummary';
     return '<div class="crumb">งบประมาณ / ปรับปรุงงบ</div>' +
@@ -8208,6 +8225,17 @@
     };
     ['input', 'change'].forEach((ev) => form.addEventListener(ev, live));
     live();
+    // เพิ่มงบโดยตรง: เอกสารประกอบ (บังคับ ≥ 1 ไฟล์)
+    let incFiles = [];
+    const incInput = document.getElementById('incFileInput');
+    if (incInput) {
+      const showInc = () => { document.getElementById('incFiles').innerHTML = attachList(incFiles, { del: true, empty: 'ยังไม่มีไฟล์แนบ' }); };
+      incInput.addEventListener('change', async (e) => { incFiles = incFiles.concat(await readFiles(e.target, 'increase')); e.target.value = ''; showInc(); });
+      document.getElementById('incFiles').addEventListener('click', (e) => {
+        const del = e.target.closest('[data-att-del]');
+        if (del) { incFiles = incFiles.filter((x) => x.id !== del.dataset.attDel); showInc(); }
+      });
+    }
 
     form.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -8250,12 +8278,13 @@
       else if (tab === 'dec' && amount > usage(x.b, x.it.id).remaining + 0.005) errors.push('ลดได้ไม่เกินยอดคงเหลือ ' + money(usage(x.b, x.it.id).remaining) + ' บาท');
       if (!(amount > 0)) errors.push('จำนวนเงินต้องมากกว่า 0');
       if (!reason) errors.push('กรุณาระบุเหตุผล');
+      if (tab === 'inc' && !incFiles.length) errors.push('กรุณาแนบเอกสารประกอบการเพิ่มงบอย่างน้อย 1 ไฟล์');
       if (errors.length) { showErrors(errors); return; }
       if (tab === 'inc') {
         // เพิ่มงบโดยตรงของผู้คุมงบ = คำขอเพิ่มงบ (INC) ที่เพิ่มงบแล้วทันที — ฐานข้อมูลยอมให้วงเงินเพิ่มเท่ายอดนี้ (v32)
         adjustItem(x.it, amount);
         const c = { id: nextId('g'), no: nextNo(DOC_PREFIX.inc, x.b.company), budgetId: x.b.id, state: 'approved', direct: true, reason,
-          lines: [{ itemId: x.it.id, amount, after: usage(x.b, x.it.id).remaining }], meeting: {}, attachments: [],
+          lines: [{ itemId: x.it.id, amount, after: usage(x.b, x.it.id).remaining }], meeting: {}, attachments: incFiles,
           createdBy: me().id, createdAt: now, approvedAt: now, approvedBy: me().id, history: [] };
         db.changes = (db.changes || []).concat(c);
         addHistory(c, 'ผู้คุมงบเพิ่มงบโดยตรง', '+' + money(amount) + ' บาท ที่ ' + label(x) + ' — ' + reason, c.no);
@@ -9627,7 +9656,7 @@
   // ข้อมูลหลัก (db.master) ไม่อยู่ในชั้นนี้ — เก็บแยกที่ v2_master (loadRemoteMaster / bindMaster)
   // แอปแก้ข้อมูลใน db แล้วเรียก save() ตามเดิม → save() ตั้งเวลาให้ syncPush() ส่งเฉพาะเอกสารที่เปลี่ยน (เทียบกับ snapshot ล่าสุดที่ตรงกับเซิร์ฟเวอร์)
   // เลขเวอร์ชันสคีมาที่เว็บนี้ต้องการ — ต้องเท่ากับ v2_schema_version() ใน supabase/schema_v2b.sql (ตรวจด้วย supabase/tests/check_schema.js)
-  const SCHEMA_VERSION = 39;
+  const SCHEMA_VERSION = 40;
   let schemaStale = false; // ฐานข้อมูลยังไม่ได้รันสคีมาล่าสุด → แสดงแถบเตือน
   async function checkSchemaVersion() {
     try {
