@@ -7787,13 +7787,16 @@
 
   // ---------------------------------------------------------------- คำขอเพิ่มงบ (Business → ที่ประชุม → ผู้คุมงบยืนยัน)
 
+  /** แถวของตารางคำขอเพิ่มงบ: รายการเดิมของงบมีครบทุกรายการ (ค่าตั้งต้น 0.00 · กรอกเฉพาะรายการที่ขอเพิ่ม) · l.itemId = 'new' = รายการใหม่ที่ Business เพิ่มเอง */
   function changeLineRow(b, l) {
-    const opts = ledgerItems(b).map((i) => opt(i.id, i.code + ' ' + i.name + ' — งบ ' + money(itemTotal(i)), l.itemId || '')).join('');
-    const isNew = l.itemId === 'new';
-    return '<tr><td><div class="select-wrap"><select name="chItem" aria-label="รายการ">' + opts + opt('new', '+ เพิ่มรายการใหม่', l.itemId || '') + '</select></div>' +
-      '<div class="new-item"' + (isNew ? '' : ' hidden') + '><input name="chCode" placeholder="รหัสรายการ" value="' + esc(l.code || '') + '"><input name="chName" placeholder="ชื่อรายการ" value="' + esc(l.name || '') + '"></div></td>' +
-      '<td><input name="chAmount" type="number" min="0.01" step="0.01" class="right" value="' + esc(l.amount || '') + '" aria-label="ขอเพิ่ม"></td>' +
-      '<td><button type="button" class="btn small bad" data-remove-ch title="ลบ">' + ICO.close + '</button></td></tr>';
+    const amt = '<td><input name="chAmount" type="number" min="0" step="0.01" class="right" value="' + esc(l.amount || '0.00') + '" aria-label="ขอเพิ่ม"></td>';
+    if (l.itemId === 'new') {
+      return '<tr data-new><td><input type="hidden" name="chItem" value="new"><div class="new-item"><input name="chCode" placeholder="รหัสรายการใหม่" aria-label="รหัสรายการใหม่" value="' + esc(l.code || '') +
+        '"><input name="chName" placeholder="ชื่อรายการใหม่" aria-label="ชื่อรายการใหม่" value="' + esc(l.name || '') + '"></div></td><td class="num">-</td>' + amt +
+        '<td><button type="button" class="btn small bad" data-remove-ch title="ลบรายการ" aria-label="ลบรายการ">' + ICO.close + '</button></td></tr>';
+    }
+    const it = itemById(b, l.itemId);
+    return '<tr><td><input type="hidden" name="chItem" value="' + esc(l.itemId) + '"><strong>' + esc(it.code) + '</strong> ' + esc(it.name) + '</td><td class="num">' + money(itemTotal(it)) + '</td>' + amt + '<td></td></tr>';
   }
 
   /** แถบขั้นตอนของคำขอเพิ่มงบ (Business ต้องแนบมติ / เอกสารอนุมัติก่อนส่งผู้คุมงบ) · idx = ขั้นปัจจุบัน */
@@ -7809,22 +7812,25 @@
     if (!isActive(b)) return '<div class="alert error">งบนี้ยังไม่เปิดใช้งบ</div>';
     if (c && !['draft', 'returned'].includes(c.state)) return '<div class="alert error">แก้ไขได้เฉพาะร่างหรือคำขอที่ถูกส่งกลับ</div>';
     const isProject = b.structure === 'project';
-    const lines = c ? c.lines : [{ itemId: isProject ? b.items[0].id : (ledgerItems(b)[0] || {}).id }];
+    // ตารางรายการ: ทุกรายการของงบขึ้นให้ครบ (ค่าตั้งต้น 0.00) + รายการใหม่ที่เคยเพิ่มไว้ในร่าง
+    const lines = isProject ? (c ? c.lines : [{ itemId: b.items[0].id }])
+      : ledgerItems(b).map((i) => ({ itemId: i.id, amount: c ? ((c.lines.find((l) => l.itemId === i.id) || {}).amount || '') : '' }))
+        .concat(c ? c.lines.filter((l) => l.itemId === 'new') : []);
     return '<div class="page-head"><div><h1>' + (c ? 'แก้ไขคำขอเพิ่มงบ ' + esc(c.no) : 'ขอเพิ่มงบ') + '</h1><div class="page-sub">' + badge(b.type, TYPE_SHORT[b.type]) + ' ' + esc(b.code + ' ' + b.name) +
-      ' — บันทึกเป็นร่าง → ' + (b.type === 'CBS' ? 'เสนอผู้บริหารอนุมัติ → แนบเอกสารอนุมัติ' : 'เข้าที่ประชุม → แนบมติ') + ' → ผู้คุมงบยืนยัน แล้ววงเงินจึงเพิ่ม</div></div></div>' +
-      changeStepper(b.type, 0, '<p class="muted">ขั้นที่ 1 กรอกเหตุผลและจำนวนที่ขอเพิ่ม แล้วกด "บันทึกร่าง" — จากนั้นระบบพาไปขั้นที่ 2 เพื่อ<strong>แนบ' + apprOf(b.type).file + '</strong> (ต้องแนบอย่างน้อย 1 ไฟล์ จึงจะส่งให้ผู้คุมงบได้)</p>') +
+      ' — บันทึก → ' + (b.type === 'CBS' ? 'เสนอผู้บริหารอนุมัติ → แนบเอกสารอนุมัติ' : 'เข้าที่ประชุม → แนบมติ') + ' → ผู้คุมงบยืนยัน แล้ววงเงินจึงเพิ่ม</div></div></div>' +
+      changeStepper(b.type, 0, '<p class="muted">ขั้นที่ 1 กรอกเหตุผลและจำนวนที่ขอเพิ่ม แล้วกด "บันทึก" — จากนั้นระบบพาไปขั้นที่ 2 เพื่อ<strong>แนบ' + apprOf(b.type).file + '</strong> (ต้องแนบอย่างน้อย 1 ไฟล์ จึงจะส่งให้ผู้คุมงบได้) · ยังไม่มีเอกสารก็บันทึกไว้ก่อนได้ แล้วกลับมาแนบและส่งภายหลังที่หน้างบ</p>') +
       '<div id="formError"></div>' +
       '<form id="changeForm" class="card form-section" data-budget="' + b.id + '" data-id="' + esc(changeId || '') + '">' +
       '<label class="field"><span>เหตุผลที่ขอเพิ่มงบ</span><textarea name="reason" rows="3" required>' + esc(c ? c.reason : '') + '</textarea></label>' +
       (isProject
         ? '<label class="field"><span>ขอเพิ่มวงเงินรวมทั้งโครงการ (รวม VAT)</span><input name="projAdd" type="number" min="0.01" step="0.01" class="right" required value="' + esc(c ? c.lines[0].amount : '') + '"></label>'
-        : '<div class="table-wrap"><table class="edit-table"><thead><tr><th>รายการ</th><th class="num" style="width:12rem">ขอเพิ่ม (รวม VAT)</th><th style="width:3rem"></th></tr></thead>' +
+        : '<div class="table-wrap"><table class="edit-table"><thead><tr><th>รายการ</th><th class="num" style="width:10rem">งบปัจจุบัน</th><th class="num" style="width:12rem">ขอเพิ่ม (รวม VAT)</th><th style="width:3rem"></th></tr></thead>' +
           '<tbody id="chRows">' + lines.map((l) => changeLineRow(b, l)).join('') + '</tbody></table></div>' +
-          '<template id="chTpl">' + changeLineRow(b, { itemId: (ledgerItems(b)[0] || {}).id }) + '</template>' +
-          '<div class="actions table-actions"><button type="button" class="btn small" id="addCh">+ เพิ่มบรรทัด</button><span class="muted">รวมขอเพิ่ม <strong id="chTotal">0.00</strong> บาท</span></div>') +
+          '<template id="chTpl">' + changeLineRow(b, { itemId: 'new' }) + '</template>' +
+          '<div class="actions table-actions"><button type="button" class="btn small" id="addCh">+ เพิ่มรายการ</button><span class="muted">รวมขอเพิ่ม <strong id="chTotal">0.00</strong> บาท</span></div>') +
       '<div id="chSummary"><h3 class="side-title">สรุปงบ ' + esc(b.code) + '</h3>' +
       budgetSummary(b, { totalAfter: budgetTotal(b), label: 'ขอเพิ่มงบครั้งนี้', amount: 0, delta: 0, afterLabel: 'ประมาณการคงเหลือหลังเพิ่มงบ' }) + '</div>' +
-      '<div class="actions"><button class="btn primary" type="submit">บันทึกร่าง</button><a class="btn" data-back href="#/budget/' + b.id + '">ยกเลิก</a></div></form>';
+      '<div class="actions"><button class="btn primary" type="submit">บันทึก</button><a class="btn" data-back href="#/budget/' + b.id + '">ยกเลิก</a></div></form>';
   }
 
   function bindChangeForm() {
@@ -7835,10 +7841,7 @@
     const recalc = () => {
       if (!rows) return;
       let t = 0;
-      Array.from(rows.rows).forEach((tr) => {
-        t += Number(tr.querySelector('[name="chAmount"]').value || 0);
-        tr.querySelector('.new-item').hidden = tr.querySelector('[name="chItem"]').value !== 'new';
-      });
+      Array.from(rows.rows).forEach((tr) => { t += Number(tr.querySelector('[name="chAmount"]').value || 0); });
       document.getElementById('chTotal').textContent = money(t);
     };
     // สรุปงบสด: ยอดที่ขอเพิ่มเปลี่ยนตามที่กรอก (วงเงินหลังเพิ่ม / ประมาณการคงเหลือหลังเพิ่มงบ)
@@ -7854,7 +7857,7 @@
     if (sumBox) { form.addEventListener('input', liveSummary); form.addEventListener('change', liveSummary); }
     if (rows) {
       document.getElementById('addCh').addEventListener('click', () => { rows.insertAdjacentHTML('beforeend', document.getElementById('chTpl').innerHTML); recalc(); });
-      rows.addEventListener('click', (e) => { if (e.target.matches('[data-remove-ch]') && rows.rows.length > 1) { e.target.closest('tr').remove(); recalc(); } });
+      rows.addEventListener('click', (e) => { const rm = e.target.closest('[data-remove-ch]'); if (rm) { rm.closest('tr').remove(); recalc(); } });
       form.addEventListener('input', recalc);
       form.addEventListener('change', recalc);
       recalc();
@@ -7869,12 +7872,14 @@
       if (b.structure === 'project') {
         lines = [{ itemId: b.items[0].id, amount: round2(f.projAdd.value) }];
       } else {
+        // เก็บเฉพาะรายการที่กรอกจำนวนเงิน (รายการเดิมที่เหลือ 0.00 = ไม่ขอเพิ่ม) · รายการใหม่ที่กรอกอะไรไว้ต้องครบรหัส + ชื่อ + จำนวน
         lines = Array.from(rows.rows).map((tr) => {
           const itemId = tr.querySelector('[name="chItem"]').value;
           const l = { itemId, amount: round2(tr.querySelector('[name="chAmount"]').value) };
           if (itemId === 'new') Object.assign(l, { code: tr.querySelector('[name="chCode"]').value.trim(), name: tr.querySelector('[name="chName"]').value.trim() });
           return l;
-        });
+        }).filter((l) => l.itemId !== 'new' ? l.amount > 0 : (l.amount > 0 || l.code || l.name));
+        if (!lines.length) errors.push('กรุณาระบุจำนวนที่ขอเพิ่มอย่างน้อย 1 รายการ');
         lines.filter((l) => l.itemId === 'new').forEach((l) => {
           if (!l.code || !l.name) errors.push('กรุณากรอกรหัสและชื่อรายการใหม่');
           else if (b.items.some((i) => i.code === l.code)) errors.push('รหัสรายการ ' + l.code + ' มีอยู่แล้ว');
@@ -7896,7 +7901,7 @@
         addHistory(c, 'สร้างคำขอเพิ่มงบ', money(changeTotal(c)) + ' บาท', c.no);
       }
       save();
-      setFlash('success', 'บันทึกคำขอเพิ่มงบ ' + c.no + ' แล้ว — ขั้นต่อไป: แนบ' + apprOf(b.type).file + 'และส่งให้ผู้คุมงบ');
+      setFlash('success', 'บันทึกคำขอเพิ่มงบ ' + c.no + ' แล้ว (สถานะร่าง · เห็นในรายการคำขอเพิ่มงบของงบนี้) — ขั้นต่อไป: แนบ' + apprOf(b.type).file + 'และส่งให้ผู้คุมงบ จะกลับมาทำทีหลังก็ได้');
       go('#/change/' + c.id);
     });
   }
@@ -7909,7 +7914,7 @@
     const editable = own && ['draft', 'returned'].includes(c.state);
     const actions = [];
     if (editable) {
-      actions.push('<a class="btn" href="#/change/' + c.id + '/edit">แก้ไขร่าง</a>');
+      actions.push('<a class="btn" href="#/change/' + c.id + '/edit">แก้ไข</a>');
       actions.push('<button type="button" class="btn bad" id="cancelChange">ยกเลิกคำขอ</button>');
     }
     let html = '<div class="page-head detail-head"><div><div class="eyebrow">คำขอเพิ่มงบ · ' + badge(b.type, TYPE_SHORT[b.type]) + ' <a href="#/budget/' + b.id + '">' + esc(b.code) + '</a> ' + esc(b.name) + '</div>' +
@@ -9228,9 +9233,10 @@
         if (!filled(f.elements.reason)) m.push('เหตุผลที่ขอเพิ่มงบ');
         if (f.elements.projAdd) { if (!(Number(f.elements.projAdd.value) > 0)) m.push('วงเงินที่ขอเพิ่ม'); return m; }
         const rows = Array.from(f.querySelectorAll('#chRows tr'));
-        if (!rows.length) m.push('รายการที่ขอเพิ่ม');
-        if (rows.some((tr) => !(Number(tr.querySelector('[name="chAmount"]').value) > 0))) m.push('จำนวนเงินที่ขอเพิ่มทุกแถว');
-        if (rows.some((tr) => tr.querySelector('[name="chItem"]').value === 'new' && (!filled(tr.querySelector('[name="chCode"]')) || !filled(tr.querySelector('[name="chName"]'))))) m.push('รหัสและชื่อรายการใหม่');
+        const amt = (tr) => Number(tr.querySelector('[name="chAmount"]').value);
+        const isNew = (tr) => tr.querySelector('[name="chItem"]').value === 'new';
+        if (!rows.some((tr) => amt(tr) > 0)) m.push('จำนวนที่ขอเพิ่มอย่างน้อย 1 รายการ');
+        if (rows.some((tr) => isNew(tr) && (amt(tr) > 0 || filled(tr.querySelector('[name="chCode"]')) || filled(tr.querySelector('[name="chName"]'))) && (!(amt(tr) > 0) || !filled(tr.querySelector('[name="chCode"]')) || !filled(tr.querySelector('[name="chName"]'))))) m.push('รหัสและชื่อรายการใหม่');
         return m;
       } }]);
     }
@@ -10332,8 +10338,75 @@
       .observe(document.body, { childList: true, subtree: true });
   }
 
+  // ---- ช่องตัวเลข: แสดงเครื่องหมาย , คั่นหลักพันระหว่างพิมพ์ (ทุกช่อง input[type=number] ยกเว้นปี) — โค้ดเดิมอ่าน .value ได้เลขล้วนเหมือนเดิม
+  const NUM_PLAIN = ['fiscalYear']; // ช่องที่ไม่ใช่จำนวนเงิน (ปี พ.ศ./ค.ศ.) ไม่ใส่ ,
+  const NUM_VALUE = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  /** จัดรูปข้อความตัวเลข: เก็บเฉพาะตัวเลข จุดทศนิยม (และ - เมื่ออนุญาต) แล้วใส่ , ทุก 3 หลักของส่วนจำนวนเต็ม */
+  function fmtNumText(v, allowNeg) {
+    let t = String(v == null ? '' : v).replace(/,/g, '');
+    const neg = allowNeg && /^\s*-/.test(t);
+    t = t.replace(/[^\d.]/g, '');
+    const dot = t.indexOf('.');
+    let int = dot < 0 ? t : t.slice(0, dot);
+    const dec = dot < 0 ? '' : t.slice(dot + 1).replace(/\./g, '');
+    int = int.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return (neg ? '-' : '') + (dot < 0 && !int ? '' : int || '0') + (dot < 0 ? '' : '.' + dec);
+  }
+  /** แทนที่การตรวจ min / max / step ของ input[type=number] (ช่องที่เป็นข้อความแล้วไม่มีให้) */
+  function checkNumInput(el) {
+    const raw = NUM_VALUE.get.call(el).replace(/,/g, '');
+    let msg = '';
+    if (raw !== '') {
+      const n = Number(raw), min = el.getAttribute('min'), max = el.getAttribute('max'), step = el.getAttribute('step');
+      if (!isFinite(n)) msg = 'กรอกเป็นตัวเลข';
+      else if (min !== null && n < Number(min)) msg = 'ค่าต้องไม่น้อยกว่า ' + min;
+      else if (max !== null && n > Number(max)) msg = 'ค่าต้องไม่เกิน ' + max;
+      else if (step && step !== 'any' && Number(step) > 0) {
+        const r = (n - Number(min || 0)) / Number(step);
+        if (Math.abs(r - Math.round(r)) > 1e-4) msg = 'ทศนิยมได้ไม่เกิน ' + (String(step).split('.')[1] || '').length + ' ตำแหน่ง';
+      }
+    }
+    el.setCustomValidity(msg);
+  }
+  function enhanceNumberInputs(root) {
+    if (!root || !root.querySelectorAll) return;
+    const list = root.matches && root.matches('input[type="number"]') ? [root] : Array.from(root.querySelectorAll('input[type="number"]'));
+    list.forEach((el) => {
+      if (el.dataset.numFmt || NUM_PLAIN.includes(el.name)) return;
+      const allowNeg = el.getAttribute('min') !== null && Number(el.getAttribute('min')) < 0;
+      const init = el.value;
+      el.dataset.numFmt = '1';
+      el.type = 'text';
+      el.setAttribute('inputmode', 'decimal');
+      el.setAttribute('autocomplete', 'off');
+      Object.defineProperty(el, 'value', { configurable: true,
+        get() { return NUM_VALUE.get.call(this).replace(/,/g, ''); },
+        set(v) { NUM_VALUE.set.call(this, fmtNumText(v, allowNeg)); checkNumInput(this); } });
+      el.value = init;
+      el.addEventListener('input', () => {
+        const raw = NUM_VALUE.get.call(el);
+        const f = fmtNumText(raw, allowNeg);
+        if (f !== raw) {
+          const keep = raw.slice(0, el.selectionStart == null ? raw.length : el.selectionStart).replace(/[^\d.\-]/g, '').length;
+          NUM_VALUE.set.call(el, f);
+          let n = 0, i = 0;
+          for (; i < f.length && n < keep; i++) if (/[\d.\-]/.test(f[i])) n++;
+          try { el.setSelectionRange(i, i); } catch (e) { /* ช่องไม่รองรับ */ }
+        }
+        checkNumInput(el);
+      });
+      el.addEventListener('focus', () => { try { el.select(); } catch (e) { /* ไม่รองรับ */ } });
+    });
+  }
+  function watchNumberInputs() {
+    enhanceNumberInputs(document.body);
+    new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => { if (n.nodeType === 1) enhanceNumberInputs(n); })))
+      .observe(document.body, { childList: true, subtree: true });
+  }
+
   function init() {
     watchPasswordInputs();
+    watchNumberInputs();
     if (AUTH_REMOTE) db = emptyDb(); else if (!REMOTE) db = load(); // โหมด Supabase: ข้อมูลโหลดจากเซิร์ฟเวอร์หลังล็อกอิน (ไม่ใช้ localStorage)
     if (AUTH_REMOTE) { const note = document.querySelector('.sidebar-note'); if (note) note.textContent = 'ข้อมูลเก็บบนเซิร์ฟเวอร์ — ทุกคนเห็นข้อมูลเดียวกันตามสิทธิ์และบริษัทของตน · ตอนนี้เป็นช่วงทดสอบ'; }
     checkForUpdate();
