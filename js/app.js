@@ -3725,7 +3725,7 @@
     let html = '<div class="page-head"><div><h1>Import งบประจำปีจาก Excel</h1><div class="page-sub">ลงงบ CAPEX / OPEX หลายงบพร้อมกันจากไฟล์ Governance Framework — งบที่ Import จะรอ Business เจ้าของงบ ขอดำเนินการใช้งบครั้งแรก</div></div></div>' +
       takeFlash() +
       '<section class="card form-section"><ol class="import-steps"><li><strong>เลือกไฟล์</strong> .xlsx หรือ .csv (ใช้ไฟล์ Governance Framework ตัวจริงได้เลย หรือดาวน์โหลดไฟล์ตัวอย่างไปกรอก) — <strong>ไม่ต้องเลือกบริษัท</strong> ระบบอ่านบริษัทจาก<strong>ตัวย่อในชื่อแท็บชีท</strong> (เช่น "PBI Capex Request", "PCC Opex Request") ระบบจะแสดงตัวอย่างและตรวจข้อมูลก่อน</li><li>กด "นำเข้า" — งบที่มีข้อผิดพลาดจะไม่ถูกนำเข้า</li></ol>' +
-      '<div class="alert info">รองรับ 2 รูปแบบ: <strong>ไฟล์ Capex / Opex Governance Framework</strong> (แผ่นที่มีหัวตาราง "Capex ID" / "Opex ID" — ระบบรู้เองจากหัวตาราง · ชื่อแท็บต้องมีตัวย่อบริษัทตามข้อมูลหลัก ไฟล์เดียวมีหลายบริษัทได้ แท็บละบริษัท) และรูปแบบรายการ Item เดิม (1 แถว = 1 Item, CAPEX เท่านั้น)</div>' +
+      '<div class="alert info">รองรับ 2 รูปแบบ: <strong>ไฟล์ Capex / Opex Governance Framework</strong> (แผ่นที่มีหัวตาราง "Capex ID" / "Opex ID" — ระบบรู้เองจากหัวตาราง · ชื่อแท็บต้องมีตัวย่อบริษัทตามข้อมูลหลัก ไฟล์เดียวมีหลายบริษัทได้ แท็บละบริษัท · เพิ่มแท็บ <strong>"ตัวย่อบริษัท Items"</strong> (คอลัมน์ Capex / Opex ID · Item NO. · ชื่อ Item · วงเงิน) ถ้าต้องการนำเข้างบที่มี Item — OPEX ลำดับชั้น 1 / 1.1 / 1.1.1 ได้ · ผลรวม Item ต้องเท่ายอดงบ) และรูปแบบรายการ Item เดิม (1 แถว = 1 Item, CAPEX เท่านั้น)</div>' +
       '<div class="actions"><button type="button" class="btn" id="importTemplateGov">ไฟล์ตัวอย่างรูปแบบ Governance (.xlsx)</button>' +
       '<button type="button" class="btn" id="importTemplate">ไฟล์ตัวอย่างรูปแบบรายการ Item (.xlsx)</button>' +
       '<label class="btn primary file-btn" id="importFileBtn">เลือกไฟล์ Excel / CSV<input type="file" id="importFile" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden></label>' +
@@ -3742,6 +3742,9 @@
         pv.notes.map((n) => '<div class="alert info">' + esc(n) + '</div>').join('');
     }
     const picked = pv.budgets.filter((x, i) => !x.errors.length && importPick.has(i)).length;
+    // ปัญหาของไฟล์ที่ไม่ใช่ของงบใดงบหนึ่ง (เช่น Item ที่จับคู่กับงบไม่ได้) — ต้องแก้ไฟล์ก่อน มิฉะนั้นงบที่ควรมี Item อาจถูกนำเข้าเป็นงบรวมโดยไม่รู้ตัว
+    const fileErrs = pv.fileErrors || [];
+    html += fileErrs.map((m) => '<div class="alert error">' + esc(m) + '</div>').join('') + (fileErrs.length ? '<div class="alert error">มีข้อผิดพลาดของไฟล์ ' + fileErrs.length + ' ข้อ — แก้ในไฟล์แล้วเลือกไฟล์ใหม่ จึงจะนำเข้าได้</div>' : '');
     html += '<h2>ตรวจข้อมูลจาก ' + esc(pv.file) + ' <span class="muted count-note">(' + pv.budgets.length + ' งบ · พร้อมนำเข้า ' + okList.length + ')</span></h2>' +
       '<p class="muted small-note">ติ๊กเลือกงบที่จะนำเข้า (เริ่มต้นเลือกทุกงบที่พร้อมนำเข้า) · ช่องบนหัวตาราง = เลือก / ไม่เลือกทั้งหมด' +
       (pv.budgets.length >= SEARCH_MIN_ROWS ? ' — ถ้าพิมพ์ค้นหาไว้ จะเลือกเฉพาะงบที่แสดงอยู่' : '') + '</p>' +
@@ -3757,7 +3760,7 @@
           '<td>' + (x.errors.length ? '<ul class="err-list">' + x.errors.map((e) => '<li>' + esc(e) + '</li>').join('') + '</ul>' : '<span class="badge approved">พร้อมนำเข้า</span>') +
           (x.warnings || []).map((w) => '<div class="muted">' + esc(w) + '</div>').join('') + '</td></tr>';
       }).join('') + '</tbody></table></div>' +
-      '<div class="actions"><button type="button" class="btn primary" id="importGo"' + (picked ? '' : ' disabled') + '>นำเข้า <span id="importPickCount">' + picked + '</span> งบที่เลือก (ยังไม่เปิดใช้งบ)</button>' +
+      '<div class="actions"><button type="button" class="btn primary" id="importGo"' + (picked && !fileErrs.length ? '' : ' disabled') + '>นำเข้า <span id="importPickCount">' + picked + '</span> งบที่เลือก (ยังไม่เปิดใช้งบ)</button>' +
       '<button type="button" class="btn" id="importClear">ล้าง</button>' +
       (okList.length < pv.budgets.length ? '<span class="guard-hint">งบที่มีข้อผิดพลาด ' + (pv.budgets.length - okList.length) + ' งบจะไม่ถูกนำเข้า — แก้ในไฟล์แล้วเลือกไฟล์ใหม่</span>' : '') + '</div>';
     return html;
@@ -3799,7 +3802,7 @@
       const n = importPreview.budgets.filter((x, i) => !x.errors.length && importPick.has(i)).length;
       const cnt = document.getElementById('importPickCount');
       if (cnt) cnt.textContent = n;
-      if (goBtn) goBtn.disabled = !n;
+      if (goBtn) goBtn.disabled = !n || !!(importPreview.fileErrors || []).length;
       if (pickAll) {
         const vis = boxes().filter(shown);
         const on = vis.filter((b) => b.checked).length;
@@ -4728,11 +4731,20 @@
       ['หัวตารางอยู่แถวที่ 3 ข้อมูลเริ่มแถวที่ 4 (ระบบหาแถวหัวตารางจาก "Capex ID" / "Opex ID" ให้เอง) · แถวที่ไม่มี ID (เช่น แถวรวม) จะถูกข้าม'],
       ['นำเข้าเฉพาะแถวที่ "สถานะอนุมัติ" = "' + GOV_APPROVED + '" · แถวอื่นถูกข้าม และแจ้งในหน้าตรวจข้อมูล'],
       ['แผ่น "สรุปโปรเจ็ค" (ถ้ามี) ใช้อ่าน "กลุ่มรายการ" ของแต่ละ ID · ตาราง Pivot ด้านขวาไม่ถูกนำเข้า'],
-      ['มูลค่า = วงเงินรวมต่อโครงการ (ไม่แยก Item) · CAPEX นำเข้าเป็น "งบรวมทั้งโครงการ" · OPEX ก็นำเข้าเป็น "งบรวมทั้งโครงการ" เช่นกัน (ไม่มีรายละเอียด Item)'],
+      ['มูลค่า = วงเงินรวมต่อโครงการ · ถ้าไม่มี Item ในแท็บ Items — CAPEX / OPEX นำเข้าเป็น "งบรวมทั้งโครงการ" (Business ลง Item ภายหลัง)'],
+      ['แท็บ "' + co + ' Items" (ไม่บังคับ): 1 แถว = 1 Item ของงบ — คอลัมน์ ID งบ (Capex ID / Opex ID ตรงกับแท็บรายการงบ) · Item NO. · ชื่อ Item · วงเงิน (รวม VAT) · ระบบจับคู่ด้วย ID + บริษัทจากตัวย่อในชื่อแท็บ'],
+      ['OPEX: Item NO. เป็นลำดับชั้นได้ (1, 1.1, 1.1.1) · Item หลัก (1, 2) ต้องมีวงเงิน · Item ย่อยมีวงเงินของตัวเองได้ (รวมกันต้องไม่เกิน Item แม่) · ผลรวมของ Item หลักต้องเท่ากับยอดงบ · CAPEX: Item ระดับเดียว ผลรวมทุก Item ต้องเท่ากับยอดงบ'],
+      ['งบที่ Item ไม่ครบหรือผลรวมไม่ตรง จะนำเข้าไม่ได้ (แจ้งในหน้าตรวจข้อมูล) · Item ที่จับคู่กับงบไม่ได้ = ข้อผิดพลาดของไฟล์ ต้องแก้ก่อนนำเข้า'],
       ['Owner / ชื่อเจ้าของ: ถ้าตรงกับชื่อผู้ใช้ในระบบจะผูกให้อัตโนมัติ ถ้าไม่ตรงจะเก็บเป็นชื่อตามไฟล์ แล้วผู้คุมงบเลือกผู้ใช้ที่หน้าแก้ไขงบ'],
-      ['หลัง Import งบอยู่สถานะ "ยังไม่เปิดใช้งบ" — Business ขอดำเนินการใช้งบ (CAPEX: ผู้คุมงบยืนยัน · OPEX: เปิดใช้ทันที)']
+      ['หลัง Import งบอยู่สถานะ "ยังไม่เปิดใช้งบ" — Business ขอดำเนินการใช้งบ (CAPEX: ผู้คุมงบยืนยัน · OPEX: เปิดใช้ทันที) · งบที่นำเข้าเป็นงบรวมต้องให้ Business ลง Item ก่อน']
     ];
-    return buildXlsx(govSheetsOf({ [co]: recs }, 'ไฟล์ตัวอย่าง (ข้อมูลสมมติ)').concat([{ name: 'คำอธิบาย', cols: [{ h: 'วิธีกรอก', w: 130 }], rows: guide }]));
+    const itemRowsT = [
+      [recs[0].code, '1', 'ตัวอย่าง: ตัวเครื่องจักร', 1500000], [recs[0].code, '2', 'ตัวอย่าง: ติดตั้งและทดสอบ', 300000],
+      [recs[2].code, '1', 'ตัวอย่าง: ค่าบริการ', 150000], [recs[2].code, '1.1', 'ตัวอย่าง: ค่าบริการรายเดือน', 100000], [recs[2].code, '1.1.1', 'ตัวอย่าง: ค่าบริการ Site A', 60000],
+      [recs[2].code, '2', 'ตัวอย่าง: ค่าสาธารณูปโภค', 90000]
+    ];
+    const itemsSheet = { name: co + ' Items', cols: [{ h: 'Capex / Opex ID', w: 18 }, { h: 'Item NO.', w: 10 }, { h: 'ชื่อ Item / รายละเอียด', w: 40 }, { h: 'วงเงิน (รวม VAT)', w: 18, num: true }], rows: itemRowsT };
+    return buildXlsx(govSheetsOf({ [co]: recs }, 'ไฟล์ตัวอย่าง (ข้อมูลสมมติ)').concat([itemsSheet, { name: 'คำอธิบาย', cols: [{ h: 'วิธีกรอก', w: 130 }], rows: guide }]));
   }
 
   /**
@@ -4750,7 +4762,12 @@
     };
     const lists = [];
     const summaries = [];
+    const itemSheets = [];
+    // แท็บ Items (รายการ Item ของงบ): มีคอลัมน์ ID งบ (Capex ID / Opex ID / ID) + Item NO. — ตรวจก่อนแท็บรายการงบ เพราะหัวตารางมี "Capex ID" เหมือนกัน
+    const isItemNo = (x) => /^(itemno|itemnumber|itemcode|รหัสitem|เลขที่item)/.test(x);
     sheets.forEach((sh) => {
+      const it = headOf(sh, (h) => (h.some(isItemNo) && h.some((x) => x === 'capexid' || x === 'opexid' || x === 'id' || x === 'idงบ' || x === 'capex/opexid' || x === 'capexopexid' || x === 'รหัสโครงการ') ? 'ITEMS' : ''));
+      if (it) { itemSheets.push({ sh, i: it.i, h: it.h }); return; }
       const l = headOf(sh, (h) => (h.includes('capexid') ? 'CAPEX' : h.includes('opexid') ? 'CBS' : ''));
       if (l) { lists.push({ sh, i: l.i, h: l.h, type: l.r }); return; }
       const sm = headOf(sh, (h) => h.includes('กลุ่มรายการ') && h.includes('id'));
@@ -4838,6 +4855,76 @@
         budgets.push({ data, errors, warnings, lines: 1, sheet: sh.name, line });
       });
     });
+    // ---- แท็บ Items: จับคู่กับงบด้วย ID งบ + บริษัท (จากชื่อแท็บ) → งบแยก Item (OPEX หลายชั้น 1.1 / 1.1.1 มีวงเงินของ Item ย่อยได้ · CAPEX ระดับเดียว)
+    const fileErrors = [];
+    const skippedKeys = new Set(skipped.map((x) => (sheetCompany(x.sheet).code || '') + '|' + x.code));
+    const itemRows = {};
+    itemSheets.forEach(({ sh, i, h }) => {
+      const col = (test) => h.findIndex((x) => x && test(x));
+      const ix = {
+        id: col((x) => x === 'capexid' || x === 'opexid' || x === 'id' || x === 'idงบ' || x === 'capex/opexid' || x === 'capexopexid' || x === 'รหัสโครงการ'),
+        no: col(isItemNo),
+        name: col((x) => x.startsWith('ชื่อitem') || x.startsWith('รายการitem') || x === 'รายการ' || x.startsWith('รายละเอียด') || x === 'ชื่อรายการ'),
+        amount: col((x) => x.startsWith('วงเงิน') || x.startsWith('มูลค่า') || x.startsWith('จำนวนเงิน') || x.startsWith('amount'))
+      };
+      const miss = [ix.id < 0 && 'ID งบ', ix.no < 0 && 'Item NO.', ix.name < 0 && 'ชื่อ Item / รายละเอียด', ix.amount < 0 && 'วงเงิน'].filter(Boolean);
+      if (miss.length) { fileErrors.push('แท็บ "' + sh.name + '": ไม่พบคอลัมน์ ' + miss.join(', ')); return; }
+      const sc = sheetCompany(sh.name);
+      sheetMap.push({ sheet: sh.name, company: sc.code, assumed: !!sc.assumed, error: sc.error || '', items: true });
+      if (sc.error) { fileErrors.push('แท็บ "' + sh.name + '": ' + sc.error); return; }
+      sh.rows.slice(i + 1).forEach((r, k) => {
+        const g = (c) => (c >= 0 && r[c] !== undefined && r[c] !== null ? String(r[c]).trim() : '');
+        const id = g(ix.id), no = g(ix.no), name = g(ix.name);
+        if (!id && !no && !name) return;
+        (itemRows[sc.code + '|' + id] = itemRows[sc.code + '|' + id] || []).push({ line: i + k + 2, sheet: sh.name, no, name, amountRaw: g(ix.amount), amount: round2(num(g(ix.amount))) });
+      });
+    });
+    const used = new Set();
+    budgets.forEach((x) => {
+      const key = x.data.company + '|' + x.data.code;
+      const rows = itemRows[key];
+      if (!rows) return;
+      used.add(key);
+      const total = round2(x.data.items[0].amount);
+      const items = rows.map((r) => ({ id: '', code: r.no, name: r.name, amount: r.amountRaw === '' ? 0 : r.amount, vat: 0, qty: '', unit: '', glCode: '', glName: '', line: r.line }));
+      const here = (r) => 'แท็บ "' + r.sheet + '" แถว ' + r.line;
+      rows.forEach((r) => {
+        if (!r.no) x.errors.push(here(r) + ': ไม่ได้ระบุ Item NO.');
+        if (!r.name) x.errors.push(here(r) + ': ไม่ได้ระบุชื่อ Item');
+        if (r.amountRaw !== '' && !isFinite(num(r.amountRaw))) x.errors.push(here(r) + ': วงเงินไม่ใช่ตัวเลข');
+      });
+      const nos = rows.map((r) => r.no).filter(Boolean);
+      const dup = uniq(nos.filter((c, n) => nos.indexOf(c) !== n));
+      if (dup.length) x.errors.push('Item NO. ซ้ำในงบ ' + x.data.code + ': ' + dup.join(', '));
+      const isCbs = x.data.type === 'CBS';
+      const mains = items.filter((it) => !String(it.code).includes('.'));
+      if (isCbs) {
+        // OPEX: Item หลัก (1, 2, 3) ต้องมีวงเงิน · Item ย่อย (1.1, 1.1.1) กำหนดวงเงินหรือไม่ก็ได้ แต่ต้องมี Item หลักของมัน
+        mains.forEach((it) => { if (!(it.amount > 0)) x.errors.push('Item หลัก ' + it.code + ': วงเงินต้องมากกว่า 0'); });
+        items.filter((it) => String(it.code).includes('.')).forEach((it) => {
+          const root = String(it.code).split('.')[0];
+          if (!items.some((m) => m.code === root)) x.errors.push('Item ' + it.code + ': ไม่พบ Item หลัก ' + root + ' ของมัน');
+          else if (!(it.amount >= 0)) x.errors.push('Item ' + it.code + ': วงเงินต้องไม่ติดลบ');
+        });
+        treeErrors({ type: 'CBS', items }).forEach((m) => x.errors.push(m));
+      } else {
+        // CAPEX: Item ระดับเดียว (ไม่มี Item ย่อยซ้อน) ทุก Item ต้องมีวงเงิน
+        items.forEach((it) => { if (!(it.amount > 0)) x.errors.push('Item ' + it.code + ': วงเงินต้องมากกว่า 0'); });
+        items.forEach((it) => { if (items.some((o) => o !== it && String(o.code).startsWith(it.code + '.'))) x.errors.push('Item ' + it.code + ': CAPEX ไม่รองรับ Item ย่อยซ้อนใน Item (ใช้ Item NO. ระดับเดียว)'); });
+      }
+      const sum = round2((isCbs ? mains : items).reduce((t, it) => t + (it.amount || 0), 0));
+      if (Math.abs(sum - total) > 0.005) x.errors.push('ผลรวม Item ' + (isCbs ? 'หลัก ' : '') + money(sum) + ' ไม่เท่ากับยอดงบ ' + money(total) + ' บาท (ผลต่าง ' + money(round2(sum - total)) + ')');
+      x.data.items = items;
+      x.data.structure = 'items';
+      x.lines = rows.length;
+      x.errors = uniq(x.errors);
+      x.warnings.push('Item จากแท็บ Items ' + rows.length + ' รายการ — นำเข้าเป็นงบแยก Item');
+    });
+    Object.keys(itemRows).forEach((key) => {
+      if (used.has(key) || skippedKeys.has(key)) return;
+      const [co, id] = key.split('|');
+      fileErrors.push('แท็บ Items: ID "' + id + '" (บริษัท ' + co + ') ' + itemRows[key].length + ' รายการ ไม่มีงบที่จับคู่ได้ (ตรวจ ID / ตัวย่อบริษัทในชื่อแท็บ — งบนั้นต้องสถานะ "' + GOV_APPROVED + '" ในแท็บ Capex / Opex Request)');
+    });
     // ID ซ้ำในไฟล์: ทุกแถวที่ซ้ำผิดหมด (ไม่เลือกแถวใดแถวหนึ่งให้เอง) — แก้ไฟล์ให้เหลือแถวเดียวแล้วเลือกไฟล์ใหม่
     const byCode = {};
     budgets.forEach((x) => { if (x.data.code) (byCode[x.data.code] = byCode[x.data.code] || []).push(x); });
@@ -4846,7 +4933,8 @@
       l.forEach((x) => x.errors.push('ID "' + x.data.code + '" ซ้ำในไฟล์ ' + l.length + ' แถว (' + where + ') — แก้ไฟล์ให้เหลือแถวเดียว'));
     });
     if (newDepts.size) notes.push('หน่วยงานที่ยังไม่มีในข้อมูลหลัก (จะเพิ่มให้อัตโนมัติ): ' + Array.from(newDepts).join(', '));
-    return { kind: 'gov', budgets, skipped, notes, sheets: lists.length, sheetMap };
+    if (itemSheets.length) notes.push('แท็บ Items: จับคู่กับงบด้วย ID งบ + บริษัทจากชื่อแท็บ — งบที่มี Item นำเข้าเป็นงบแยก Item · งบที่ไม่มี Item ในแท็บนี้นำเข้าเป็นงบรวมทั้งโครงการ');
+    return { kind: 'gov', budgets, skipped, notes, sheets: lists.length, sheetMap, fileErrors };
   }
 
   const EXPORT_SHEETS = [
