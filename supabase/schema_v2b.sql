@@ -876,8 +876,16 @@ begin
         if btrim(coalesce(p_new ->> 'reason', '')) = '' then
           raise exception 'เพิ่มงบต้องระบุเหตุผล' using errcode = '42501';
         end if;
+        -- v40: เพิ่มงบโดยตรงต้องแนบเอกสารประกอบอย่างน้อย 1 ไฟล์ (ไม่ใช่แค่เหตุผล)
+        if jsonb_typeof(p_new -> 'attachments') is distinct from 'array' or jsonb_array_length(p_new -> 'attachments') = 0 then
+          raise exception 'เพิ่มงบต้องแนบเอกสารประกอบอย่างน้อย 1 ไฟล์' using errcode = '42501';
+        end if;
       elsif st_n not in ('draft', 'review') then
         raise exception 'สร้างคำขอเพิ่มงบด้วยสถานะ "%" ไม่ได้', st_n using errcode = '42501';
+      end if;
+      -- v40: ส่งคำขอเพิ่มงบให้ผู้คุมงบตรวจ (สร้างเป็น review ตรงๆ) ต้องมีเอกสารแนบ
+      if st_n = 'review' and (jsonb_typeof(p_new -> 'attachments') is distinct from 'array' or jsonb_array_length(p_new -> 'attachments') = 0) then
+        raise exception 'ส่งคำขอเพิ่มงบต้องแนบเอกสารอย่างน้อย 1 ไฟล์' using errcode = '42501';
       end if;
       if coalesce(p_budget ->> 'state', 'active') <> 'active' then
         raise exception 'ขอเพิ่มงบได้เฉพาะงบที่เปิดใช้แล้ว (งบที่ปิดงบแล้วต้องให้ผู้คุมงบเปิดงบอีกครั้งก่อน)' using errcode = '42501';
@@ -900,6 +908,11 @@ begin
       ) then
         raise exception 'เปลี่ยนสถานะคำขอเพิ่มงบจาก "%" เป็น "%" ไม่ได้ — ไม่ถูกขั้นตอน หรือไม่มีสิทธิ์', st_o, st_n using errcode = '42501';
       end if;
+    end if;
+    -- v40: ส่งคำขอเพิ่มงบให้ผู้คุมงบตรวจ (ร่าง / ส่งกลับ → รอตรวจ) ต้องมีเอกสารแนบอย่างน้อย 1 ไฟล์
+    if st_o in ('draft', 'returned') and st_n = 'review'
+       and (jsonb_typeof(p_new -> 'attachments') is distinct from 'array' or jsonb_array_length(p_new -> 'attachments') = 0) then
+      raise exception 'ส่งคำขอเพิ่มงบต้องแนบเอกสารอย่างน้อย 1 ไฟล์' using errcode = '42501';
     end if;
     return;
   end if;
@@ -1254,6 +1267,6 @@ grant execute on function public.v2_save_docs(jsonb, jsonb), public.v2_load(time
 -- ---------------------------------------------------------------- เลขเวอร์ชันของสคีมา (หน้าเว็บตรวจว่าฐานข้อมูลอัปเดตตรงกับเว็บไหม)
 -- เพิ่มเลขนี้ทุกครั้งที่แก้ schema ที่หน้าเว็บต้องพึ่งพา และแก้ SCHEMA_VERSION ใน js/app.js ให้เท่ากัน (ตรวจด้วย supabase/tests/check_schema.js)
 create or replace function public.v2_schema_version() returns integer
-language sql immutable set search_path = public as $$ select 39 $$;
+language sql immutable set search_path = public as $$ select 40 $$;
 revoke all on function public.v2_schema_version() from public, anon;
 grant execute on function public.v2_schema_version() to authenticated;

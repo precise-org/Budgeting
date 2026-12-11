@@ -241,7 +241,9 @@ select pg_temp.as_user(5);
 select pg_temp.ok(pg_temp.try_save('change', 'g1', 0, jsonb_build_object('budgetId', 'cx', 'state', 'approved', 'lines', '[]'::jsonb)) like '%สร้างคำขอเพิ่มงบด้วยสถานะ%', 'Business สร้างคำขอเพิ่มงบเป็นยืนยันแล้วเองไม่ได้');
 select pg_temp.ok(pg_temp.try_save('change', 'g1', 0, jsonb_build_object('budgetId', 'cx', 'state', 'draft', 'lines', '[{"itemId":"i1","amount":5000}]'::jsonb)) = 'OK', 'Business สร้างคำขอเพิ่มงบ (ร่าง) ได้');
 select pg_temp.ok(pg_temp.try_save('change', 'g1', 1, jsonb_build_object('budgetId', 'cx', 'state', 'approved', 'lines', '[{"itemId":"i1","amount":5000}]'::jsonb)) like '%ไม่ถูกขั้นตอน%', 'Business ยืนยันเพิ่มงบเองไม่ได้');
-select pg_temp.ok(pg_temp.try_save('change', 'g1', 1, jsonb_build_object('budgetId', 'cx', 'state', 'review', 'lines', '[{"itemId":"i1","amount":5000}]'::jsonb)) = 'OK', 'Business ส่งคำขอเพิ่มงบ');
+select pg_temp.ok(pg_temp.try_save('change', 'g1', 1, jsonb_build_object('budgetId', 'cx', 'state', 'review', 'lines', '[{"itemId":"i1","amount":5000}]'::jsonb)) like '%ต้องแนบเอกสาร%', 'v40: Business ส่งคำขอเพิ่มงบโดยไม่แนบไฟล์ไม่ได้');
+select pg_temp.ok(pg_temp.try_save('change', 'g1', 1, jsonb_build_object('budgetId', 'cx', 'state', 'review', 'attachments', '[]'::jsonb, 'lines', '[{"itemId":"i1","amount":5000}]'::jsonb)) like '%ต้องแนบเอกสาร%', 'v40: แนบรายการว่างก็ส่งไม่ได้');
+select pg_temp.ok(pg_temp.try_save('change', 'g1', 1, jsonb_build_object('budgetId', 'cx', 'state', 'review', 'attachments', '[{"id":"f1","name":"a.pdf"}]'::jsonb, 'lines', '[{"itemId":"i1","amount":5000}]'::jsonb)) = 'OK', 'Business ส่งคำขอเพิ่มงบ (แนบเอกสารแล้ว)');
 select pg_temp.as_user(2);
 select pg_temp.ok(pg_temp.try_save('change', 'g1', 2, jsonb_build_object('budgetId', 'cx', 'state', 'approved', 'lines', '[{"itemId":"i1","amount":5000}]'::jsonb)) = 'OK', 'ผู้คุมงบยืนยันเพิ่มงบ');
 select pg_temp.ok(pg_temp.try_save('change', 'g1', 3, jsonb_build_object('budgetId', 'cx', 'state', 'approved', 'lines', '[{"itemId":"i1","amount":999999}]'::jsonb)) like '%ยืนยันแล้วแก้ไม่ได้%', 'คำขอเพิ่มงบที่ยืนยันแล้วแก้ไม่ได้');
@@ -250,7 +252,7 @@ select pg_temp.ok(pg_temp.try_save('change', 'g2', 0, jsonb_build_object('budget
 -- v29: ผู้คุมงบบันทึกเพิ่มงบแทนหน่วยงานได้ (หน่วยงานแจ้งผลที่อนุมัติแล้วมาทางผู้คุมงบ) · บัญชี / จัดซื้อยังทำไม่ได้
 select pg_temp.as_user(2);
 select pg_temp.ok(pg_temp.try_save('change', 'g3', 0, jsonb_build_object('budgetId', 'cx', 'state', 'draft', 'filedBy', '00000000-0000-0000-0000-000000000002', 'lines', '[{"itemId":"i1","amount":3000}]'::jsonb)) = 'OK', 'ผู้คุมงบบันทึกคำขอเพิ่มงบแทนหน่วยงานได้');
-select pg_temp.ok(pg_temp.try_save('change', 'g3', 1, jsonb_build_object('budgetId', 'cx', 'state', 'review', 'filedBy', '00000000-0000-0000-0000-000000000002', 'lines', '[{"itemId":"i1","amount":3000}]'::jsonb)) = 'OK', 'ผู้คุมงบแนบหลักฐานแล้วส่งยืนยัน (draft → review) ได้');
+select pg_temp.ok(pg_temp.try_save('change', 'g3', 1, jsonb_build_object('budgetId', 'cx', 'state', 'review', 'filedBy', '00000000-0000-0000-0000-000000000002', 'attachments', '[{"id":"f2","name":"b.pdf"}]'::jsonb, 'lines', '[{"itemId":"i1","amount":3000}]'::jsonb)) = 'OK', 'ผู้คุมงบแนบหลักฐานแล้วส่งยืนยัน (draft → review) ได้');
 select pg_temp.ok(pg_temp.try_save('change', 'g3', 2, jsonb_build_object('budgetId', 'cx', 'state', 'approved', 'filedBy', '00000000-0000-0000-0000-000000000002', 'lines', '[{"itemId":"i1","amount":3000}]'::jsonb)) = 'OK', 'ผู้คุมงบยืนยันเพิ่มงบที่บันทึกแทนหน่วยงานได้');
 select pg_temp.as_user(10);
 select pg_temp.ok(pg_temp.try_save('change', 'g4', 0, jsonb_build_object('budgetId', 'cx', 'state', 'draft', 'lines', '[{"itemId":"i1","amount":3000}]'::jsonb)) like '%ไม่มีสิทธิ์บันทึกเอกสารชนิดนี้%', 'บัญชีบันทึกคำขอเพิ่มงบไม่ได้');
@@ -670,7 +672,7 @@ set role authenticated;
 select pg_temp.as_user(11);
 create or replace function pg_temp.dinc(p_id text, p_bud text, p_amt int, p_extra jsonb) returns jsonb language sql as $$
   select jsonb_build_object('kind','change','id',p_id,'version',0,'data',
-    jsonb_build_object('budgetId',p_bud,'state','approved','direct',true,'reason','เพิ่มตามดุลพินิจ','lines',jsonb_build_array(jsonb_build_object('itemId','i1','amount',p_amt)),'history','[]'::jsonb) || p_extra)
+    jsonb_build_object('budgetId',p_bud,'state','approved','direct',true,'reason','เพิ่มตามดุลพินิจ','attachments','[{"id":"f","name":"a.pdf"}]'::jsonb,'lines',jsonb_build_array(jsonb_build_object('itemId','i1','amount',p_amt)),'history','[]'::jsonb) || p_extra)
 $$;
 grant execute on function pg_temp.dinc(text, text, int, jsonb) to public;
 select pg_temp.ok(pg_temp.save2(jsonb_build_array(pg_temp.dinc('tg2','tc',7000,'{}'),
@@ -679,6 +681,10 @@ select pg_temp.ok(pg_temp.save2(jsonb_build_array(pg_temp.dinc('tg3','tc',1000,'
   jsonb_build_object('kind','budget','id','tc','version',4,'data',pg_temp.tb('tc','OTH',60000)))) like '%ต้องมาจากคำขอเพิ่มงบ%', 'v32: เพิ่มงบโดยตรง 1,000 แต่เพิ่มวงเงินงบ 3,000 ไม่ได้');
 select pg_temp.ok(pg_temp.save2(jsonb_build_array(pg_temp.dinc('tg3','tc',1000,'{"reason":" "}'),
   jsonb_build_object('kind','budget','id','tc','version',4,'data',pg_temp.tb('tc','OTH',58000)))) like '%ต้องระบุเหตุผล%', 'v32: เพิ่มงบโดยตรงต้องระบุเหตุผล');
+select pg_temp.ok(pg_temp.save2(jsonb_build_array(pg_temp.dinc('tg3','tc',1000,'{"attachments":[]}'),
+  jsonb_build_object('kind','budget','id','tc','version',4,'data',pg_temp.tb('tc','OTH',58000)))) like '%ต้องแนบเอกสาร%', 'v40: เพิ่มงบโดยตรงโดยไม่แนบไฟล์ (รายการว่าง) ไม่ได้');
+select pg_temp.ok(pg_temp.save2(jsonb_build_array(pg_temp.dinc('tg3','tc',1000,'{"attachments":null}'),
+  jsonb_build_object('kind','budget','id','tc','version',4,'data',pg_temp.tb('tc','OTH',58000)))) like '%ต้องแนบเอกสาร%', 'v40: เพิ่มงบโดยตรงโดยไม่มีฟิลด์ไฟล์แนบเลย ไม่ได้');
 select pg_temp.ok(pg_temp.save2(jsonb_build_array(pg_temp.dinc('tg3','tc',1000,'{"direct":false}'),
   jsonb_build_object('kind','budget','id','tc','version',4,'data',pg_temp.tb('tc','OTH',58000)))) <> 'OK', 'v32: สร้างคำขอเพิ่มงบเป็นเพิ่มงบแล้วทันทีโดยไม่ใช่การเพิ่มโดยตรง ไม่ได้');
 reset role;
