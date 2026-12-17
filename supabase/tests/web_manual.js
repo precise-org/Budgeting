@@ -59,7 +59,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   const subs = await pop.$$eval('#nav a.sub', (a) => a.map((x) => x.textContent.trim()));
   ok(subs.length >= 5 && subs.some((s) => /ขอเบิกใช้งบ/.test(s)) && subs.some((s) => /ขอเพิ่มงบ/.test(s)), 'หมวด Business กางหัวข้อย่อย (มีขอเบิกใช้งบ / ขอเพิ่มงบ) — ' + subs.length + ' หัวข้อ');
   ok((await pop.$$('#nav a.sub')).length === subs.length && (await pop.$$eval('#nav a.sub-active', (a) => a.length)) === 1, 'มีหัวข้อที่เลือกอยู่ 1 หัวข้อ');
-  ok(/สิทธิ์ของ Business/.test(await pop.textContent('h1')), 'หัวข้อแรกของ Business แสดงอยู่');
+  ok(/Business ทำอะไรได้/.test(await pop.textContent('h1')), 'หัวข้อแรกของ Business แสดงอยู่');
 
   // กดหัวข้อย่อย → เนื้อหาเปลี่ยน
   await pop.click('#nav a.sub:has-text("ขอเบิกใช้งบ")'); await pop.waitForTimeout(200);
@@ -112,6 +112,27 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   const t2 = await pop.evaluate(() => ({ txt: document.querySelector('.manual').textContent, figs: [...document.querySelectorAll('.manual-fig')].map((f) => f.dataset.fig + '|' + (f.querySelector('figcaption') || {}).textContent) }));
   ok(/เปิดใช้ครั้งแรก \(ตั้งรหัสผ่าน\)/.test(t2.txt) && t2.figs.some((f) => f.startsWith('01a-login-first.png|ภาพที่ 1')), 'หัวข้อเข้าสู่ระบบครั้งแรกบอกว่ากดปุ่ม (เปิดใช้ครั้งแรก (ตั้งรหัสผ่าน)) พร้อมภาพที่ 1 = 01a');
   ok(!/\[\[/.test(t2.txt), 'ไม่มีตัวแทน [[ภาพ]] ค้างในข้อความ');
+  // หมวด Business: 8 หัวข้อ · ทุกภาพโหลดได้ · มีคำสอนแบบ "กดปุ่ม" · ไม่มีตัวแทน [[ค้าง
+  let bImgs = 0, bBad = [], bPress = 0, bTok = 0;
+  await pop.evaluate(() => { location.hash = '#/business/0'; }); await pop.waitForTimeout(250);
+  const bTopics = await pop.$$eval('#nav a.sub', (a) => a.length);
+  ok(bTopics === 8, 'หมวด Business มี 8 หัวข้อ — ได้ ' + bTopics);
+  for (let i = 0; i < bTopics; i++) {
+    await pop.evaluate((n) => { location.hash = '#/business/' + n; }, i); await pop.waitForTimeout(250);
+    const r = await pop.evaluate(() => ({ n: document.images.length, bad: [...document.images].filter((im) => !im.naturalWidth).map((im) => im.getAttribute('src')), alts: [...document.images].filter((im) => !im.alt).length, press: (document.querySelector('.manual').textContent.match(/กดปุ่ม/g) || []).length, tok: /\[\[/.test(document.querySelector('.manual').textContent) ? 1 : 0, caps: [...document.querySelectorAll('.manual-fig figcaption')].map((c) => c.textContent.slice(0, 12)) }));
+    bImgs += r.n; bBad.push(...r.bad); bPress += r.press; bTok += r.tok;
+    if (r.alts) ok(false, 'Business หัวข้อ ' + i + ' มีภาพไม่มี alt');
+    r.caps.forEach((c, k) => { if (c.indexOf('ภาพที่ ' + (k + 1) + ' ') !== 0) ok(false, 'Business หัวข้อ ' + i + ' เลขภาพไม่เรียง: ' + c); });
+  }
+  ok(bImgs >= 18 && bBad.length === 0, 'ภาพหมวด Business ' + bImgs + ' ภาพ โหลดได้ทุกภาพ (เสีย: ' + bBad.join(',') + ')');
+  ok(bPress >= 15, 'หมวด Business เขียนแบบ "กดปุ่ม (ชื่อปุ่ม)" — ได้ ' + bPress);
+  ok(bTok === 0, 'หมวด Business ไม่มี [[ภาพ]] ค้างในข้อความ');
+  await pop.evaluate(() => { location.hash = '#/business/1'; }); await pop.waitForTimeout(250);
+  const bt = await pop.textContent('.manual');
+  ok(/ขออนุมัติงบใหม่/.test(bt) && /สร้างงบ/.test(bt) && /ส่งให้ผู้คุมงบตรวจสอบ/.test(bt), 'หัวข้อ CAPEX บอกปุ่มขออนุมัติงบใหม่ / สร้างงบ / ส่งให้ผู้คุมงบตรวจสอบ');
+  // เมนูซ้าย: ชื่อหัวข้อยาวขึ้นบรรทัดใหม่ได้ ไม่ซ้อนกัน (ขอบล่างของหัวข้อหนึ่งไม่ล้ำขอบบนของหัวข้อถัดไป)
+  const overlap = await pop.evaluate(() => { const a = [...document.querySelectorAll('#nav a.sub')].map((e) => e.getBoundingClientRect()); const o = []; for (let i = 1; i < a.length; i++) if (a[i - 1].bottom > a[i].top + 0.5) o.push(i); return o; });
+  ok(overlap.length === 0, 'เมนูหัวข้อไม่ซ้อนกัน — ซ้อนที่ ' + overlap.join(','));
   ok(errs.length === 0, 'ไม่มี JS error — ' + errs.join(';'));
   await pop.close(); await biz.ctx.close();
 

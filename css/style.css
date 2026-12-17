@@ -738,6 +738,9 @@ th.req::after, .section-title.req::after, legend.req::after { content: " *"; col
 #nav a.sub.sub-active { color: var(--primary); font-weight: 600; background: none; }
 #nav a.sub.sub-active::before { background: var(--primary); }
 .dash-note { margin: var(--s-3) 0 0; }
+/* เมนูหัวข้อในคู่มือ: ชื่อยาวขึ้นบรรทัดใหม่ได้ ไม่ซ้อนกัน */
+.manual-page #nav a.sub { height: auto; min-height: 32px; padding-top: var(--s-2); padding-bottom: var(--s-2); line-height: 1.4; align-items: flex-start; }
+.manual-page #nav a.sub::before { top: calc(var(--s-2) + .7em); margin-top: -2.5px; }
 @media (max-width: 600px) {
   .card > .section-head:has(.seg) { flex-wrap: wrap; }
   .seg { flex-wrap: wrap; max-width: 100%; }

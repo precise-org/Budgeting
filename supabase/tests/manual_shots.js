@@ -184,5 +184,133 @@ fs.mkdirSync(OUT, { recursive: true });
   await m.screenshot({ path: path.join(OUT, '15-mobile-menu.png') });
   console.log('ok mobile');
   await mctx.close();
+
+  // ================= หมวด Business (20-…) =================
+  const ins = (d) => sql("insert into public.v2_docs (kind,id,company,owner_id,requester_id,budget_id,department,data,version,deleted,updated_by) values ('budget',$1,$2,$3::text,'','','ฝ่ายผลิต',$4::jsonb,1,false,$3::uuid)", [d.id, d.company, biz, JSON.stringify(d)]);
+  await ins(bud('s3', 'CPX-2569-003', 'ระบบกล้องวงจรปิด', 'pending_open', [{ id: 's3a', code: '1', name: 'กล้องวงจรปิด 16 ตัว', qty: '1', unit: 'ชุด', amount: 300000, vat: 0 }], { setup: true }));
+  await ins(bud('s4', 'OPX-2569-001', 'ค่าบริการซอฟต์แวร์', 'active', [
+    { id: 's4a', code: '1', name: 'ค่าเช่าซอฟต์แวร์', qty: '12', unit: 'เดือน', amount: 120000, vat: 0 },
+    { id: 's4b', code: '2', name: 'ค่าอบรม', qty: '2', unit: 'หลักสูตร', amount: 40000, vat: 0 }], { type: 'CBS', code: 'OPX-2569-001' }));
+  await ins(bud('s5', 'CPX-2570-001', 'ติดตั้งระบบโซลาร์เซลล์', 'active', [
+    { id: 's5a', code: '1', name: 'แผงโซลาร์และอินเวอร์เตอร์', qty: '1', unit: 'ชุด', amount: 1200000, vat: 0 }], { fiscalYear: FY + 1, setup: false }));
+  await p.reload(); await p.waitForTimeout(1800);
+  const tag = (id, fn) => p.evaluate(([i, f]) => { const e = (new Function('return (' + f + ')'))()(); if (!e) throw new Error('ไม่พบ ' + i); e.id = i; }, [id, fn.toString()]);
+  const byText = (sel, txt) => `() => [...document.querySelectorAll(${JSON.stringify(sel)})].find((e) => e.textContent.trim().indexOf(${JSON.stringify(txt)}) === 0 && e.offsetParent)`;
+
+  const goB = async (h) => { await go('#/my-budgets'); await go(h); };
+  // 20 รายการงบของฉัน
+  await go('#/my-budgets');
+  await mark(p, [['a[href="#/budget/new"]', 1, 'b']]);
+  await shot('20-biz-list'); await clear();
+
+  // 21-23 ขออนุมัติงบ CAPEX ใหม่
+  await go('#/budget/new');
+  await p.fill('#budgetForm [name=code]', 'CPX-2569-010'); await p.fill('#budgetForm [name=name]', 'จัดซื้อรถยกไฟฟ้า');
+  await p.evaluate(() => { document.querySelector('#budgetForm [name=code]').closest('section, .card').id = 'shotSec1'; document.querySelector('#itemRows').closest('section, .card').id = 'shotSec2'; document.querySelector('#budgetForm button[data-action=create]').closest('.card, .actions, div').id = 'shotFoot'; document.querySelector('[name=type][value=CAPEX]').closest('label').id = 'shotType'; });
+  await mark(p, [['#shotType', 1, 'l'], ['#budgetForm [name=code]', 2, 'tr'], ['#budgetForm [name=name]', 3, 'tr']]);
+  await shot('21-new-info', '#shotSec1'); await clear();
+  const r0 = (await p.$$('#itemRows tr'))[0];
+  await (await r0.$('[name=itCode]')).fill('1'); await (await r0.$('[name=itName]')).fill('รถยกไฟฟ้า 2 ตัน'); await (await r0.$('[name=itAmount]')).fill('500000');
+  await p.click('[data-add-row]'); await p.waitForTimeout(200);
+  const r1 = (await p.$$('#itemRows tr'))[1];
+  await (await r1.$('[name=itCode]')).fill('2'); await (await r1.$('[name=itName]')).fill('แท่นชาร์จ'); await (await r1.$('[name=itAmount]')).fill('80000');
+  await p.evaluate(() => { document.activeElement && document.activeElement.blur(); });
+  await mark(p, [['#itemRows tr:nth-child(1) [name=itCode]', 1, 'tr'], ['#itemRows tr:nth-child(1) [name=itName]', 2, 'tr'], ['#itemRows tr:nth-child(1) [name=itAmount]', 3, 'tr'], ['[data-add-row]', 4, 'r']]);
+  await shot('22-new-items', '#shotSec2'); await clear();
+  await mark(p, [['#budgetForm button[data-action=draft]', 1, 't'], ['#budgetForm button[data-action=create]', 2, 't']]);
+  await shot('23-new-save', '#shotFoot'); await clear();
+  await p.click('#budgetForm button[data-action=create]'); await p.waitForTimeout(1800);
+  await tag('shotMeet', byText('a.btn.small', 'สรุปรายการที่ขอ (PDF)').replace('a.btn.small', 'a.btn.small').toString());
+  await p.evaluate(() => { document.getElementById('submitBudget').parentElement.id = 'shotMeetBox'; });
+  await mark(p, [['#shotMeet', 1, 'r'], ['#submitBudget [name=meetingNo]', 2, 'l'], ['#submitBudget .file-btn', 3, 'r'], ['#submitBudget button[type=submit]', 4, 'l']]);
+  await shot('24-draft-meeting', '#shotMeetBox'); await clear();
+
+  // 25 งบที่ผู้คุมงบลงให้ (ยังไม่เปิดใช้งบ)
+  await goB('#/budget/s3');
+  await tag('shotMemoBtn', byText('a.btn', 'ทำ Memo'));
+  await mark(p, [['#shotMemoBtn', 1, 'r']]);
+  await p.waitForTimeout(600);
+  await shot('25-pending-open'); await clear();
+
+  // 26 OPEX: ปุ่ม + ย่อย
+  await go('#/budget/new');
+  await p.evaluate(() => { const r = document.querySelector('[name=type][value=CBS]'); r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); });
+  await p.waitForTimeout(400);
+  await p.fill('#budgetForm [name=code]', 'OPX-2569-010'); await p.fill('#budgetForm [name=name]', 'ค่าบริการระบบ');
+  await p.evaluate(() => { document.querySelector('#itemRows').closest('section, .card').id = 'shotSec2'; });
+  await mark(p, [['#itemRows tr:nth-child(1) [data-add-sub-row]', 1, 'r']]);
+  await shot('26-opex-new-sub', '#shotSec2'); await clear();
+
+  // 25b หน้าทำ Memo
+  await goB('#/budget/s3/memo'); await p.waitForTimeout(600);
+  await tag('shotMemoPrint', byText('button, a.btn', 'บันทึกและดูฉบับพิมพ์'));
+  await mark(p, [['#shotMemoPrint', 1, 't']]);
+  await shot('25b-memo-form'); await clear();
+  // 26b OPEX: บันทึกร่างแล้วต้องทำ Memo
+  await go('#/budget/new');
+  await p.evaluate(() => { const r = document.querySelector('[name=type][value=CBS]'); r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); });
+  await p.waitForTimeout(400);
+  await p.fill('#budgetForm [name=code]', 'OPX-2569-010'); await p.fill('#budgetForm [name=name]', 'ค่าบริการระบบ');
+  const o0 = (await p.$$('#itemRows tr'))[0];
+  await (await o0.$('[name=itCode]')).fill('1'); await (await o0.$('[name=itName]')).fill('ค่าบริการรายเดือน'); await (await o0.$('[name=itAmount]')).fill('120000');
+  await p.click('#budgetForm button[data-action=create]'); await p.waitForTimeout(1800);
+  await p.evaluate(() => { document.getElementById('submitBudget').parentElement.id = 'shotOpexSteps'; });
+  await tag('shotOpexMemo', byText('a.btn', 'ทำ Memo'));
+  await mark(p, [['#shotOpexMemo', 1, 'r']]);
+  await shot('29-opex-draft-steps', '#shotOpexSteps'); await clear();
+
+  // 27 จัดการ Item ย่อย (OPEX ที่เปิดใช้งบแล้ว)
+  await goB('#/budget/s4');
+  await tag('shotSubBtn', byText('a.btn', 'จัดการ Item ย่อย'));
+  await mark(p, [['#shotSubBtn', 1, 'b'], ['a[href="#/request/new/s4"]', 2, 't']]);
+  await shot('27-opex-detail'); await clear();
+  await goB('#/budget/s4/items');
+  await mark(p, [['[data-add-sub]', 1, 'l'], ['main button.btn.primary', 2, 't']]);
+  await shot('28-opex-subitems'); await clear();
+
+  // 30 หน้างบที่เปิดใช้แล้ว: ปุ่มที่ Business ใช้บ่อย
+  await goB('#/budget/s1');
+  await tag('shotReqBtn', byText('a.btn', 'ขอเบิกใช้งบ')); await tag('shotChgBtn', byText('a.btn', 'ขอเพิ่มงบ')); await tag('shotCfBtn', byText('a.btn', 'วาง Plan Cashflow'));
+  await p.evaluate(() => { const a = [...document.querySelectorAll('main a.btn.small')].find((e) => e.textContent.trim() === 'ขอใช้'); a.id = 'shotUseBtn'; });
+  await mark(p, [['#shotReqBtn', 1, 't'], ['#shotChgBtn', 2, 't'], ['#shotCfBtn', 3, 't'], ['#shotUseBtn', 4, 't']]);
+  await shot('30-active-buttons'); await clear();
+
+  // 31-33 ขอเบิกใช้งบ
+  await goB('#/request/new/s1');
+  await p.evaluate(() => { const f = document.querySelector('#requestForm'); f.querySelectorAll('.card, section').forEach((c, i) => { c.dataset.shotIdx = i; }); });
+  await p.evaluate(() => { document.querySelector('#requestForm [name=type][value], #requestForm input[type=radio]').closest('section, .card').id = 'shotReqType'; document.querySelector('#addGroup').closest('section, .card').id = 'shotReqInfo'; });
+  await mark(p, [['#shotReqType label:nth-of-type(1)', 1, 'tl'], ['#shotReqType label:nth-of-type(2)', 2, 'tl'], ['#shotReqType label:nth-of-type(3)', 3, 'tl'], ['#shotReqType label:nth-of-type(4)', 4, 'tl']]);
+  await shot('31-request-type', '#shotReqType'); await clear();
+  await p.selectOption('#requestForm select >> nth=0', { index: 1 }).catch(() => {});
+  await p.fill('#requestForm input[placeholder^="วัตถุประสงค์"]', 'จัดซื้อเครื่องบรรจุอัตโนมัติ สายการผลิตใหม่');
+  await p.fill('#requestForm input[placeholder^="เช่น เครื่องชั่ง"]', 'เครื่องบรรจุอัตโนมัติ รุ่น A1').catch(() => {});
+  await p.fill('#requestForm input[placeholder="0.00"] >> nth=0', '500000').catch(() => {});
+  await p.evaluate(() => { document.activeElement && document.activeElement.blur(); });
+  await p.evaluate(() => { document.querySelector('#requestForm .attach-box').id = 'shotAttach'; document.querySelector('#requestForm input[placeholder="0.00"]').id = 'shotAmt'; document.querySelector('#requestForm [data-action=send]').parentElement.id = 'shotSendBox'; document.querySelector('#requestForm select').id = 'shotItemSel'; document.querySelector('#requestForm input[placeholder^="วัตถุประสงค์"]').id = 'shotPurpose'; });
+  await mark(p, [['#shotItemSel', 1, 'l'], ['#shotPurpose', 2, 'l'], ['#shotAmt', 3, 'b'], ['#shotAttach', 4, 'l']]);
+  await shot('32-request-form', '#shotReqInfo'); await clear();
+  await mark(p, [['#requestForm [data-action=send]', 1, 'l']]);
+  await shot('33-request-send', '#shotSendBox'); await clear();
+
+  // 34 ขอเพิ่มงบ
+  await goB('#/change/new/s1');
+  await p.fill('main textarea', 'ราคาเครื่องจักรสูงกว่าที่ประมาณการ จึงขอเพิ่มวงเงินรายการที่ 1');
+  await p.fill('main tbody tr:nth-child(1) input:not([type=hidden])', '50000');
+  await p.evaluate(() => { document.activeElement && document.activeElement.blur(); });
+  await tag('shotChgSave', byText('main button', 'บันทึก'));
+  await p.evaluate(() => { document.querySelector('main textarea').closest('form, .card, section').id = 'shotChg'; });
+  await mark(p, [['main textarea', 1, 'tr'], ['main tbody tr:nth-child(1) input:not([type=hidden])', 2, 'r'], ['#addCh', 3, 'l'], ['#shotChgSave', 4, 'b']]);
+  await shot('34-change-form', '#shotChg'); await clear();
+
+  // 35-36 Plan Cashflow
+  await goB('#/budget/s5/cashflow');
+  await p.evaluate(() => { document.querySelector('button[data-spread]').closest('section, .card').id = 'shotCf'; });
+  await mark(p, [['#shotCf tbody tr:nth-child(1) input', 1, 'l'], ['button[data-spread]', 2, 't']]);
+  const cfr = await p.evaluate(() => { const c = document.getElementById('shotCf').getBoundingClientRect(); const t = document.querySelectorAll('#shotCf tbody tr')[2].getBoundingClientRect(); return { x: c.left + scrollX, y: c.top + scrollY, w: c.width, bottom: t.bottom + scrollY }; });
+  await p.screenshot({ path: path.join(OUT, '35-cashflow-top.png'), clip: { x: Math.max(0, cfr.x - 40), y: cfr.y - 40, width: Math.min(1280 - Math.max(0, cfr.x - 40), cfr.w + 80), height: cfr.bottom - cfr.y + 90 }, fullPage: true });
+  console.log('ok 35-cashflow-top'); await clear();
+  await p.evaluate(() => { const b = [...document.querySelectorAll('main button')].find((e) => e.textContent.trim() === 'บันทึก Plan Cashflow'); b.id = 'shotCfSave'; b.closest('.card, section, div').id = 'shotCfFoot'; });
+  await mark(p, [['#shotCfSave', 1, 't']]);
+  await shot('36-cashflow-save', '#shotCfFoot'); await clear();
   await b.close(); await fake.close();
 })().catch((e) => { console.error(e); process.exit(1); });
