@@ -3377,7 +3377,7 @@
       const diff = round2(total - sm);
       const el = document.getElementById('bdSum');
       el.className = diff === 0 ? 'muted' : 'neg';
-      el.textContent = 'รวม ' + money(sm) + ' จากวงเงิน ' + money(total) + ' บาท' + (diff === 0 ? ' ' + ICO.check + ' ครบ' : diff > 0 ? ' — ยังขาด ' + money(diff) : ' — เกิน ' + money(-diff));
+      el.innerHTML = 'รวม ' + money(sm) + ' จากวงเงิน ' + money(total) + ' บาท' + (diff === 0 ? ' ' + ICO.check + ' ครบ' : diff > 0 ? ' — ยังขาด ' + money(diff) : ' — เกิน ' + money(-diff));
     };
     form.addEventListener('input', refresh);
     document.getElementById('bdAdd').addEventListener('click', () => {
