@@ -106,7 +106,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
     imgs += r.n; broken.push(...r.bad); clicks += r.press; if (r.alts) ok(false, 'หัวข้อ ' + i + ' มีภาพที่ไม่มีคำอธิบาย alt');
   }
   ok(imgs >= 14 && broken.length === 0, 'ภาพประกอบหมวดเริ่มต้น ' + imgs + ' ภาพ โหลดได้ทุกภาพ (เสีย: ' + broken.join(',') + ')');
-  ok(clicks >= 10, 'คำสอนใช้รูปแบบ "กดปุ่ม (ชื่อปุ่ม)" อย่างน้อย 10 จุด — ได้ ' + clicks);
+  ok(clicks >= 10, 'คำสอนใช้รูปแบบ "กดปุ่ม ชื่อปุ่ม" อย่างน้อย 10 จุด — ได้ ' + clicks);
   await pop.evaluate(() => { location.hash = '#/start/1'; }); await pop.waitForTimeout(200);
   ok(/เปิดใช้ครั้งแรก/.test(await pop.textContent('.manual')) && /ตั้งรหัสผ่านและเข้าสู่ระบบ/.test(await pop.textContent('.manual')), 'หัวข้อเข้าสู่ระบบครั้งแรกบอกปุ่มครบ');
   const t2 = await pop.evaluate(() => ({ txt: document.querySelector('.manual').textContent, figs: [...document.querySelectorAll('.manual-fig')].map((f) => f.dataset.fig + '|' + (f.querySelector('figcaption') || {}).textContent) }));
@@ -125,7 +125,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
     r.caps.forEach((c, k) => { if (c.indexOf('ภาพที่ ' + (k + 1) + ' ') !== 0) ok(false, 'Business หัวข้อ ' + i + ' เลขภาพไม่เรียง: ' + c); });
   }
   ok(bImgs >= 23 && bBad.length === 0, 'ภาพหมวด Business ' + bImgs + ' ภาพ โหลดได้ทุกภาพ (เสีย: ' + bBad.join(',') + ')');
-  ok(bPress >= 15, 'หมวด Business เขียนแบบ "กดปุ่ม (ชื่อปุ่ม)" — ได้ ' + bPress);
+  ok(bPress >= 15, 'หมวด Business เขียนแบบ "กดปุ่ม ชื่อปุ่ม" — ได้ ' + bPress);
   ok(bTok === 0, 'หมวด Business ไม่มี [[ภาพ]] ค้างในข้อความ');
   await pop.evaluate(() => { location.hash = '#/business/1'; }); await pop.waitForTimeout(250);
   const bt = await pop.textContent('.manual');
@@ -133,6 +133,18 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   await pop.evaluate(() => { location.hash = '#/business/3'; }); await pop.waitForTimeout(250);
   const ot = await pop.textContent('.manual');
   ok(/ลงรายละเอียด Item/.test(ot) && /บันทึกรายการ/.test(ot) && /วาง Plan Cashflow/.test(ot) && /กระจายยอดที่เหลือเท่า ๆ กัน/.test(ot) && /บันทึก Plan Cashflow/.test(ot), 'หัวข้อเปิดใช้งบอธิบายหน้าลงรายละเอียด Item และขั้นวาง Plan Cashflow ครบ');
+  // ทุกหมวด: ชื่อปุ่มเขียนตัวหนาไม่ใส่วงเล็บ (วงเล็บใช้อ้างหมายเลขภาพเท่านั้น)
+  const parenBad = [];
+  for (const k of ['start', 'business', 'assistant', 'controller', 'purchasing', 'accountant', 'admin']) {
+    await pop.evaluate((x) => { location.hash = '#/' + x + '/0'; }, k); await pop.waitForTimeout(200);
+    const n = await pop.$$eval('#nav a.sub', (a) => a.length);
+    for (let i = 0; i < n; i++) {
+      await pop.evaluate((h) => { location.hash = h; }, '#/' + k + '/' + i); await pop.waitForTimeout(120);
+      const r = await pop.evaluate(() => { const m = document.querySelector('.manual'); return { t: /ปุ่ม\s*\(|<strong>\(/.test(m.innerHTML.replace(/<img[^>]*>/g, '')), x: /\(หมายเลข \d/.test(m.textContent) }; });
+      if (r.t) parenBad.push(k + '/' + i);
+    }
+  }
+  ok(parenBad.length === 0, 'ชื่อปุ่มในคู่มือไม่ใส่วงเล็บ — พบที่ ' + parenBad.join(','));
   // เมนูซ้าย: ชื่อหัวข้อยาวขึ้นบรรทัดใหม่ได้ ไม่ซ้อนกัน (ขอบล่างของหัวข้อหนึ่งไม่ล้ำขอบบนของหัวข้อถัดไป)
   const overlap = await pop.evaluate(() => { const a = [...document.querySelectorAll('#nav a.sub')].map((e) => e.getBoundingClientRect()); const o = []; for (let i = 1; i < a.length; i++) if (a[i - 1].bottom > a[i].top + 0.5) o.push(i); return o; });
   ok(overlap.length === 0, 'เมนูหัวข้อไม่ซ้อนกัน — ซ้อนที่ ' + overlap.join(','));
