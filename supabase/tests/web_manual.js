@@ -124,12 +124,15 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
     if (r.alts) ok(false, 'Business หัวข้อ ' + i + ' มีภาพไม่มี alt');
     r.caps.forEach((c, k) => { if (c.indexOf('ภาพที่ ' + (k + 1) + ' ') !== 0) ok(false, 'Business หัวข้อ ' + i + ' เลขภาพไม่เรียง: ' + c); });
   }
-  ok(bImgs >= 18 && bBad.length === 0, 'ภาพหมวด Business ' + bImgs + ' ภาพ โหลดได้ทุกภาพ (เสีย: ' + bBad.join(',') + ')');
+  ok(bImgs >= 23 && bBad.length === 0, 'ภาพหมวด Business ' + bImgs + ' ภาพ โหลดได้ทุกภาพ (เสีย: ' + bBad.join(',') + ')');
   ok(bPress >= 15, 'หมวด Business เขียนแบบ "กดปุ่ม (ชื่อปุ่ม)" — ได้ ' + bPress);
   ok(bTok === 0, 'หมวด Business ไม่มี [[ภาพ]] ค้างในข้อความ');
   await pop.evaluate(() => { location.hash = '#/business/1'; }); await pop.waitForTimeout(250);
   const bt = await pop.textContent('.manual');
   ok(/ขออนุมัติงบใหม่/.test(bt) && /สร้างงบ/.test(bt) && /ส่งให้ผู้คุมงบตรวจสอบ/.test(bt), 'หัวข้อ CAPEX บอกปุ่มขออนุมัติงบใหม่ / สร้างงบ / ส่งให้ผู้คุมงบตรวจสอบ');
+  await pop.evaluate(() => { location.hash = '#/business/3'; }); await pop.waitForTimeout(250);
+  const ot = await pop.textContent('.manual');
+  ok(/ลงรายละเอียด Item/.test(ot) && /บันทึกรายการ/.test(ot) && /วาง Plan Cashflow/.test(ot) && /กระจายยอดที่เหลือเท่า ๆ กัน/.test(ot) && /บันทึก Plan Cashflow/.test(ot), 'หัวข้อเปิดใช้งบอธิบายหน้าลงรายละเอียด Item และขั้นวาง Plan Cashflow ครบ');
   // เมนูซ้าย: ชื่อหัวข้อยาวขึ้นบรรทัดใหม่ได้ ไม่ซ้อนกัน (ขอบล่างของหัวข้อหนึ่งไม่ล้ำขอบบนของหัวข้อถัดไป)
   const overlap = await pop.evaluate(() => { const a = [...document.querySelectorAll('#nav a.sub')].map((e) => e.getBoundingClientRect()); const o = []; for (let i = 1; i < a.length; i++) if (a[i - 1].bottom > a[i].top + 0.5) o.push(i); return o; });
   ok(overlap.length === 0, 'เมนูหัวข้อไม่ซ้อนกัน — ซ้อนที่ ' + overlap.join(','));
