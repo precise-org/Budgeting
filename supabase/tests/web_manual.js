@@ -1,0 +1,120 @@
+/*
+ * ทดสอบคู่มือการใช้งาน (manual.html — หน้าเว็บแยก เปิดจากเมนูผู้ใช้มุมขวาบน):
+ *   - เมนูผู้ใช้มีรายการ "คู่มือการใช้งาน" → กดแล้วเปิดแท็บใหม่ manual.html ที่หมวดของบทบาทตัวเอง
+ *   - เมนูซ้ายของคู่มือแยกตามบทบาท (7 หมวด) · หมวดที่เลือกกางหัวข้อย่อย · กดหัวข้อแล้วเนื้อหาเปลี่ยน
+ *   - ปุ่มก่อนหน้า / ถัดไป · เส้นทางผิดกลับหมวดเริ่มต้น · ไม่ล้นจอทั้งจอกว้างและมือถือ · ไม่มี JS error
+ *   PGDATABASE=sp node web_manual.js
+ */
+const path = require('path');
+const { chromium } = require('playwright');
+const { startFake } = require('./fake-supabase');
+const PAGE = 'file://' + path.resolve(__dirname, '../../index.html');
+const MANUAL = 'file://' + path.resolve(__dirname, '../../manual.html');
+let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL', m); } };
+
+(async () => {
+  const fake = await startFake({ database: process.env.PGDATABASE || 'sp' });
+  const sql = (q, p) => fake.admin('sql', { sql: q, params: p });
+  await sql('truncate public.v2_master, public.v2_master_history, public.v2_docs, public.v2_log, public.v2_counters');
+  await sql('delete from public.v2_profiles'); await sql('delete from auth.users');
+  const mk = async (email, name, role) => {
+    const u = await fake.admin('user', { email, password: 'Passw0rd1' });
+    await sql("insert into public.v2_profiles (id, email, name, role, company, companies, password_set_at) values ($1,$2,$3,$4,'PBI','{PBI}',now())", [u.id, email, name, role]);
+  };
+  await mk('biz@example.com', 'บิส', 'business');
+  await mk('ctrl@example.com', 'คุมงบ', 'controller');
+
+  const b = await chromium.launch();
+  const login = async (email) => {
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+    await ctx.addInitScript((cfg) => { window.PROCUREMENT_CONFIG = cfg; }, { supabaseUrl: fake.url, supabaseAnonKey: fake.anonKey });
+    const p = await ctx.newPage(); p.setDefaultTimeout(6000);
+    await p.goto(PAGE);
+    await p.fill('[name=email]', email); await p.fill('[name=password]', 'Passw0rd1');
+    await p.click('#authForm button[type=submit]');
+    await p.waitForSelector('#userBtn', { state: 'visible' }); await p.waitForTimeout(1000);
+    return { ctx, p };
+  };
+  const openFromMenu = async (p) => {
+    await p.click('#userBtn');
+    const items = await p.$$eval('#userMenu [role=menuitem]', (a) => a.map((x) => x.textContent.trim()));
+    const [pop] = await Promise.all([p.waitForEvent('popup'), p.click('#userMenu [data-manual]')]);
+    await pop.waitForLoadState(); await pop.waitForTimeout(300);
+    return { pop, items };
+  };
+
+  // ---- เปิดจากเมนูผู้ใช้
+  const biz = await login('biz@example.com');
+  const { pop, items } = await openFromMenu(biz.p);
+  ok(items.includes('คู่มือการใช้งาน'), 'เมนูผู้ใช้มีรายการ "คู่มือการใช้งาน" — ได้ ' + items.join(' | '));
+  ok(/manual\.html#\/business/.test(pop.url()), 'Business: เปิดแท็บใหม่ที่ manual.html หมวด business — ' + pop.url());
+  ok(biz.p.url().includes('index.html'), 'หน้าระบบเดิมยังอยู่ (คู่มือเปิดแท็บใหม่)');
+
+  // ---- หน้าคู่มือ
+  const errs = []; pop.on('pageerror', (e) => errs.push(e.message));
+  const groups = await pop.$$eval('#nav > a:not(.sub)', (a) => a.map((x) => x.textContent.trim()));
+  ok(groups.length === 7, 'เมนูซ้ายมี 7 หมวดตามบทบาท — ได้ ' + groups.join(' | '));
+  ok(['Business', 'ธุรการ', 'ผู้คุมงบ', 'จัดซื้อ', 'บัญชี', 'ผู้ดูแลระบบ'].every((k) => groups.some((g) => g.includes(k))), 'มีหมวดครบทุกบทบาท');
+  ok(/Business/.test(await pop.$eval('#nav > a.active', (a) => a.textContent)), 'หมวดที่เลือก = Business');
+  const subs = await pop.$$eval('#nav a.sub', (a) => a.map((x) => x.textContent.trim()));
+  ok(subs.length >= 5 && subs.some((s) => /ขอเบิกใช้งบ/.test(s)) && subs.some((s) => /ขอเพิ่มงบ/.test(s)), 'หมวด Business กางหัวข้อย่อย (มีขอเบิกใช้งบ / ขอเพิ่มงบ) — ' + subs.length + ' หัวข้อ');
+  ok((await pop.$$('#nav a.sub')).length === subs.length && (await pop.$$eval('#nav a.sub-active', (a) => a.length)) === 1, 'มีหัวข้อที่เลือกอยู่ 1 หัวข้อ');
+  ok(/สิทธิ์ของ Business/.test(await pop.textContent('h1')), 'หัวข้อแรกของ Business แสดงอยู่');
+
+  // กดหัวข้อย่อย → เนื้อหาเปลี่ยน
+  await pop.click('#nav a.sub:has-text("ขอเบิกใช้งบ")'); await pop.waitForTimeout(200);
+  ok(/ขอเบิกใช้งบ/.test(await pop.textContent('h1')) && /Advance/.test(await pop.textContent('.manual')), 'กดหัวข้อ "ขอเบิกใช้งบ" → เนื้อหาเปลี่ยน (มีตารางประเภทการเบิก)');
+  ok(pop.url().includes('#/business/'), 'URL เปลี่ยนตามหัวข้อ (แชร์ลิงก์ได้) — ' + pop.url());
+  ok(/ขอเบิกใช้งบ/.test(await pop.title()), 'ชื่อแท็บเบราว์เซอร์ตามหัวข้อ — ' + await pop.title());
+
+  // ก่อนหน้า / ถัดไป
+  const before = await pop.textContent('h1');
+  await pop.click('.manual-pager a.primary'); await pop.waitForTimeout(200);
+  ok((await pop.textContent('h1')) !== before, 'ปุ่มถัดไป → หัวข้อต่อไป');
+  await pop.click('.manual-pager a:not(.primary)'); await pop.waitForTimeout(200);
+  ok((await pop.textContent('h1')) === before, 'ปุ่มก่อนหน้า → กลับหัวข้อเดิม');
+
+  // สลับบทบาท
+  await pop.click('#nav > a:not(.sub):has-text("ผู้คุมงบ")'); await pop.waitForTimeout(200);
+  ok(/ผู้คุมงบ/.test(await pop.$eval('#nav > a.active', (a) => a.textContent)), 'กดหมวดผู้คุมงบ → เมนูกางหัวข้อของผู้คุมงบ');
+  ok((await pop.$$eval('#nav a.sub', (a) => a.map((x) => x.textContent))).some((t) => /Import/.test(t)), 'หัวข้อผู้คุมงบมี Import งบ');
+
+  // เส้นทางผิด → หมวดเริ่มต้น · ทุกหมวด / ทุกหัวข้อมีเนื้อหา ไม่ล้นจอ
+  await pop.goto(MANUAL + '#/ไม่มี/99'); await pop.waitForTimeout(300);
+  ok(/เริ่มต้นใช้งาน/.test(await pop.$eval('#nav > a.active', (a) => a.textContent)), 'เส้นทางผิด → หมวดเริ่มต้นใช้งาน');
+  let sections = 0, overflow = 0;
+  for (const role of ['start', 'business', 'assistant', 'controller', 'purchasing', 'accountant', 'admin']) {
+    await pop.goto(MANUAL + '#/' + role + '/0'); await pop.waitForTimeout(150);
+    const n = await pop.$$eval('#nav a.sub', (a) => a.length);
+    for (let i = 0; i < n; i++) {
+      await pop.evaluate((h) => { location.hash = h; }, '#/' + role + '/' + i); await pop.waitForTimeout(60);
+      const len = (await pop.textContent('.manual')).trim().length;
+      const over = await pop.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+      sections++; if (len < 40) ok(false, role + '/' + i + ' เนื้อหาว่าง'); if (over) overflow++;
+    }
+  }
+  ok(sections >= 25 && overflow === 0, 'ทุกหัวข้อ (' + sections + ') มีเนื้อหา · ไม่ล้นแนวนอน (ล้น ' + overflow + ')');
+  ok(errs.length === 0, 'ไม่มี JS error — ' + errs.join(';'));
+  await pop.close(); await biz.ctx.close();
+
+  // ผู้คุมงบเปิดมาที่หมวดผู้คุมงบ
+  const ctrl = await login('ctrl@example.com');
+  const c = await openFromMenu(ctrl.p);
+  ok(/manual\.html#\/controller/.test(c.pop.url()), 'ผู้คุมงบ: เปิดที่หมวด controller — ' + c.pop.url());
+  await c.pop.close(); await ctrl.ctx.close();
+
+  // มือถือ: เมนูซ้ายเปิดด้วยปุ่มแฮมเบอร์เกอร์ · หน้าไม่ล้น
+  const mctx = await b.newContext({ viewport: { width: 390, height: 800 } });
+  const m = await mctx.newPage(); m.setDefaultTimeout(6000);
+  await m.goto(MANUAL + '#/business/2'); await m.waitForTimeout(300);
+  ok(!(await m.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)), 'มือถือ 390px: ไม่ล้นแนวนอน');
+  await m.click('#menuToggle'); await m.waitForTimeout(300);
+  ok(await m.evaluate(() => document.body.classList.contains('nav-open')) && await m.isVisible('#nav a.sub'), 'มือถือ: กดแฮมเบอร์เกอร์เปิดเมนูซ้าย');
+  await m.click('#nav a.sub >> nth=0'); await m.waitForTimeout(300);
+  ok(!(await m.evaluate(() => document.body.classList.contains('nav-open'))), 'มือถือ: เลือกหัวข้อแล้วเมนูปิดเอง');
+  if (process.env.SHOT_DIR) await m.screenshot({ path: process.env.SHOT_DIR + '/manual_mobile.png', fullPage: true });
+  await mctx.close();
+
+  await b.close(); await fake.close();
+  console.log(`pass ${pass} fail ${fail}`); process.exit(fail ? 1 : 0);
+})();
