@@ -109,6 +109,9 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok(clicks >= 10, 'คำสอนใช้รูปแบบ "กดปุ่ม (ชื่อปุ่ม)" อย่างน้อย 10 จุด — ได้ ' + clicks);
   await pop.evaluate(() => { location.hash = '#/start/1'; }); await pop.waitForTimeout(200);
   ok(/เปิดใช้ครั้งแรก/.test(await pop.textContent('.manual')) && /ตั้งรหัสผ่านและเข้าสู่ระบบ/.test(await pop.textContent('.manual')), 'หัวข้อเข้าสู่ระบบครั้งแรกบอกปุ่มครบ');
+  const t2 = await pop.evaluate(() => ({ txt: document.querySelector('.manual').textContent, figs: [...document.querySelectorAll('.manual-fig')].map((f) => f.dataset.fig + '|' + (f.querySelector('figcaption') || {}).textContent) }));
+  ok(/เปิดใช้ครั้งแรก \(ตั้งรหัสผ่าน\)/.test(t2.txt) && t2.figs.some((f) => f.startsWith('01a-login-first.png|ภาพที่ 1')), 'หัวข้อเข้าสู่ระบบครั้งแรกบอกว่ากดปุ่ม (เปิดใช้ครั้งแรก (ตั้งรหัสผ่าน)) พร้อมภาพที่ 1 = 01a');
+  ok(!/\[\[/.test(t2.txt), 'ไม่มีตัวแทน [[ภาพ]] ค้างในข้อความ');
   ok(errs.length === 0, 'ไม่มี JS error — ' + errs.join(';'));
   await pop.close(); await biz.ctx.close();
 
