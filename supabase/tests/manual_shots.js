@@ -90,6 +90,11 @@ fs.mkdirSync(OUT, { recursive: true });
 
   // ---------- 1 เข้าสู่ระบบ
   await p.goto(PAGE); await p.waitForTimeout(700);
+  // 1ก/1ข: ปุ่ม "เปิดใช้ครั้งแรก" และ "ลืมรหัสผ่าน" (ฟอร์มว่าง ยังไม่กรอกอะไร)
+  await mark(p, [['[data-auth-mode=activate]', 1, 'b']]);
+  await shot('01a-login-first', '#authCard'); await p.evaluate(() => document.querySelectorAll('.shot-mark').forEach((n) => n.remove()));
+  await mark(p, [['[data-auth-mode=forgot]', 1, 'b']]);
+  await shot('01b-login-forgot', '#authCard'); await p.evaluate(() => document.querySelectorAll('.shot-mark').forEach((n) => n.remove()));
   await p.fill('[name=email]', 'somchai@example.com'); await p.fill('[name=password]', 'Passw0rd1');
   await mark(p, [['[name=email]', 1, 'l'], ['[name=password]', 2, 'l'], ['#authForm button[type=submit]', 3, 'l']]);
   await shot('01-login', '#authCard');
