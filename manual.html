@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="th" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>คู่มือการใช้งาน · ระบบขอเบิกใช้งบประมาณ</title>
+  <!-- คู่มือเป็นหน้าแยกจากระบบ (ไม่ล็อกอิน ไม่มีข้อมูลบริษัท) — เปลี่ยน ?v= พร้อม index.html ทุกครั้งที่ขึ้นเว็บ -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="css/style.css?v=2026.12.12-1">
+</head>
+<body>
+  <header class="topbar no-print">
+    <button type="button" class="icon-btn menu-toggle" id="menuToggle" aria-label="เปิดเมนู" aria-expanded="false">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+    <a class="brand" href="#/start/0">คู่มือการใช้งาน · ระบบขอเบิกใช้งบประมาณ</a>
+    <div class="user-menu"><a class="btn small" href="index.html">กลับสู่ระบบ</a></div>
+  </header>
+  <div class="layout">
+    <aside class="sidebar no-print" id="sidebar">
+      <div class="nav-label">เลือกบทบาท</div>
+      <nav id="nav"></nav>
+      <p class="sidebar-note">คู่มือนี้อธิบายขั้นตอนทั่วไป ไม่มีข้อมูลบริษัท · สิ่งที่เห็นในระบบขึ้นอยู่กับสิทธิ์ของแต่ละบัญชี</p>
+    </aside>
+    <main id="app"></main>
+  </div>
+  <script src="js/manual.js?v=2026.12.12-1"></script>
+</body>
+</html>

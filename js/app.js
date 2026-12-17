@@ -9609,7 +9609,15 @@
     document.getElementById('userPos').textContent = me().title || '';
   }
 
-  /** เมนูผู้ใช้มุมขวาบน: บัญชีของฉัน / ออกจากระบบ (โหมดทดลองมีเครื่องมือล้างข้อมูลทดสอบเพิ่ม) */
+  /** เมนูผู้ใช้มุมขวาบน: บัญชีของฉัน / คู่มือการใช้งาน / ออกจากระบบ (โหมดทดลองมีเครื่องมือล้างข้อมูลทดสอบเพิ่ม) */
+  /** คู่มือการใช้งาน = หน้าเว็บแยก (manual.html) เปิดในแท็บใหม่ · ส่งบทบาทของผู้ใช้ไปให้เปิดมาที่หมวดของตัวเอง */
+  function openManual() {
+    const order = ['business', 'assistant', 'controller', 'purchasing', 'accountant', 'admin'];
+    const mine = rolesOf(me());
+    const key = order.find((k) => mine.includes(k)) || 'start';
+    window.open('manual.html#/' + key, '_blank', 'noopener');
+  }
+
   function initUserMenu() {
     if (userMenuReady) { renderUserButton(); return; }
     userMenuReady = true;
@@ -9620,7 +9628,7 @@
       const who = '<div class="menu-label">เข้าสู่ระบบในฐานะ</div><div class="menu-user"><strong>' + esc(me().name) + '</strong><small>' +
         esc([me().title, roleLabel(me())].filter(Boolean).join(' · ')) + '</small>' +
         (me().email ? '<small>' + esc(me().email) + '</small>' : '') + '</div><hr>';
-      menu.innerHTML = who + (REMOTE ? '' : '<button type="button" role="menuitem" data-account>บัญชีของฉัน</button>') +
+      menu.innerHTML = who + (REMOTE ? '' : '<button type="button" role="menuitem" data-account>บัญชีของฉัน</button>') + '<button type="button" role="menuitem" data-manual>คู่มือการใช้งาน</button>' +
         (REMOTE || AUTH_REMOTE ? '' : '<button type="button" role="menuitem" class="danger" data-clear-all>ล้างข้อมูลทดสอบ (งบ คำขอ เอกสาร Log)</button><button type="button" role="menuitem" data-reset>โหลดข้อมูลตัวอย่าง</button><hr>') +
         '<button type="button" role="menuitem" data-logout>ออกจากระบบ</button>';
     };
@@ -9639,6 +9647,7 @@
       close();
       if (item.hasAttribute('data-logout')) { logout(); return; }
       if (item.hasAttribute('data-account')) { go('#/account'); return; }
+      if (item.hasAttribute('data-manual')) { openManual(); return; }
       if (item.hasAttribute('data-clear-all')) {
         if (!confirm('ล้างข้อมูลทดสอบ (งบ คำขอ เอกสาร ไฟล์แนบ Log) เพื่อเริ่มทดสอบใหม่? — ข้อมูลหลักและบัญชีผู้ใช้ยังอยู่')) return;
         db = emptyDb(db.master);
