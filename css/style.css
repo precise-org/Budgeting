@@ -1482,3 +1482,8 @@ button.link { color: var(--brand); }
 .manual .alert, .manual .table-wrap { margin-bottom: var(--s-3); }
 .manual > .card > :last-child { margin-bottom: 0; }
 .manual-pager { justify-content: space-between; }
+.manual h3 { margin: var(--s-5) 0 var(--s-2); }
+.manual-fig { margin: var(--s-3) 0 var(--s-4); }
+.manual-fig a { display: block; width: fit-content; max-width: 100%; }
+.manual-fig img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); }
+.manual-fig figcaption { margin-top: var(--s-2); font-size: var(--fs-xs); color: var(--ink-soft); }

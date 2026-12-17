@@ -94,6 +94,21 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
     }
   }
   ok(sections >= 25 && overflow === 0, 'ทุกหัวข้อ (' + sections + ') มีเนื้อหา · ไม่ล้นแนวนอน (ล้น ' + overflow + ')');
+  // หมวดเริ่มต้นใช้งาน: เริ่มจากเข้าสู่ระบบ · ภาพประกอบโหลดได้ทุกภาพ · เขียนแบบ "กดปุ่ม (ชื่อปุ่ม)"
+  await pop.goto(MANUAL + '#/start/0'); await pop.waitForTimeout(200);
+  const startSubs = await pop.$$eval('#nav a.sub', (a) => a.map((x) => x.textContent.trim()));
+  ok(startSubs.length === 9 && /เข้าสู่ระบบครั้งแรก/.test(startSubs[1]), 'หมวดเริ่มต้นใช้งานมี 9 หัวข้อ หัวข้อที่ 2 = เข้าสู่ระบบครั้งแรก — ' + startSubs.join(' | '));
+  let imgs = 0, broken = [], clicks = 0;
+  for (let i = 0; i < startSubs.length; i++) {
+    await pop.evaluate((h) => { location.hash = h; }, '#/start/' + i); await pop.waitForTimeout(150);
+    await pop.evaluate(() => Promise.all([...document.images].map((im) => (im.complete ? 0 : new Promise((r) => { im.onload = im.onerror = r; })))));
+    const r = await pop.evaluate(() => ({ n: document.images.length, bad: [...document.images].filter((im) => !im.naturalWidth).map((im) => im.getAttribute('src')), alts: [...document.images].filter((im) => !im.alt).length, press: (document.querySelector('.manual').textContent.match(/กดปุ่ม/g) || []).length }));
+    imgs += r.n; broken.push(...r.bad); clicks += r.press; if (r.alts) ok(false, 'หัวข้อ ' + i + ' มีภาพที่ไม่มีคำอธิบาย alt');
+  }
+  ok(imgs >= 14 && broken.length === 0, 'ภาพประกอบหมวดเริ่มต้น ' + imgs + ' ภาพ โหลดได้ทุกภาพ (เสีย: ' + broken.join(',') + ')');
+  ok(clicks >= 10, 'คำสอนใช้รูปแบบ "กดปุ่ม (ชื่อปุ่ม)" อย่างน้อย 10 จุด — ได้ ' + clicks);
+  await pop.evaluate(() => { location.hash = '#/start/1'; }); await pop.waitForTimeout(200);
+  ok(/เปิดใช้ครั้งแรก/.test(await pop.textContent('.manual')) && /ตั้งรหัสผ่านและเข้าสู่ระบบ/.test(await pop.textContent('.manual')), 'หัวข้อเข้าสู่ระบบครั้งแรกบอกปุ่มครบ');
   ok(errs.length === 0, 'ไม่มี JS error — ' + errs.join(';'));
   await pop.close(); await biz.ctx.close();
 
