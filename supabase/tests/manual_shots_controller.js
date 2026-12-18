@@ -40,7 +40,7 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ctlshots-'));
     createdBy: ctl, createdAt: now, submittedAt: now, setup: true, attachments: [], meeting: {},
     revisions: state === 'active' || state === 'closed' ? [{ no: 0, at: now, by: ctl, note: '', total: total(items), items: [] }] : [],
     activatedAt: state === 'active' || state === 'closed' ? now : undefined, activatedBy: state === 'active' || state === 'closed' ? ctl : undefined,
-    history: state === 'active' || state === 'closed' ? [{ at: now, by: ctl, action: 'ยืนยันเปิดใช้งบ', note: 'ผู้คุมงบตรวจเอกสารแล้ว' }] : []
+    history: state === 'active' || state === 'closed' ? [{ at: now, by: ctl, action: 'ยืนยันเปิดใช้งบ', note: 'ผู้คุมงบตรวจเอกสารแล้ว' }] : [{ at: now, by: ctl, action: 'ลงงบประมาณ', note: 'ผู้คุมงบลงงบให้ Business' }]
   }, extra || {});
   const insBud = (d) => sql("insert into public.v2_docs (kind,id,company,owner_id,requester_id,budget_id,department,data,version,deleted,updated_by) values ('budget',$1,$2,$3::text,'','',$4,$5::jsonb,1,false,$3::uuid)", [d.id, d.company, d.ownerId, d.department, JSON.stringify(d)]);
   const insReq = (d, owner) => sql("insert into public.v2_docs (kind,id,company,owner_id,requester_id,budget_id,department,data,version,deleted,updated_by) values ('request',$1,'ABC',$2::text,$2::text,$3,$4,$5::jsonb,1,false,$2::uuid)", [d.id, owner, d.budgetId, d.dept || 'ฝ่ายผลิต', JSON.stringify(d)]);
@@ -52,6 +52,8 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ctlshots-'));
   const c2Items = [item('c2a', '1', 'ค่าเช่าซอฟต์แวร์', 120000, { qty: '12', unit: 'เดือน' }), item('c2b', '2', 'ค่าอบรม', 40000, { qty: '2', unit: 'หลักสูตร' })];
   await insBud(bud('c2', 'OPX-2569-001', 'ค่าบริการซอฟต์แวร์', 'active', c2Items, { type: 'CBS', ownerId: biz2, department: 'ฝ่ายไอที' }));
   await insBud(bud('c3', 'CPX-2569-005', 'ปรับปรุงระบบไฟฟ้าโรงงาน', 'active', [item('c3a', '1', 'ตู้ควบคุมไฟฟ้าหลัก', 300000)], { setup: false }));
+  await insBud(bud('c4', 'CPX-2569-008', 'ปรับปรุงสายการบรรจุ', 'active', [item('c4a', '1', 'ชุดป้อนวัสดุ', 200000), item('c4b', '2', 'ชุดควบคุมและซอฟต์แวร์', 300000)], { setup: false }));
+  await insBud(bud('c5', 'CPX-2569-009', 'ติดตั้งระบบเครื่องปรับอากาศโรงงาน', 'active', [item('c5a', '1', 'เครื่องปรับอากาศและติดตั้ง', 300000)], { setup: false }));
   const clItems = [item('cla', '1', 'กล้องวงจรปิด 16 ตัว', 300000)];
   await insBud(bud('cl1', 'CPX-' + (FY - 1) + '-007', 'ติดตั้งระบบกล้องวงจรปิด', 'closed', clItems, { fiscalYear: FY - 1, closedAt: now, closedBy: ctl, closeNote: 'จบโครงการแล้ว งบที่เหลือไม่ได้ใช้',
     closeAssets: [{ code: 'FA-0001', name: 'กล้องวงจรปิด 16 ตัว', amount: 280000 }, { code: 'FA-0002', name: 'เครื่องบันทึกภาพ', amount: 20000 }], cashflow: { [ymAdd(-6)]: 300000 } }));
@@ -82,7 +84,7 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ctlshots-'));
   }, extra || {});
   await insReq(reqBase('q1', 'REQ-001', 'c1', 'CAPEX', 'c1a', 'prpo', 120000, 'จัดซื้อหัวบรรจุและชุดควบคุมเครื่องบรรจุอัตโนมัติ', 'บริษัท ซัพพลายเออร์ตัวอย่าง จำกัด'), biz);
   await insReq(reqBase('q2', 'REQ-002', 'c1', 'CAPEX', 'c1b', 'reimburse', 15000, 'ค่าติดตั้งสายพานที่พนักงานสำรองจ่าย', 'สมชาย ตัวอย่าง'), biz);
-  await insReq(reqBase('q3', 'REQ-003', 'c1', 'CAPEX', 'c1b', 'direct', 250000, 'ค่าระบบสายพานลำเลียงส่วนที่ 2', 'บริษัท สายพานตัวอย่าง จำกัด'), biz);
+  await insReq(reqBase('q3', 'REQ-003', 'c4', 'CAPEX', 'c4a', 'direct', 250000, 'ค่าชุดป้อนวัสดุส่วนที่ 2', 'บริษัท ออโตเมชันตัวอย่าง จำกัด'), biz);
   await insReq(reqBase('q4', 'REQ-004', 'c3', 'CAPEX', 'c3a', 'prpo', 350000, 'ตู้ควบคุมไฟฟ้าหลักพร้อมติดตั้ง', 'บริษัท ไฟฟ้าตัวอย่าง จำกัด'), biz);
   await insReq(reqBase('q5', 'REQ-005', 'c2', 'CBS', 'c2b', 'advance', 20000, 'ค่าอบรมหลักสูตรความปลอดภัยทางไซเบอร์', 'อรุณ ตัวอย่าง', { requesterId: biz2, dept: 'ฝ่ายไอที' }), biz2);
   // เงินทดรองที่ผู้คุมงบอนุมัติ (จ่ายเงินทดรองแล้ว) และ Business ส่งหลักฐานเคลียร์แล้ว รอผู้คุมงบตรวจ
@@ -139,6 +141,7 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ctlshots-'));
   const clear = () => p.evaluate(() => document.querySelectorAll('.shot-mark').forEach((n) => n.remove()));
   /** ถ่ายภาพ: clipSel = เลือกเฉพาะส่วน (ขอบ 40px) · pad = ขอบเพิ่ม [บน, ล่าง] */
   const shot = async (name, clipSel, pad) => {
+    await p.evaluate(() => window.scrollTo(0, 0));
     const file2 = path.join(OUT, name + '.png');
     if (clipSel) {
       const r = await p.evaluate((s) => { const e = document.querySelector(s); if (!e) throw new Error('ไม่พบ clip ' + s); const q = e.getBoundingClientRect(); return { x: q.left + scrollX, y: q.top + scrollY, width: q.width, height: q.height }; }, clipSel);
@@ -149,7 +152,24 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ctlshots-'));
     console.log('ok', name, fs.statSync(file2).size);
     await clear();
   };
-  const go = async (h) => { await p.evaluate((x) => { location.hash = x; }, h); await p.waitForTimeout(900); };
+  /** ถ่ายช่วงยาว: จากบนของ topSel ถึงล่างของ bottomSel (เต็มความกว้างพื้นที่เนื้อหา ไม่เอาเมนูซ้าย) */
+  const shotRange = async (name, topSel, bottomSel, pad) => {
+    await p.evaluate(() => window.scrollTo(0, 0));
+    const file2 = path.join(OUT, name + '.png');
+    const r = await p.evaluate(([t, bo]) => {
+      const a = document.querySelector(t), z = document.querySelector(bo), m = document.querySelector('main') || document.body;
+      if (!a) throw new Error('ไม่พบ top ' + t); if (!z) throw new Error('ไม่พบ bottom ' + bo);
+      const qa = a.getBoundingClientRect(), qz = z.getBoundingClientRect(), qm = m.getBoundingClientRect();
+      return { x: qm.left + scrollX, y: qa.top + scrollY, right: Math.min(qm.right + scrollX, 1280), bottom: qz.bottom + scrollY };
+    }, [topSel, bottomSel]);
+    const pt = (pad || [24, 56])[0], pb = (pad || [24, 56])[1];
+    const x0 = Math.max(0, r.x - 20);
+    await p.screenshot({ path: file2, clip: { x: x0, y: Math.max(0, r.y - pt), width: r.right + 20 - x0, height: r.bottom - r.y + pt + pb }, fullPage: true });
+    console.log('ok', name, fs.statSync(file2).size);
+    await clear();
+  };
+  const go = async (h) => { await p.evaluate((x) => { location.hash = x; }, h); await p.waitForTimeout(900); await p.evaluate(() => window.scrollTo(0, 0)); };
+  const goB = async (h) => { await go('#/budgets'); await go(h); };
   const tag = (id, fn) => p.evaluate(([i, f]) => { const e = (new Function('return (' + f + ')'))()(); if (!e) throw new Error('ไม่พบ ' + i); e.id = i; }, [id, fn.toString()]);
   const byText = (sel, txt) => `() => [...document.querySelectorAll(${JSON.stringify(sel)})].find((e) => e.textContent.trim().indexOf(${JSON.stringify(txt)}) === 0 && e.offsetParent)`;
   const step = async (name, fn) => { try { await fn(); } catch (e) { console.log('FAIL', name, '—', e.message.split('\n')[0]); try { await clear(); } catch (e2) { /* ignore */ } } };
@@ -159,23 +179,25 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ctlshots-'));
   await p.fill('[name=email]', 'malee@example.com'); await p.fill('[name=password]', 'Passw0rd1');
   await p.click('#authForm button[type=submit]');
   await p.waitForSelector('#userBtn', { state: 'visible' }); await p.waitForTimeout(1800);
+  await p.addStyleTag({ content: '.detail-side{position:static !important}' }); // การ์ดขวาไม่ลอยตามเลื่อน → ถ่ายภาพช่วงยาวได้ตำแหน่งตรง
 
-  // 70 หน้างบประมาณของผู้คุมงบ: เมนูซ้าย · ปุ่มหัวหน้า · ตาราง
+  // ================= 0 เริ่มต้น =================
   await step('70', async () => {
-    await go('#/budgets');
-    await tag('shotRowAct', () => document.querySelector('#budgetBody .b-acts a.btn.primary'));
-    await mark(p, [['#nav a:nth-child(1)', 1, 'r'], ['.head-actions a[href="#/budget/new"]', 2, 't'], ['.head-actions a[href="#/budget/import"]', 3, 't'], ['.head-actions a[href="#/budget-summary"]', 4, 't'], ['#shotRowAct', 5, 'l']]);
+    await goB('#/budgets');
+    await mark(p, [['#nav a:nth-child(1)', 1, 'r'], ['.head-actions a[href="#/budget/new"]', 2, 't'], ['.head-actions a[href="#/budget/import"]', 3, 't'], ['.head-actions a[href="#/budget-summary"]', 4, 't']]);
     await shot('70-ctl-budgets');
   });
-  // 71 เมนูซ้ายครบทุกเมนู
   await step('71', async () => {
-    await mark(p, [['#nav a:nth-child(2)', 1, 'r'], ['#nav a:nth-child(3)', 2, 'r'], ['#nav a:nth-child(5)', 3, 'r']]);
-    await shot('71-ctl-menu', '#sidebar', [20, 20]);
+    await go('#/budgets');
+    await p.evaluate(() => { const t = document.querySelector('.rr-table-scroll'); t.scrollLeft = t.scrollWidth; });
+    await tag('shotRv', byText('#budgetBody a.btn', 'ตรวจสอบ')); await tag('shotMemo', byText('#budgetBody a.btn', 'ตรวจ Memo')); await tag('shotItem', byText('#budgetBody a.btn', 'ยืนยัน Item')); await tag('shotAdjRow', byText('#budgetBody a.btn', 'ปรับปรุงงบ'));
+    await p.evaluate(() => { const t = document.querySelector('.rr-table-scroll'); t.id = 'shotTbl'; });
+    await mark(p, [['#shotRv', 1, 't'], ['#shotMemo', 2, 't'], ['#shotItem', 3, 't'], ['#shotAdjRow', 4, 't']]);
+    await shot('71-ctl-budget-rowacts', '#shotTbl', [10, 20]);
   });
-  // 72 งานทั้งหมด: แท็บ
   await step('72', async () => {
     await go('#/tasks?tab=budgets');
-    await mark(p, [['.task-tabs', 1, 'tl'], ['.task-tabs .tab-badge.act', 2, 'tr']]);
+    await mark(p, [['.task-tabs a:nth-child(1)', 1, 't'], ['.task-tabs a:nth-child(2)', 2, 't'], ['.task-tabs a:nth-child(3)', 3, 't'], ['.task-tabs a:nth-child(4)', 4, 't'], ['.task-tabs a:nth-child(5)', 5, 't']]);
     await shot('72-ctl-tasks-tabs');
   });
 
@@ -187,84 +209,77 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ctlshots-'));
     await p.waitForTimeout(300);
     await p.evaluate(() => { document.querySelector('#budgetForm [name=code]').closest('section, .card').id = 'shotSec1'; document.querySelector('[name=type][value=CAPEX]').closest('label').id = 'shotType'; });
     await mark(p, [['#shotType', 1, 'l'], ['#budgetForm [name=code]', 2, 'tr'], ['#budgetForm [name=name]', 3, 'tr'], ['#budgetForm [name=ownerId]', 4, 'b'], ['#budgetForm [name=meetingNo]', 5, 'b']]);
-    await shot('73-ctl-new-info', '#shotSec1');
+    await shot('73-ctl-new-info', '#shotSec1', [40, 50]);
   });
   await step('74', async () => {
-    await p.evaluate(() => { document.querySelector('#itemRows').closest('section, .card').id = 'shotSec2'; });
+    await p.evaluate(() => {
+      document.querySelector('#itemRows').closest('section, .card').id = 'shotSec2';
+      document.querySelector('#budgetForm button[data-action=create]').closest('.form-bar').id = 'shotFoot';
+      document.querySelector('#shotSec2 [name=structure][value=items]').closest('label').id = 'shotStrItems';
+      document.querySelector('#shotSec2 [name=structure][value=project]').closest('label').id = 'shotStrProj';
+    });
     const r0 = (await p.$$('#itemRows tr'))[0];
     await (await r0.$('[name=itCode]')).fill('1'); await (await r0.$('[name=itName]')).fill('เครื่องตัดเลเซอร์ไฟเบอร์'); await (await r0.$('[name=itAmount]')).fill('1500000');
     await p.click('[data-add-row]'); await p.waitForTimeout(200);
     const r1 = (await p.$$('#itemRows tr'))[1];
     await (await r1.$('[name=itCode]')).fill('2'); await (await r1.$('[name=itName]')).fill('งานติดตั้งและทดสอบ'); await (await r1.$('[name=itAmount]')).fill('300000');
     await p.evaluate(() => { document.activeElement && document.activeElement.blur(); });
-    await mark(p, [['#shotSec2 [name=structure][value=items]', 1, 'l'], ['#shotSec2 [name=structure][value=project]', 2, 'r'], ['#itemRows tr:nth-child(1) [name=itAmount]', 3, 'tr'], ['[data-add-row]', 4, 'r']]);
-    await shot('74-ctl-new-structure', '#shotSec2');
+    await mark(p, [['#shotStrItems', 1, 'b'], ['#shotStrProj', 2, 'b'], ['#itemRows tr:nth-child(1) [name=itAmount]', 3, 'r'], ['[data-add-row]', 4, 'r'], ['#budgetForm a[data-back]', 5, 't'], ['#budgetForm button[data-action=create]', 6, 't']]);
+    await shotRange('74-ctl-new-structure', '#shotSec2', '#shotFoot', [20, 20]);
   });
   await step('75', async () => {
-    await p.evaluate(() => { document.querySelector('#budgetForm button[data-action=create]').closest('.form-bar').id = 'shotFoot'; });
-    await mark(p, [['#budgetForm a[data-back]', 1, 't'], ['#budgetForm button[data-action=create]', 2, 't']]);
-    await shot('75-ctl-new-save', '#shotFoot');
+    await goB('#/budget/c1');
+    await tag('shotInfoBtn', byText('a.btn', 'แก้ไขงบ'));
+    await go('#/budget/c1/info');
+    await p.selectOption('#budgetInfoForm [name=ownerId]', { index: 2 });
+    await p.waitForTimeout(300);
+    await p.evaluate(() => { document.querySelector('#budgetInfoForm [name=code]').closest('section').id = 'shotInfoSec'; });
+    await mark(p, [['#budgetInfoForm [name=ownerId]', 1, 'b'], ['#budgetInfoForm [name=department]', 2, 'b'], ['#budgetInfoForm [name=name]', 3, 'tr']]);
+    await shot('75-ctl-info-edit', '#shotInfoSec', [20, 50]);
+  });
+  await step('77', async () => {
+    await goB('#/budget/p1');
+    await tag('shotEdit', byText('a.btn', 'แก้ไขงบ')); await tag('shotCancel', byText('button.btn', 'ยกเลิกงบ')); await tag('shotCopy', byText('a.btn', 'คัดลอกเป็นงบใหม่'));
+    await mark(p, [['#shotEdit', 1, 't'], ['#shotCancel', 2, 't'], ['#shotCopy', 3, 't']]);
+    await shot('77-ctl-setup-detail');
   });
   await step('76', async () => {
-    await go('#/budget/new');
-    await mark(p, [['#copyToggle', 1, 'l']]);
-    await shot('76-ctl-copy', '.page-head', [20, 20]);
-    await go('#/budget/p1');
-    await tag('shotEdit', byText('a.btn', 'แก้ไขงบ')); await tag('shotCancel', byText('button.btn', 'ยกเลิกงบ'));
-    await mark(p, [['#shotEdit', 1, 't'], ['#shotCancel', 2, 't']]);
-    await shot('77-ctl-setup-detail');
+    await go('#/export');
+    await p.evaluate(() => { document.querySelector('#budBtn').closest('.bud-pick'); });
+    await tag('shotSheets', () => document.querySelector('.export-list'));
+    await mark(p, [['#exportForm [name=year]', 1, 't'], ['#exportForm [name=company]', 2, 't'], ['#exportForm [name=type]', 3, 't'], ['#budBtn', 4, 't'], ['.export-opt:nth-child(1)', 5, 'l'], ['#exportForm button[type=submit]', 6, 'r']]);
+    await shotRange('76-ctl-export', '.page-head', '#exportForm .actions', [10, 24]);
   });
 
   // ================= 2 Import =================
   await step('78', async () => {
-    await go('#/budget/import');
-    await mark(p, [['#importTemplateGov', 1, 't'], ['#importFileBtn', 2, 't']]);
+    await goB('#/budget/import');
+    await mark(p, [['#importTemplateGov', 1, 'b'], ['#importFileBtn', 2, 'b']]);
     await shot('78-ctl-import-top');
   });
   await step('79', async () => {
     const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#importTemplateGov')]);
     const f = path.join(TMP, 'budget-governance-template.xlsx'); await dl.saveAs(f);
     await p.setInputFiles('#importFile', f); await p.waitForTimeout(1200);
-    await p.evaluate(() => { document.querySelector('.import-table').closest('.table-wrap').id = 'shotImpTable'; document.querySelector('#importGo').parentElement.id = 'shotImpGo'; });
+    await p.evaluate(() => { document.querySelector('#importGo').parentElement.id = 'shotImpGo'; });
     await mark(p, [['#importPickAll', 1, 'tl'], ['#importGo', 2, 't']]);
-    await p.evaluate(() => window.scrollTo(0, 0));
-    await shot('79-ctl-import-preview', 'main, #app', [0, 0]);
+    await shotRange('79-ctl-import-preview', '.page-head', '#shotImpGo', [10, 30]);
   });
 
   // ================= 3 ตรวจงบที่ Business ส่งมา =================
-  await step('80', async () => {
-    await go('#/tasks?tab=budgets');
-    await p.evaluate(() => { const t = document.querySelector('.task-tabs'); t.id = 'shotTabs'; });
-    await mark(p, [['.task-tabs a:nth-child(1)', 1, 't']]);
-    await shot('80-ctl-tasks-budgets');
-  });
-  const goB = async (h) => { await go('#/budgets'); await go(h); };
-  await step('81', async () => {
-    await goB('#/budget/rv1');
+  const verifyShot = async (name, id, marksFn, topSel) => {
+    await goB('#/budget/' + id);
     await p.evaluate(() => { document.querySelector('#verifyBudget').closest('.card').id = 'shotVerify'; });
-    await tag('shotEvid', () => document.querySelector('.evidence-card') || document.querySelector('.detail-main section.card'));
-    await mark(p, [['#shotVerify [name=comment]', 1, 'l'], ['#shotVerify [data-verify=active]', 2, 'b'], ['#shotVerify [data-verify=returned]', 3, 'b']]);
-    await shot('81-ctl-verify-capex');
-  });
-  await step('82', async () => {
-    await goB('#/budget/rv2');
-    await p.evaluate(() => { document.querySelector('#verifyBudget').closest('.card').id = 'shotVerify'; });
-    await mark(p, [['#shotVerify [data-verify=active]', 1, 'b'], ['#shotVerify [data-verify=returned]', 2, 'b']]);
-    await shot('82-ctl-verify-opex');
-  });
-  await step('83', async () => {
-    await goB('#/budget/op1');
-    await p.evaluate(() => { document.querySelector('#verifyBudget').closest('.card').id = 'shotVerify'; });
+    await mark(p, await marksFn());
+    await shotRange(name, topSel || '.stepper, .page-head', '#shotVerify', [10, 24]);
+  };
+  await step('81', async () => verifyShot('81-ctl-verify-capex', 'rv1', async () => [['#shotVerify [name=comment]', 1, 'tr'], ['#shotVerify [data-verify=active]', 2, 'tl'], ['#shotVerify [data-verify=returned]', 3, 'r']], '.page-head'));
+  await step('82', async () => verifyShot('82-ctl-verify-opex', 'rv2', async () => [['#shotVerify [name=comment]', 1, 'tr'], ['#shotVerify [data-verify=active]', 2, 'r'], ['#shotVerify [data-verify=returned]', 3, 'r']], '.page-head'));
+  await step('83', async () => verifyShot('83-ctl-verify-memo', 'op1', async () => {
     await tag('shotMemoBtn', byText('a.btn', 'Memo ขอดำเนินการใช้งบ'));
-    await mark(p, [['#shotMemoBtn', 1, 't'], ['#shotVerify [data-verify=active]', 2, 'b'], ['#shotVerify [data-verify=returned]', 3, 'b']]);
-    await shot('83-ctl-verify-memo');
-  });
-  await step('84', async () => {
-    await goB('#/budget/op2');
-    await p.evaluate(() => { document.querySelector('#verifyBudget').closest('.card').id = 'shotVerify'; });
-    await mark(p, [['#shotVerify [data-verify=active]', 1, 'b'], ['#shotVerify [data-verify=returned]', 2, 'b']]);
-    await shot('84-ctl-verify-items');
-  });
+    return [['#shotMemoBtn', 1, 't'], ['#shotVerify [name=comment]', 2, 'tr'], ['#shotVerify [data-verify=active]', 3, 'r'], ['#shotVerify [data-verify=returned]', 4, 'r']];
+  }, '.page-head'));
+  await step('84', async () => verifyShot('84-ctl-verify-items', 'op2', async () => [['#shotVerify [name=comment]', 1, 'tr'], ['#shotVerify [data-verify=active]', 2, 'r'], ['#shotVerify [data-verify=returned]', 3, 'r']], '.page-head'));
 
   // ================= 4 ตรวจใบเบิกใช้งบ =================
   await step('85', async () => {
@@ -273,25 +288,22 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ctlshots-'));
     await mark(p, [['.task-tabs a.active', 1, 't'], ['#shotReqLink', 2, 'l']]);
     await shot('85-ctl-tasks-requests');
   });
-  await step('86', async () => {
-    await goB('#/request/q1');
+  const reqShot = async (name, id, marksFn) => {
+    await goB('#/request/' + id);
     await p.evaluate(() => { document.querySelector('#decisionForm').closest('.card').id = 'shotDecision'; });
-    await mark(p, [['#decisionForm [name=comment]', 1, 'l'], ['#decisionForm [data-decision=approved]', 2, 'b'], ['#decisionForm [data-decision=rejected]', 3, 'b']]);
-    await shot('86-ctl-request-decision');
-  });
-  await step('87', async () => {
-    await goB('#/request/q3');
-    await tag('shotOverAlert', () => document.querySelector('.alert.warn'));
-    await mark(p, [['#shotOverAlert', 1, 'l'], ['#decisionForm [name=comment]', 2, 'l'], ['#decisionForm [data-decision=approved]', 3, 'b']]);
-    await shot('87-ctl-request-over-item');
-  });
-  await step('88', async () => {
-    await goB('#/request/q4');
-    await tag('shotOverProj', () => document.querySelector('.alert.error'));
+    await mark(p, await marksFn());
+    await shotRange(name, '.page-head', '#shotDecision', [10, 24]);
+  };
+  await step('86', async () => reqShot('86-ctl-request-decision', 'q1', async () => [['#decisionForm [name=comment]', 1, 'tr'], ['#decisionForm [data-decision=approved]', 2, 'r'], ['#decisionForm [data-decision=rejected]', 3, 'r']]));
+  await step('87', async () => reqShot('87-ctl-request-over-item', 'q3', async () => {
+    await tag('shotOverAlert', () => document.querySelector('#decisionForm .alert.warn, .alert.warn'));
+    return [['#shotOverAlert', 1, 'tr'], ['#decisionForm [name=comment]', 2, 'tr'], ['#decisionForm [data-decision=approved]', 3, 'r']];
+  }));
+  await step('88', async () => reqShot('88-ctl-request-over-project', 'q4', async () => {
+    await tag('shotOverProj', () => document.querySelector('#decisionForm .alert.error, .alert.error'));
     await tag('shotMoveIn', byText('#decisionForm a.btn', 'โยกงบเข้าโครงการนี้'));
-    await mark(p, [['#shotOverProj', 1, 'l'], ['#shotMoveIn', 2, 'l'], ['#decisionForm [data-decision=approved]', 3, 'b']]);
-    await shot('88-ctl-request-over-project');
-  });
+    return [['#shotOverProj', 1, 'tr'], ['#shotMoveIn', 2, 'r'], ['#decisionForm [data-decision=approved]', 3, 'r']];
+  }));
 
   // ================= 5 ตรวจหลักฐานเคลียร์เงินทดรอง =================
   await step('89', async () => {
@@ -303,27 +315,25 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ctlshots-'));
   await step('90', async () => {
     await goB('#/request/a1');
     await p.evaluate(() => { const f = document.querySelector('#clearReviewForm'); f.closest('.cut-card').id = 'shotCutCard'; });
-    await mark(p, [['#clearReviewForm [name=reason]', 1, 'l'], ['#clearReviewForm [data-act=approve]', 2, 'b'], ['#clearReviewForm [data-act=return]', 3, 'b']]);
-    await shot('90-ctl-clear-review', '#shotCutCard');
+    await mark(p, [['#clearReviewForm [name=reason]', 1, 'tr'], ['#clearReviewForm [data-act=approve]', 2, 'tl'], ['#clearReviewForm [data-act=return]', 3, 'tr']]);
+    await shot('90-ctl-clear-review', '#shotCutCard', [60, 40]);
   });
 
   // ================= 6 ปรับปรุงงบ + ยืนยันคำขอเพิ่มงบ =================
   await step('91', async () => {
-    await go('#/budget/c1');
+    await goB('#/budget/c1');
     await tag('shotAdj', byText('a.btn', 'ปรับปรุงงบ')); await tag('shotClose', byText('a.btn', 'ปิดงบ'));
     await mark(p, [['#shotAdj', 1, 't'], ['#shotClose', 2, 't']]);
     await shot('91-ctl-active-buttons');
   });
   await step('92', async () => {
-    await go('#/adjust?budget=c1&tab=move');
-    await p.selectOption('[name=from]', { index: 1 }).catch(() => {});
-    const opts = await p.$$eval('[name=to] option', (o) => o.filter((x) => !x.disabled && x.value).map((x) => x.value));
+    await goB('#/adjust?budget=c1&tab=move');
     await p.selectOption('[name=from]', { value: 'c1|c1a' });
-    await p.selectOption('[name=to]', { value: 'c1|c1b' }).catch(async () => { await p.selectOption('[name=to]', { value: opts[1] }); });
+    await p.selectOption('[name=to]', { value: 'c1|c1b' });
     await p.fill('[name=amount]', '100000'); await p.fill('[name=reason]', 'โยกวงเงินจากเครื่องบรรจุไปสายพานลำเลียง เนื่องจากราคาสายพานสูงกว่าประมาณการ');
     await p.evaluate(() => { document.activeElement && document.activeElement.blur(); });
-    await mark(p, [['.adj-tabs a:nth-child(1)', 1, 't'], ['[name=from]', 2, 'l'], ['[name=to]', 3, 'l'], ['[name=amount]', 4, 'l'], ['[name=reason]', 5, 'l'], ['.adj-actions button', 6, 'l']]);
-    await shot('92-ctl-adjust-move');
+    await mark(p, [['.adj-tabs a:nth-child(1)', 1, 'b'], ['[name=from]', 2, 'tr'], ['[name=to]', 3, 'tr'], ['[name=amount]', 4, 'l'], ['[name=reason]', 5, 'l'], ['.adj-actions button', 6, 'l']]);
+    await shotRange('92-ctl-adjust-move', '.crumb, .page-head', '.adj-actions', [10, 24]);
   });
   await step('93', async () => {
     await go('#/adjust?budget=c1&tab=inc');
@@ -332,16 +342,16 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ctlshots-'));
     await p.setInputFiles('#incFileInput', { name: 'มติที่ประชุม-12-2569.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 sample') });
     await p.waitForTimeout(400);
     await p.evaluate(() => { document.activeElement && document.activeElement.blur(); });
-    await mark(p, [['.adj-tabs a:nth-child(2)', 1, 't'], ['[name=target]', 2, 'l'], ['[name=amount]', 3, 'l'], ['.attach-box', 4, 'l'], ['.adj-actions button', 5, 'l']]);
-    await shot('93-ctl-adjust-inc');
+    await mark(p, [['.adj-tabs a:nth-child(2)', 1, 'b'], ['[name=target]', 2, 'tr'], ['[name=amount]', 3, 'tr'], ['.attach-box', 4, 'l'], ['.adj-actions button', 5, 'l']]);
+    await shotRange('93-ctl-adjust-inc', '.crumb, .page-head', '.adj-actions', [10, 24]);
   });
   await step('94', async () => {
     await go('#/adjust?budget=c1&tab=dec');
     await p.selectOption('[name=target]', { index: 1 });
     await p.fill('[name=amount]', '20000'); await p.fill('[name=reason]', 'ซื้อได้ถูกกว่างบที่ตั้งไว้');
     await p.evaluate(() => { document.activeElement && document.activeElement.blur(); });
-    await mark(p, [['.adj-tabs a:nth-child(3)', 1, 't'], ['[name=target]', 2, 'l'], ['[name=amount]', 3, 'l'], ['.adj-actions button', 4, 'l']]);
-    await shot('94-ctl-adjust-dec');
+    await mark(p, [['.adj-tabs a:nth-child(3)', 1, 'b'], ['[name=target]', 2, 'tr'], ['[name=amount]', 3, 'tr'], ['.adj-actions button', 4, 'l']]);
+    await shotRange('94-ctl-adjust-dec', '.crumb, .page-head', '.adj-actions', [10, 24]);
   });
   await step('95', async () => {
     await go('#/tasks?tab=changes');
@@ -352,26 +362,40 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ctlshots-'));
   await step('96', async () => {
     await goB('#/change/g1');
     await p.evaluate(() => { document.querySelector('#verifyChange').closest('.card').id = 'shotVerifyChg'; });
-    await mark(p, [['#verifyChange [name=comment]', 1, 'l'], ['#verifyChange [data-verify=approved]', 2, 'b'], ['#verifyChange [data-verify=returned]', 3, 'b']]);
-    await shot('96-ctl-change-verify');
+    await mark(p, [['#verifyChange [name=comment]', 1, 'tr'], ['#verifyChange [data-verify=approved]', 2, 'tl'], ['#verifyChange [data-verify=returned]', 3, 'tr']]);
+    await shotRange('96-ctl-change-verify', '.page-head', '#shotVerifyChg', [10, 24]);
   });
 
   // ================= 7 ปิดงบ / เปิดงบอีกครั้ง =================
   await step('97', async () => {
-    await go('#/budget/c3/close');
+    await goB('#/budget/c5/close');
     await p.fill('[name=closeNote]', 'จบโครงการแล้ว งบที่เหลือไม่ได้ใช้');
     await p.click('#assetAdd'); await p.waitForTimeout(200);
     const row = (await p.$$('#assetBody tr'))[0];
-    await (await row.$('[name=asCode]')).fill('FA-0001'); await (await row.$('[name=asName]')).fill('ตู้ควบคุมไฟฟ้าหลัก'); await (await row.$('[name=asAmount]')).fill('280000');
+    await (await row.$('[name=asCode]')).fill('FA-0001'); await (await row.$('[name=asName]')).fill('เครื่องปรับอากาศโรงงาน'); await (await row.$('[name=asAmount]')).fill('280000');
     await p.evaluate(() => { document.activeElement && document.activeElement.blur(); });
-    await mark(p, [['[name=closeNote]', 1, 'l'], ['#assetAdd', 2, 't'], ['#assetFileBtn', 3, 't'], ['#assetTemplate', 4, 't'], ['#closeSubmitActions button', 5, 't']]);
-    await shot('97-ctl-close-form');
+    await mark(p, [['[name=closeNote]', 1, 'tr'], ['#assetAdd', 2, 't'], ['#assetFileBtn', 3, 't'], ['#assetTemplate', 4, 't'], ['#closeSubmitActions button', 5, 't']]);
+    await shotRange('97-ctl-close-form', '.crumb, .page-head', '#closeSubmitActions', [10, 24]);
   });
   await step('98', async () => {
-    await go('#/budget/cl1');
+    await goB('#/budget/cl1');
     await tag('shotReopen', () => document.querySelector('#reopenBudget')); await tag('shotEditClose', () => document.querySelector('#editClose'));
-    await mark(p, [['#closedNote', 1, 'l'], ['#shotReopen', 2, 't'], ['#shotEditClose', 3, 't']]);
+    await mark(p, [['#closedNote', 1, 'tl'], ['#shotReopen', 2, 't'], ['#shotEditClose', 3, 't']]);
     await shot('98-ctl-closed');
+  });
+
+  // ================= 8 รายงาน =================
+  await step('80', async () => {
+    await goB('#/budget-summary');
+    await tag('shotLed', () => document.querySelector('#bsTable [data-bs-led]'));
+    await mark(p, [['#bsFilters [data-bs=year]', 1, 't'], ['#bsFilters [data-bs-pick=cos]', 2, 't'], ['#bsFilters [data-bs=type]', 3, 't'], ['#shotLed', 4, 'l']]);
+    await shot('80-ctl-summary');
+  });
+  await step('99', async () => {
+    await goB('#/dashboard');
+    await tag('shotExpRep', byText('a.btn', 'ส่งออกรายงาน'));
+    await mark(p, [['#shotExpRep', 1, 'b']]);
+    await shot('99-ctl-report');
   });
 
   console.log('errors:', errs.length);
