@@ -1478,7 +1478,7 @@ button.link { color: var(--brand); }
 .bud-name small { color: var(--ink-soft); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 
 /* คู่มือการใช้งาน (manual.html) — หน้าแยก ใช้ .topbar / .sidebar / .card / .alert / table เดิม · เติมเฉพาะลิสต์ในเนื้อหากับปุ่มก่อนหน้า-ถัดไป */
-.manual { display: grid; gap: var(--s-4); max-width: 60rem; }
+.manual { display: grid; gap: var(--s-4); max-width: 90rem; }
 .manual p { margin: 0 0 var(--s-3); }
 .manual ul, .manual ol { margin: 0 0 var(--s-3); padding-left: 1.5rem; }
 .manual li { margin-bottom: var(--s-1); }
