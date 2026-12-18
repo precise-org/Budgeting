@@ -349,6 +349,30 @@ fs.mkdirSync(OUT, { recursive: true });
   await mark(p, [['#shotAttachMemo', 1, 'r'], ['#shotSendMemo', 2, 'b']]);
   await shot('41-open-ready', '#shotOpenCard'); await clear();
 
+  // ================= Business: เคลียร์เงินทดรอง (58-…) — ยังล็อกอินเป็น Business =================
+  const bizReq = { id: 'rq2', no: 'REQ-002', docNo: 'CAPEX-2569-002', budgetId: 's1', type: 'CAPEX', itemId: 's1a', useType: 'advance', requesterId: biz, createdAt: now, status: 'approved', cutRule: 2, purpose: 'ซื้ออุปกรณ์ติดตั้งเครื่องบรรจุ', payee: 'ผู้รับเงินตัวอย่าง',
+    lines: [{ itemId: 's1a', description: 'อุปกรณ์ติดตั้ง', amountBeforeVat: 5000, vat: 0, amount: 5000, supplier: 'ผู้รับเงินตัวอย่าง' }], amountBeforeVat: 5000, vat: 0, amount: 5000,
+    paymentPlan: { mode: 'single', installments: [] }, paymentTerms: 'จ่ายครั้งเดียว', payments: [], cuts: [], attachments: [], history: [], approvedAt: now,
+    advance: { date: now.slice(0, 10), amount: 5000, by: ctl, at: now, auto: true }, events: [], steps: [{ key: 'ctl', label: 'ผู้คุมงบตรวจสอบ', role: 'controller', status: 'waiting' }] };
+  await sql("insert into public.v2_docs (kind,id,company,owner_id,requester_id,budget_id,department,data,version,deleted,updated_by) values ('request','rq2','ABC',$1::text,$1::text,'s1','ฝ่ายผลิต',$2::jsonb,1,false,$1::uuid)", [biz, JSON.stringify(bizReq)]);
+  await p.goto(PAGE); await p.waitForSelector('#userBtn', { state: 'visible' }); await p.waitForTimeout(1800);
+  await go('#/tasks');
+  await tag('shotTabClear', byText('a,button', 'รอเคลียร์เงินทดรอง'));
+  await p.evaluate(() => { document.querySelector('#shotTabClear').click(); }); await p.waitForTimeout(600);
+  await tag('shotTabClear', byText('a,button', 'รอเคลียร์เงินทดรอง')); await tag('shotClearRow', () => document.querySelector('main table tbody tr'));
+  await mark(p, [['#shotTabClear', 1, 't'], ['#shotClearRow', 2, 'l']]);
+  await shot('58-biz-clear-tasks'); await clear();
+  await goB('#/request/rq2');
+  await p.evaluate(() => { const a = document.querySelector('.alert.warn'); a.id = 'shotClearAlert'; const w = document.createElement('div'); w.id = 'shotClearWrap'; a.parentNode.insertBefore(w, a); w.appendChild(a); w.appendChild(document.querySelector('#clearForm')); });
+  await mark(p, [['#shotClearAlert', 1, 'l'], ['#clearForm', 2, 'l']]);
+  await shot('59-biz-clear-page', '#shotClearWrap'); await clear();
+  await p.fill('#clearForm [name=ref]', 'INV-0002'); await p.fill('#clearForm [name=amount]', '4800');
+  await p.setInputFiles('#clearForm [name=files]', { name: 'ใบเสร็จ.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') });
+  await p.evaluate(() => { const f = document.querySelector('#clearForm [name=files]').closest('.field'); f.id = 'shotClearFile'; });
+  await p.waitForTimeout(300);
+  await mark(p, [['#clearForm [name=amount]', 1, 'r'], ['#shotClearFile', 2, 'r'], ['#clearForm button[type=submit]', 3, 'r']]);
+  await shot('60-biz-clear-form', '#clearForm'); await clear();
+
   // ================= หมวดธุรการ (50-…) — ล็อกอินเป็นธุรการ (หน่วยงานฝ่ายผลิต) =================
   // ใบเบิก Advance ที่ผู้คุมงบอนุมัติ (จ่ายเงินทดรองแล้ว) รอเคลียร์ · ธุรการเป็นผู้ทำแทน (proxyBy)
   const astReq = { id: 'rq1', no: 'REQ-001', docNo: 'CAPEX-2569-001', budgetId: 's1', type: 'CAPEX', itemId: 's1a', useType: 'advance', requesterId: biz, proxyBy: pim, createdAt: now, status: 'approved', cutRule: 2, purpose: 'ซื้ออุปกรณ์ติดตั้งเครื่องบรรจุ', payee: 'ผู้รับเงินตัวอย่าง',
