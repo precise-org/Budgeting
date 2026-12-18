@@ -152,6 +152,25 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   }
   ok(aImgs >= 8 && aBad.length === 0, 'ภาพหมวดธุรการ ' + aImgs + ' ภาพ โหลดได้ทุกภาพ (เสีย: ' + aBad.join(',') + ')');
   ok(/ทำแทนโดย/.test(aText) && /ส่งหลักฐานให้ผู้คุมงบตรวจ/.test(aText) && /วาง Plan Cashflow/.test(aText) && /ไม่ได้/.test(aText) && /จัดการ Item ย่อย/.test(aText) && !/ลง Item ของงบรวม/.test(aText), 'หมวดธุรการบอกทำแทนโดย · เคลียร์เงินทดรอง · Plan Cashflow · สิ่งที่ทำไม่ได้');
+  // หมวดผู้คุมงบ / จัดซื้อ / บัญชี / Admin: จำนวนหัวข้อ · ภาพโหลดได้ · alt ครบ · เลขภาพเรียง · ไม่มี [[ ค้าง
+  const ROLE_EXPECT = { controller: [13, 28, /ตรวจผ่าน/, /ปิดงบ/], purchasing: [3, 8, /PR \/ PO/, /บันทึก/], accountant: [4, 8, /GL Code/, /ส่งออก/], admin: [7, 15, /บทบาทและสิทธิ์/, /รีเซ็ตรหัสผ่าน/] };
+  for (const [k, [nTopics, minImgs, re1, re2]] of Object.entries(ROLE_EXPECT)) {
+    await pop.evaluate((x) => { location.hash = '#/' + x + '/0'; }, k); await pop.waitForTimeout(250);
+    const n = await pop.$$eval('#nav a.sub', (a) => a.length);
+    ok(n === nTopics, 'หมวด ' + k + ' มี ' + nTopics + ' หัวข้อ — ได้ ' + n);
+    let imgs = 0; const bad = []; let txt = '';
+    for (let i = 0; i < n; i++) {
+      await pop.evaluate((h) => { location.hash = h; }, '#/' + k + '/' + i); await pop.waitForTimeout(250);
+      await pop.evaluate(() => Promise.all([...document.images].map((im) => (im.complete ? 0 : new Promise((r) => { im.onload = im.onerror = r; })))));
+      const r = await pop.evaluate(() => ({ n: document.images.length, bad: [...document.images].filter((im) => !im.naturalWidth).map((im) => im.getAttribute('src')), alts: [...document.images].filter((im) => !im.alt).length, tok: /\[\[/.test(document.querySelector('.manual').textContent), caps: [...document.querySelectorAll('figcaption')].map((c) => c.textContent.trim()), txt: document.querySelector('.manual').textContent }));
+      imgs += r.n; bad.push(...r.bad); txt += r.txt;
+      if (r.alts) ok(false, k + ' หัวข้อ ' + i + ' มีภาพไม่มี alt');
+      if (r.tok) ok(false, k + ' หัวข้อ ' + i + ' มี [[ภาพ]] ค้าง');
+      r.caps.forEach((c, j) => { if (c.indexOf('ภาพที่ ' + (j + 1) + ' ') !== 0) ok(false, k + ' หัวข้อ ' + i + ' เลขภาพไม่เรียง: ' + c); });
+    }
+    ok(imgs >= minImgs && bad.length === 0, 'ภาพหมวด ' + k + ' ' + imgs + ' ภาพ (ขั้นต่ำ ' + minImgs + ') โหลดได้ทุกภาพ (เสีย: ' + bad.join(',') + ')');
+    ok(re1.test(txt) && re2.test(txt), 'หมวด ' + k + ' มีเนื้อหาหลัก ' + re1 + ' และ ' + re2);
+  }
   // ทุกหมวด: ชื่อปุ่มเขียนตัวหนาไม่ใส่วงเล็บ (วงเล็บใช้อ้างหมายเลขภาพเท่านั้น)
   const parenBad = [];
   for (const k of ['start', 'business', 'assistant', 'controller', 'purchasing', 'accountant', 'admin']) {
