@@ -37,7 +37,7 @@ fs.mkdirSync(OUT, { recursive: true });
     const u = await fake.admin('user', { email, password: 'Passw0rd1' });
     await sql('insert into public.v2_profiles (id, email, name, title, role, roles, company, companies, department, departments, active, password_set_at, last_login_at, reset_requested_at) values ($1,$2,$3,$4,$5,array[$5],$6,$7,$8,$9,$10,' +
       (o.pw ? "now()" : 'null') + ',' + (o.pw ? "now() - interval '1 day' * $11" : 'null') + ',' + (o.reset ? 'now()' : 'null') + ')',
-      [u.id, email, name, title, role, o.company, o.companies, o.departments[0] || '', o.departments, o.active, o.lastDays || 0]);
+      [u.id, email, name, title, role, o.company, o.companies, o.departments[0] || '', o.departments, o.active].concat(o.pw ? [o.lastDays || 0] : []));
     return u.id;
   };
   const adm = await mk('somsak.admin@example.com', 'สมศักดิ์ ผู้ดูแลระบบ', 'admin', 'ผู้ดูแลระบบ (IT)', { company: 'ABC' });
