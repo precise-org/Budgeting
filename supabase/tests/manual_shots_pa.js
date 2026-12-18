@@ -199,8 +199,6 @@ fs.mkdirSync(OUT, { recursive: true });
   await go('#/request/p1');
   await p.fill('#cutForm [name=prNo]', 'PR-2569-0102'); await p.fill('#cutForm [name=poNo]', 'PO-2569-0090');
   await p.fill('#cutForm [name=amount]', '295000');
-  await p.setInputFiles('#cutForm [name=files]', { name: 'PO-2569-0090.png', mimeType: 'image/png', buffer: PNG });
-  await p.waitForTimeout(300);
   await p.click('#cutForm button[type=submit]'); await p.waitForTimeout(2200);
   await tag('shotFlash', () => document.querySelector('main .alert.success'));
   await tag('shotStatus', () => document.querySelector('.detail-head h1 .badge'));
@@ -262,7 +260,7 @@ fs.mkdirSync(OUT, { recursive: true });
   await (await glRows[3].$('[name=gl]')).fill('5301-0020'); await (await glRows[3].$('[name=glName]')).fill('ค่าฝึกอบรม');
   await p.evaluate(() => { document.activeElement && document.activeElement.blur(); });
   await p.waitForTimeout(300);
-  await mark(p, [['#glForm tbody tr:nth-child(4) [name=gl]', 1, 'tl'], ['#glForm tbody tr:nth-child(4) [name=glName]', 2, 'tr'], ['#glForm tbody tr:nth-child(2) [name=gl]', 3, 'l'], ['#glForm button[type=submit]', 4, 't']]);
+  await mark(p, [['#glForm tbody tr:nth-child(4) [name=gl]', 1, 'l'], ['#glForm tbody tr:nth-child(4) [name=glName]', 2, 'r'], ['#glForm tbody tr:nth-child(2) [name=gl]', 3, 'l'], ['#glForm button[type=submit]', 4, 't']]);
   await shot('124-acc-gl-form'); await clear();
   console.log('GL placeholders:', JSON.stringify(await p.$$eval('#glForm tbody tr', (a) => a.map((r) => r.querySelector('[name=gl]').value + '|' + r.querySelector('[name=gl]').placeholder))));
 
