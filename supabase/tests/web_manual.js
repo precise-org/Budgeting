@@ -133,6 +133,22 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   await pop.evaluate(() => { location.hash = '#/business/3'; }); await pop.waitForTimeout(250);
   const ot = await pop.textContent('.manual');
   ok(/ลงรายละเอียด Item/.test(ot) && /บันทึกรายการ/.test(ot) && /วาง Plan Cashflow/.test(ot) && /กระจายยอดที่เหลือเท่า ๆ กัน/.test(ot) && /บันทึก Plan Cashflow/.test(ot), 'หัวข้อเปิดใช้งบอธิบายหน้าลงรายละเอียด Item และขั้นวาง Plan Cashflow ครบ');
+  // หมวดธุรการ: 6 หัวข้อ · ภาพโหลดได้ · เลขภาพเรียง · ไม่มี [[ ค้าง · พูดถึงสิ่งที่ทำแทนได้ / ไม่ได้ และเคลียร์เงินทดรอง
+  await pop.evaluate(() => { location.hash = '#/assistant/0'; }); await pop.waitForTimeout(250);
+  const aTopics = await pop.$$eval('#nav a.sub', (a) => a.length);
+  ok(aTopics === 6, 'หมวดธุรการมี 6 หัวข้อ — ได้ ' + aTopics);
+  let aImgs = 0; const aBad = []; let aText = '';
+  for (let i = 0; i < aTopics; i++) {
+    await pop.evaluate((n) => { location.hash = '#/assistant/' + n; }, i); await pop.waitForTimeout(250);
+    await pop.evaluate(() => Promise.all([...document.images].map((im) => (im.complete ? 0 : new Promise((r) => { im.onload = im.onerror = r; })))));
+    const r = await pop.evaluate(() => ({ n: document.images.length, bad: [...document.images].filter((im) => !im.naturalWidth).map((im) => im.getAttribute('src')), alts: [...document.images].filter((im) => !im.alt).length, tok: /\[\[/.test(document.querySelector('.manual').textContent), txt: document.querySelector('.manual').textContent, caps: [...document.querySelectorAll('.manual-fig figcaption')].map((c) => c.textContent.slice(0, 12)) }));
+    aImgs += r.n; aBad.push(...r.bad); aText += r.txt;
+    if (r.alts) ok(false, 'ธุรการหัวข้อ ' + i + ' มีภาพไม่มี alt');
+    if (r.tok) ok(false, 'ธุรการหัวข้อ ' + i + ' มี [[ภาพ]] ค้าง');
+    r.caps.forEach((c, k) => { if (c.indexOf('ภาพที่ ' + (k + 1) + ' ') !== 0) ok(false, 'ธุรการหัวข้อ ' + i + ' เลขภาพไม่เรียง: ' + c); });
+  }
+  ok(aImgs >= 5 && aBad.length === 0, 'ภาพหมวดธุรการ ' + aImgs + ' ภาพ โหลดได้ทุกภาพ (เสีย: ' + aBad.join(',') + ')');
+  ok(/ทำแทนโดย/.test(aText) && /ส่งหลักฐานให้ผู้คุมงบตรวจ/.test(aText) && /วาง Plan Cashflow/.test(aText) && /ไม่ได้/.test(aText) && !/ลง Item ของงบรวม/.test(aText), 'หมวดธุรการบอกทำแทนโดย · เคลียร์เงินทดรอง · Plan Cashflow · สิ่งที่ทำไม่ได้');
   // ทุกหมวด: ชื่อปุ่มเขียนตัวหนาไม่ใส่วงเล็บ (วงเล็บใช้อ้างหมายเลขภาพเท่านั้น)
   const parenBad = [];
   for (const k of ['start', 'business', 'assistant', 'controller', 'purchasing', 'accountant', 'admin']) {

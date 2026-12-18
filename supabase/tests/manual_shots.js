@@ -30,6 +30,7 @@ fs.mkdirSync(OUT, { recursive: true });
   const biz = await mk('somchai@example.com', 'สมชาย ตัวอย่าง', 'business', 'ผู้จัดการฝ่ายผลิต', true);
   const ctl = await mk('malee@example.com', 'มาลี ผู้คุมงบ', 'controller', 'ผู้คุมงบ', true);
   await mk('newuser@example.com', 'สุดา ผู้ใช้ใหม่', 'business', 'เจ้าหน้าที่', false);
+  const pim = await mk('pim@example.com', 'พิมพ์ ธุรการ', 'assistant', 'ธุรการ', true);
 
   const now = new Date().toISOString();
   const FY = new Date().getFullYear();
@@ -347,5 +348,51 @@ fs.mkdirSync(OUT, { recursive: true });
   await tag('shotAttachMemo', byText('label.btn', '+ แนบ Memo ที่เซ็นแล้ว')); await tag('shotSendMemo', byText('button', 'ส่ง Memo ให้ผู้คุมงบ'));
   await mark(p, [['#shotAttachMemo', 1, 'r'], ['#shotSendMemo', 2, 'b']]);
   await shot('41-open-ready', '#shotOpenCard'); await clear();
+
+  // ================= หมวดธุรการ (50-…) — ล็อกอินเป็นธุรการ (หน่วยงานฝ่ายผลิต) =================
+  // ใบเบิก Advance ที่ผู้คุมงบอนุมัติ (จ่ายเงินทดรองแล้ว) รอเคลียร์ · ธุรการเป็นผู้ทำแทน (proxyBy)
+  const astReq = { id: 'rq1', no: 'REQ-001', docNo: 'CAPEX-2569-001', budgetId: 's1', type: 'CAPEX', itemId: 's1a', useType: 'advance', requesterId: biz, proxyBy: pim, createdAt: now, status: 'approved', cutRule: 2, purpose: 'ซื้ออุปกรณ์ติดตั้งเครื่องบรรจุ', payee: 'ผู้รับเงินตัวอย่าง',
+    lines: [{ itemId: 's1a', description: 'อุปกรณ์ติดตั้ง', amountBeforeVat: 5000, vat: 0, amount: 5000, supplier: 'ผู้รับเงินตัวอย่าง' }], amountBeforeVat: 5000, vat: 0, amount: 5000,
+    paymentPlan: { mode: 'single', installments: [] }, paymentTerms: 'จ่ายครั้งเดียว', payments: [], cuts: [], attachments: [], history: [], approvedAt: now,
+    advance: { date: now.slice(0, 10), amount: 5000, by: ctl, at: now, auto: true }, events: [], steps: [{ key: 'ctl', label: 'ผู้คุมงบตรวจสอบ', role: 'controller', status: 'waiting' }] };
+  await sql("insert into public.v2_docs (kind,id,company,owner_id,requester_id,budget_id,department,data,version,deleted,updated_by) values ('request','rq1','ABC',$1::text,$1::text,'s1','ฝ่ายผลิต',$2::jsonb,1,false,$1::uuid)", [biz, JSON.stringify(astReq)]);
+  await p.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+  await p.goto(PAGE); await p.waitForTimeout(700);
+  await p.fill('[name=email]', 'pim@example.com'); await p.fill('[name=password]', 'Passw0rd1');
+  await p.click('#authForm button[type=submit]');
+  await p.waitForSelector('#userBtn', { state: 'visible' }); await p.waitForTimeout(1500);
+
+  // 50 หน้างบประมาณของธุรการ: เห็นเฉพาะงบที่เปิดใช้แล้วของหน่วยงานที่ดูแล · ไม่มีปุ่มขออนุมัติงบใหม่
+  await go('#/my-budgets');
+  await mark(p, [['#nav a:nth-child(1)', 1, 'r'], ['a[href="#/budget/s1"]', 2, 'l'], ['#userBtn', 3, 'b']]);
+  await shot('50-ast-budgets'); await clear();
+
+  // 51 หน้างบที่เปิดใช้แล้ว: ธุรการกดปุ่มแทน Business ได้
+  await goB('#/budget/s1');
+  await tag('shotReqBtn', byText('a.btn', 'ขอเบิกใช้งบ')); await tag('shotChgBtn', byText('a.btn', 'ขอเพิ่มงบ')); await tag('shotCfBtn', byText('a.btn', 'วาง Plan Cashflow'));
+  await p.evaluate(() => { const a = [...document.querySelectorAll('main a.btn.small')].find((e) => e.textContent.trim() === 'ขอใช้'); a.id = 'shotUseBtn'; });
+  await mark(p, [['#shotReqBtn', 1, 't'], ['#shotChgBtn', 2, 't'], ['#shotCfBtn', 3, 't'], ['#shotUseBtn', 4, 't']]);
+  await shot('51-ast-detail'); await clear();
+
+  // 52 งานทั้งหมด: แท็บ Plan Cashflow และ รอเคลียร์เงินทดรอง
+  await go('#/tasks');
+  await tag('shotTabCf', byText('a,button', 'Plan Cashflow')); await tag('shotTabClear', byText('a,button', 'รอเคลียร์เงินทดรอง')); await tag('shotTaskCfBtn', byText('a.btn', 'วาง Plan Cashflow'));
+  await mark(p, [['#shotTabCf', 1, 't'], ['#shotTabClear', 2, 't'], ['#shotTaskCfBtn', 3, 'l']]);
+  await shot('52-ast-tasks'); await clear();
+
+  // 53 ใบเบิกที่ธุรการทำแทน: ช่องผู้ขอแสดง "ทำแทนโดย …"
+  await goB('#/request/rq1');
+  await tag('shotProxyFact', () => [...document.querySelectorAll('.fact')].find((e) => /ทำแทนโดย/.test(e.textContent)));
+  await p.evaluate(() => { document.querySelector('.facts').id = 'shotFacts'; });
+  await mark(p, [['#shotProxyFact', 1, 'b']]);
+  await shot('53-ast-proxyby', '#shotFacts'); await clear();
+
+  // 54 เคลียร์เงินทดรอง: กรอกยอดใช้จริง + แนบหลักฐาน + ส่งให้ผู้คุมงบตรวจ
+  await p.fill('#clearForm [name=ref]', 'INV-0001'); await p.fill('#clearForm [name=amount]', '4800');
+  await p.setInputFiles('#clearForm [name=files]', { name: 'ใบเสร็จ.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') });
+  await p.evaluate(() => { const f = document.querySelector('#clearForm [name=files]').closest('.field'); f.id = 'shotClearFile'; });
+  await p.waitForTimeout(300);
+  await mark(p, [['#clearForm [name=amount]', 1, 'r'], ['#shotClearFile', 2, 'r'], ['#clearForm button[type=submit]', 3, 'r']]);
+  await shot('54-ast-clear', '#clearForm'); await clear();
   await b.close(); await fake.close();
 })().catch((e) => { console.error(e); process.exit(1); });
