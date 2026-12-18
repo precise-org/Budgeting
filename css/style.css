@@ -725,6 +725,10 @@ td .files li { padding: var(--s-1) var(--s-2); }
 .field.req > span:first-child::after,
 .field:has(> input[required], > textarea[required], > .select-wrap > select[required], > .pw-wrap > input[required]) > span:first-child::after,
 th.req::after, .section-title.req::after, legend.req::after { content: " *"; color: var(--bad); font-weight: 700; }
+.req-wrap { display: flex; align-items: center; gap: var(--s-1); flex: 1 1 auto; min-width: 0; } /* ช่องที่ไม่มีป้ายชื่อ: ดาวแดง .req-mark ต่อท้ายช่อง (เฉพาะจัดวาง) */
+.req-wrap > input, .req-wrap > .select-wrap { flex: 1 1 auto; min-width: 0; }
+.item-group-head > .req-wrap { flex: 0 1 420px; }
+.new-item .req-wrap { flex: 1; }
 .guard-hint { margin: var(--s-2) 0 0; font-size: var(--fs-xs); line-height: 1.6; color: var(--warn); }
 .guard-hint[hidden] { display: none; }
 .btn:disabled, .btn[disabled] { opacity: .5; cursor: not-allowed; }

@@ -75,13 +75,18 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
     ok(!(await p.$('#cutForm')) && !(await p.$('#clearReviewForm')), 'biz: ไม่มีฟอร์มตัดงบเอง / ปุ่มตรวจของผู้คุมงบ');
     // ไม่แนบไฟล์ → ส่งไม่ได้
     await p.fill('#clearForm [name=amount]', '4500');
-    await p.click('#clearForm button[type=submit]'); await p.waitForTimeout(800);
+    ok(/\*/.test(await p.evaluate(() => getComputedStyle(document.querySelector('#clearForm [name=files]').closest('.field').querySelector('span'), '::after').content)), 'biz: ช่องแนบหลักฐานเคลียร์มีดาวแดง (*)');
+    ok(await p.$eval('#clearForm button[type=submit]', (b) => b.disabled) && /หลักฐาน/.test(await txt(p, '#clearForm .guard-hint')), 'biz: ไม่แนบหลักฐาน → ปุ่มส่งกดไม่ได้ + บอกว่าขาดหลักฐาน');
+    await p.evaluate(() => { const b = document.querySelector('#clearForm button[type=submit]'); b.disabled = false; b.form.requestSubmit(b); }); // ข้ามปุ่มที่ล็อก → ต้องถูกกันที่ตอน submit อีกชั้น
+    await p.waitForTimeout(800);
     ok(dialogs.some((m) => /แนบหลักฐาน/.test(m)), 'biz: ไม่แนบหลักฐาน → เตือนและส่งไม่ได้');
     ok(!(await doc('rq1')).data.clearing, 'biz: ไม่แนบหลักฐาน → ไม่มีข้อมูลเคลียร์ในฐานข้อมูล');
     // เกินยอดที่ขอโดยไม่ใส่หมายเหตุ
     await p.fill('#clearForm [name=amount]', '6000');
     await p.setInputFiles('#clearForm [name=files]', PDF);
-    await p.click('#clearForm button[type=submit]'); await p.waitForTimeout(800);
+    ok(await p.$eval('#clearForm button[type=submit]', (b) => b.disabled), 'biz: ยอดเกินที่ขอ ไม่ใส่หมายเหตุ → ปุ่มส่งกดไม่ได้');
+    await p.evaluate(() => { const b = document.querySelector('#clearForm button[type=submit]'); b.disabled = false; b.form.requestSubmit(b); });
+    await p.waitForTimeout(800);
     ok(dialogs.some((m) => /เกินที่ขอ/.test(m)) && !(await doc('rq1')).data.clearing, 'biz: ยอดเกินที่ขอ ไม่ใส่หมายเหตุ → ส่งไม่ได้');
     // ส่งถูกต้อง
     await p.fill('#clearForm [name=amount]', '4500');
