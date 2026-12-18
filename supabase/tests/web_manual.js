@@ -147,8 +147,8 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
     if (r.tok) ok(false, 'ธุรการหัวข้อ ' + i + ' มี [[ภาพ]] ค้าง');
     r.caps.forEach((c, k) => { if (c.indexOf('ภาพที่ ' + (k + 1) + ' ') !== 0) ok(false, 'ธุรการหัวข้อ ' + i + ' เลขภาพไม่เรียง: ' + c); });
   }
-  ok(aImgs >= 5 && aBad.length === 0, 'ภาพหมวดธุรการ ' + aImgs + ' ภาพ โหลดได้ทุกภาพ (เสีย: ' + aBad.join(',') + ')');
-  ok(/ทำแทนโดย/.test(aText) && /ส่งหลักฐานให้ผู้คุมงบตรวจ/.test(aText) && /วาง Plan Cashflow/.test(aText) && /ไม่ได้/.test(aText) && !/ลง Item ของงบรวม/.test(aText), 'หมวดธุรการบอกทำแทนโดย · เคลียร์เงินทดรอง · Plan Cashflow · สิ่งที่ทำไม่ได้');
+  ok(aImgs >= 8 && aBad.length === 0, 'ภาพหมวดธุรการ ' + aImgs + ' ภาพ โหลดได้ทุกภาพ (เสีย: ' + aBad.join(',') + ')');
+  ok(/ทำแทนโดย/.test(aText) && /ส่งหลักฐานให้ผู้คุมงบตรวจ/.test(aText) && /วาง Plan Cashflow/.test(aText) && /ไม่ได้/.test(aText) && /จัดการ Item ย่อย/.test(aText) && !/ลง Item ของงบรวม/.test(aText), 'หมวดธุรการบอกทำแทนโดย · เคลียร์เงินทดรอง · Plan Cashflow · สิ่งที่ทำไม่ได้');
   // ทุกหมวด: ชื่อปุ่มเขียนตัวหนาไม่ใส่วงเล็บ (วงเล็บใช้อ้างหมายเลขภาพเท่านั้น)
   const parenBad = [];
   for (const k of ['start', 'business', 'assistant', 'controller', 'purchasing', 'accountant', 'admin']) {

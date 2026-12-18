@@ -394,5 +394,24 @@ fs.mkdirSync(OUT, { recursive: true });
   await p.waitForTimeout(300);
   await mark(p, [['#clearForm [name=amount]', 1, 'r'], ['#shotClearFile', 2, 'r'], ['#clearForm button[type=submit]', 3, 'r']]);
   await shot('54-ast-clear', '#clearForm'); await clear();
+
+  // 55 ขอเพิ่มงบ (ธุรการทำแทน)
+  await goB('#/change/new/s1');
+  await p.fill('main textarea', 'ราคาเครื่องจักรสูงกว่าที่ประมาณการ จึงขอเพิ่มวงเงินรายการที่ 1');
+  await p.fill('main tbody tr:nth-child(1) input:not([type=hidden])', '50000');
+  await p.evaluate(() => { document.activeElement && document.activeElement.blur(); });
+  await tag('shotChgSave', byText('main button', 'บันทึก'));
+  await p.evaluate(() => { document.querySelector('main textarea').closest('form, .card, section').id = 'shotChg'; });
+  await mark(p, [['main textarea', 1, 'tr'], ['main tbody tr:nth-child(1) input:not([type=hidden])', 2, 'r'], ['#addCh', 3, 'l'], ['#shotChgSave', 4, 'b']]);
+  await shot('55-ast-change', '#shotChg'); await clear();
+
+  // 56-57 งบ OPEX: ปุ่มขอเพิ่มงบ / จัดการ Item ย่อย → หน้าจัดการ Item ย่อย
+  await goB('#/budget/s4');
+  await tag('shotSubBtn', byText('a.btn', 'จัดการ Item ย่อย')); await tag('shotChgBtn2', byText('a.btn', 'ขอเพิ่มงบ'));
+  await mark(p, [['#shotChgBtn2', 1, 't'], ['#shotSubBtn', 2, 'b']]);
+  await shot('56-ast-opex'); await clear();
+  await goB('#/budget/s4/items');
+  await mark(p, [['[data-add-sub]', 1, 'l'], ['main button.btn.primary', 2, 't']]);
+  await shot('57-ast-subitems'); await clear();
   await b.close(); await fake.close();
 })().catch((e) => { console.error(e); process.exit(1); });
