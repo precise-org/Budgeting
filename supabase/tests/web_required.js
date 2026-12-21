@@ -87,6 +87,7 @@ function starFnSource() {
   await putReq(req('rq2', 'prpo', 'approved'));
   await putReq(req('rq3', 'advance', 'approved', { advance: adv }));
   await putReq(req('rq6', 'direct', 'approved'));
+  await putReq(req('rq8', 'prpo', 'approved', { paymentPlan: { mode: 'installments', installments: [{ pct: 50, note: '' }, { pct: 50, note: '' }] }, paymentTerms: '2 งวด: 50% / 50%' })); // PR/PO แบ่งจ่าย: ช่อง "งวดที่" ของฟอร์ม PO
   const ch = (id, state, extra) => Object.assign({ id, no: 'INC-' + id, budgetId: 'ca', state, reason: 'เหตุผล', lines: [{ itemId: 'cai', amount: 1000 }], meeting: {}, attachments: [], createdBy: ids.biz, createdAt: now, history: [] }, extra || {});
   const putCh = (c) => sql("insert into public.v2_docs (kind,id,company,owner_id,requester_id,budget_id,department,data,version,deleted,updated_by) values ('change',$1,'PBI',$2::text,'',$3,'ฝ่าย',$4::jsonb,1,false,$2::uuid)", [c.id, ids.biz, c.budgetId, JSON.stringify(c)]);
   await putCh(ch('ch1', 'draft'));
@@ -227,6 +228,7 @@ function starFnSource() {
     ['ctrl', '#/request/rq1', '#decisionForm [name=comment]', F], ['ctrl', '#/budget/orv', '#verifyBudget [name=comment]', F],
     // ---- เคลียร์เงินทดรอง / ตัดงบ / PO
     ['biz', '#/request/rq3', '#clearForm [name=ref]', F], ['biz', '#/request/rq3', '#clearForm [name=date]', T], ['biz', '#/request/rq3', '#clearForm [name=amount]', T], ['biz', '#/request/rq3', '#clearForm [name=note]', F], ['biz', '#/request/rq3', '#clearForm [name=files]', T],
+    ['pur', '#/request/rq8', '#cutForm [name=inst]', T],
     ['pur', '#/request/rq2', '#cutForm [name=prNo]', T], ['pur', '#/request/rq2', '#cutForm [name=poNo]', T], ['pur', '#/request/rq2', '#cutForm [name=date]', T], ['pur', '#/request/rq2', '#cutForm [name=amount]', T], ['pur', '#/request/rq2', '#cutForm [name=note]', F],
     ['ctrl', '#/request/rq6', '#cutForm [name=ref]', F], ['ctrl', '#/request/rq6', '#cutForm [name=date]', T], ['ctrl', '#/request/rq6', '#cutForm [name=amount]', T], ['ctrl', '#/request/rq6', '#cutForm [name=asset]', F], ['ctrl', '#/request/rq6', '#cutForm [name=expense]', F],
     // ---- คำขอเพิ่มงบ / ปรับปรุงงบ
@@ -292,7 +294,7 @@ function starFnSource() {
     ['biz', ['#/account', '#/budget/new?type=CAPEX', '#/budget/new?type=CBS', '#/budget/cd/edit', '#/budget/od', '#/budget/od/memo', '#/budget/cpo', '#/budget/ob/breakdown', '#/budget/oa/items', '#/budget/ca/cashflow',
       '#/request/new/ca', '#/request/new/oa', '#/request/rq3', '#/change/new/ca', '#/change/new/oa', '#/change/ch1', '#/change/ch1/edit', '#/change/ch3']],
     ['ctrl', ['#/budget/new', '#/budget/ca/info', '#/budget/orv', '#/budget/ca/close', '#/request/rq1', '#/request/rq6', '#/adjust', '#/adjust?tab=inc', '#/adjust?tab=dec', '#/budget/import', '#/export', '#/budget-summary', '#/dashboard']],
-    ['pur', ['#/request/rq2']], ['acc', ['#/budget/oa/gl', '#/gl']], ['ast', ['#/request/new/ca', '#/request/rq3']],
+    ['pur', ['#/request/rq2', '#/request/rq8']], ['acc', ['#/budget/oa/gl', '#/gl']], ['ast', ['#/request/new/ca', '#/request/rq3']],
     ['admin', ['#/admin', '#/admin?tab=roles', '#/master/companies', '#/master/departments', '#/master/suppliers', '#/master/listGroups', '#/master/priorityGroups', '#/log']]
   ];
   let swept = 0;

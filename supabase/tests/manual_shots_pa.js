@@ -1,5 +1,5 @@
 /*
- * สร้างภาพประกอบคู่มือหมวด "จัดซื้อ" (img/manual/100-pur-*.png) และ "บัญชี" (img/manual/120-acc-*.png)
+ * สร้างภาพประกอบคู่มือหมวด "จัดซื้อ" (img/manual/100-pur-*.png … 116-pur-*.png) และ "บัญชี" (img/manual/120-acc-*.png)
  * จากระบบจริงด้วย "ข้อมูลสมมติของฐานทดสอบในเครื่อง" เท่านั้น (ห้ามใช้ข้อมูลบริษัทจริง — ไฟล์ภาพขึ้นเว็บสาธารณะ)
  * วงกลมแดงเลขกำกับ = token --bad
  *   PGDATABASE=sppa node manual_shots_pa.js     (ฐานข้อมูลต้องรัน shim.sql + schema_v2_all.sql แล้ว)
@@ -82,6 +82,13 @@ fs.mkdirSync(OUT, { recursive: true });
     lines: [line('s1b', 'อุปกรณ์ความปลอดภัยและป้ายเตือน', 50000)],
     cuts: [{ id: 'xp3', kind: 'po', date: now.slice(0, 10), amount: 52000, prNo: 'PR-2569-0101', poNo: 'PO-2569-0088', note: '', by: pur, at: now, attachments: [], asset: 0, expense: 0 }],
     closed: { at: now, by: pur, actual: 52000, returned: 1500, over: 0, note: '' } }));
+  // ยังไม่มี PO (ใช้ถ่ายภาพปุ่มปิดยอดที่กดไม่ได้เมื่อยังไม่มี PO)
+  await insR(rq({ id: 'p4', no: 'REQ-2569-0005', docNo: 'CAPEX-2569-0005', budgetId: 's1', itemId: 's1a', useType: 'prpo', purpose: 'จัดซื้ออุปกรณ์ตรวจวัดคุณภาพ',
+    lines: [line('s1a', 'อุปกรณ์ตรวจวัดคุณภาพ', 20000)] }));
+  // บันทึก PO แล้ว รอปิดยอด (แสดงในส่วน "บันทึก PO แล้ว รอปิดยอด" ของหน้างานทั้งหมด)
+  await insR(rq({ id: 'p5', no: 'REQ-2569-0006', docNo: 'CAPEX-2569-0006', budgetId: 's1', itemId: 's1a', useType: 'prpo', purpose: 'จัดซื้อชุดเครื่องมือบำรุงรักษา',
+    lines: [line('s1a', 'ชุดเครื่องมือบำรุงรักษา', 70000)], poNo: 'PO-2569-0089',
+    cuts: [{ id: 'xp5', kind: 'po', date: now.slice(0, 10), amount: 60000, prNo: 'PR-2569-0100', poNo: 'PO-2569-0089', note: '', by: pur, at: now, attachments: [], asset: 0, expense: 0 }] }));
   // ใบเบิกประเภท Advance (จัดซื้อมองไม่เห็นรายละเอียด)
   await insR(rq({ id: 'a1', no: 'REQ-2569-0004', docNo: 'CAPEX-2569-0004', budgetId: 's1', itemId: 's1a', useType: 'advance', purpose: 'ซื้ออุปกรณ์ติดตั้งเครื่องบรรจุ',
     lines: [line('s1a', 'อุปกรณ์ติดตั้ง', 5000, 'ผู้รับเงินตัวอย่าง')], payee: 'ผู้รับเงินตัวอย่าง',
@@ -159,10 +166,12 @@ fs.mkdirSync(OUT, { recursive: true });
   await mark(p, [['#shotItems', 1, 'l']]);
   await shot('101-pur-budget-brief'); await clear();
 
-  // 102 งานทั้งหมด → แท็บ รอออก PO
+  // 102 งานทั้งหมด → แท็บ รอออก PO / ปิดยอด (2 ส่วน: ยังไม่มี PO · บันทึก PO แล้วรอปิดยอด)
   await go('#/tasks?tab=po');
   await tag('shotTabPo', byText('.task-tabs a', 'รอออก PO')); await tag('shotPoLink', () => document.querySelector('main table tbody tr td a'));
-  await mark(p, [['#shotTabPo', 1, 'r'], ['#shotPoLink', 2, 'l']]);
+  await tag('shotPoLink2', () => document.querySelectorAll('main table')[1].querySelector('tbody tr td a'));
+  await p.evaluate(() => { const hs = [...document.querySelectorAll('main h2')]; hs[0].id = 'shotPoSec1'; hs[1].id = 'shotPoSec2'; });
+  await mark(p, [['#shotTabPo', 1, 'r'], ['#shotPoSec1', 2, 'l'], ['#shotPoLink', 3, 'l'], ['#shotPoSec2', 4, 'l'], ['#shotPoLink2', 5, 'l']]);
   await shot('102-pur-tasks'); await clear();
 
   // 103 หน้าใบเบิกที่รอ PO: ประเภท / PO No. / เงื่อนไขการจ่าย
@@ -173,11 +182,16 @@ fs.mkdirSync(OUT, { recursive: true });
   await mark(p, [['#shotFactType', 1, 'b'], ['#shotFactPo', 2, 'b'], ['#shotFactPlan', 3, 'b']]);
   await shot('103-pur-request-facts'); await clear();
 
-  // 104 ฟอร์มบันทึก PR / PO (กรอกแล้ว ยังไม่กดบันทึก)
-  await p.evaluate(() => { document.querySelector('#cutForm').closest('section').id = 'shotCutCard'; });
-  await p.fill('#cutForm [name=prNo]', 'PR-2569-0102'); await p.fill('#cutForm [name=poNo]', 'PO-2569-0090');
-  await p.fill('#cutForm [name=amount]', '295000');
-  await p.setInputFiles('#cutForm [name=files]', { name: 'PO-2569-0090.png', mimeType: 'image/png', buffer: PNG });
+  // ---------- ใบจ่ายครั้งเดียว (p2): บันทึก PO หลายรายการ แล้วปิดยอดแยก ----------
+  const wide = (on) => p.setViewportSize({ width: on ? 1680 : 1280, height: on ? 900 : 800 }).then(() => p.waitForTimeout(300)); // ตาราง PO มีหลายคอลัมน์ ถ่ายจอกว้างให้เห็นปุ่มแก้ไข / ลบครบ
+  const cutCard = () => p.evaluate(() => { const h = [...document.querySelectorAll('h2')].find((x) => /การตัดงบ/.test(x.textContent)); h.nextElementSibling.id = 'shotCutCard'; });
+  p.on('dialog', (d) => d.accept().catch(() => {}));
+  // 104 ฟอร์มบันทึก PR / PO ขั้นที่ 1 (กรอกแล้ว ยังไม่กดบันทึก)
+  await go('#/request/p2');
+  await cutCard();
+  await p.fill('#cutForm [name=prNo]', 'PR-2569-0103'); await p.fill('#cutForm [name=poNo]', 'PO-2569-0091');
+  await p.fill('#cutForm [name=amount]', '60000');
+  await p.setInputFiles('#cutForm [name=files]', { name: 'PO-2569-0091.png', mimeType: 'image/png', buffer: PNG });
   for (const n of ['prNo', 'poNo', 'date', 'amount', 'note', 'files']) await tagField('shotF_' + n, '#cutForm [name=' + n + ']');
   await p.evaluate(() => { document.activeElement && document.activeElement.blur(); });
   await p.waitForTimeout(300);
@@ -185,32 +199,106 @@ fs.mkdirSync(OUT, { recursive: true });
   await shot('104-pur-po-form', '#shotCutCard'); await clear();
 
   // 105 ยอด PO มากกว่ายอดที่ขอ: ต้องใส่หมายเหตุ ปุ่มบันทึกกดไม่ได้จนกว่าจะใส่
-  await go('#/request/p2');
-  await p.evaluate(() => { document.querySelector('#cutForm').closest('section').id = 'shotCutCard'; });
-  await p.fill('#cutForm [name=prNo]', 'PR-2569-0103'); await p.fill('#cutForm [name=poNo]', 'PO-2569-0091');
   await p.fill('#cutForm [name=amount]', '109000');
-  for (const n of ['amount', 'note']) await tagField('shotF_' + n, '#cutForm [name=' + n + ']');
   await p.evaluate(() => { document.activeElement && document.activeElement.blur(); });
   await p.waitForTimeout(300);
   await mark(p, [['#shotF_amount', 1, 'r'], ['#shotF_note', 2, 'l'], ['#cutForm button[type=submit]', 3, 'r'], ['#cutForm .guard-hint', 4, 'r']]);
   await shot('105-pur-po-over', '#shotCutCard'); await clear();
 
-  // 106 บันทึก PO จริง (ใบ p1) → ตัดงบ + ปิดยอด + คืนส่วนต่างเข้างบ
-  await go('#/request/p1');
-  await p.fill('#cutForm [name=prNo]', 'PR-2569-0102'); await p.fill('#cutForm [name=poNo]', 'PO-2569-0090');
-  await p.fill('#cutForm [name=amount]', '295000');
+  // 108 บันทึก PO ใบแรกจริง → ตัดงบแล้ว แต่ยังไม่ปิดยอด
+  await p.fill('#cutForm [name=amount]', '60000');
+  await p.setInputFiles('#cutForm [name=files]', []); // ภาพถัดไปไม่แนบไฟล์ เพื่อให้ตาราง PO อ่านง่าย
   await p.click('#cutForm button[type=submit]'); await p.waitForTimeout(2200);
   await tag('shotFlash', () => document.querySelector('main .alert.success'));
   await tag('shotStatus', () => document.querySelector('.detail-head h1 .badge'));
   await tag('shotFactPo', () => [...document.querySelectorAll('.fact')].find((e) => /^PO No\./.test(e.textContent.trim())));
   await mark(p, [['#shotFlash', 1, 'l'], ['#shotStatus', 2, 'r'], ['#shotFactPo', 3, 'b']]);
+  await shot('108-pur-po-saved'); await clear();
+
+  // 109 บันทึก PO ใบที่สอง → การ์ดการตัดงบมี PO 2 รายการ ยังไม่ปิดยอด
+  await cutCard();
+  await p.fill('#cutForm [name=prNo]', 'PR-2569-0103'); await p.fill('#cutForm [name=poNo]', 'PO-2569-0092');
+  await p.fill('#cutForm [name=amount]', '45000');
+  await p.click('#cutForm button[type=submit]'); await p.waitForTimeout(2200);
+  await wide(true); await cutCard();
+  await tag('shotSummary', () => document.querySelector('#shotCutCard .cut-summary')); await tag('shotStep', () => document.querySelector('#shotCutCard > .cut-step'));
+  await tag('shotPoTable', () => document.querySelector('#shotCutCard table')); await tag('shotEditBtn', () => document.querySelector('#shotCutCard [data-cut-edit]'));
+  await tag('shotDelBtn', () => document.querySelector('#shotCutCard [data-cut-del]'));
+  await mark(p, [['#shotSummary', 1, 'l'], ['#shotStep', 2, 'l'], ['#shotPoTable', 3, 'l'], ['#shotEditBtn', 4, 't'], ['#shotDelBtn', 5, 'r'], ['#cutForm button[type=submit]', 6, 'r']]);
+  await shot('109-pur-po-multi', '#shotCutCard'); await clear(); await wide(false);
+
+  // 110 แก้ไข PO ที่บันทึกแล้ว (ก่อนปิดยอด)
+  await p.click('#shotCutCard tbody tr:nth-child(2) [data-cut-edit]'); await p.waitForTimeout(500);
+  await p.evaluate(() => { document.activeElement && document.activeElement.blur(); });
+  await tag('shotEditTitle', () => document.querySelector('#cutForm h3'));
+  await tag('shotEditSave', () => document.querySelector('#cutForm button[type=submit]')); await tag('shotEditCancel', () => document.querySelector('[data-cut-edit-cancel]'));
+  await mark(p, [['#shotEditTitle', 1, 'l'], ['#shotEditSave', 2, 'tl'], ['#shotEditCancel', 3, 'r']]);
+  await shot('110-pur-po-edit', '#cutForm'); await clear();
+  await go('#/tasks'); await go('#/request/p2'); // เปลี่ยนหน้าก่อน เพื่อออกจากโหมดแก้ไข
+
+  // 114 ฟอร์มปิดยอด (ขั้นที่ 2) — มี PO แล้ว กดปิดยอดได้
+  await cutCard();
+  await tag('shotCloseTitle', () => document.querySelector('#closeForm h3')); await tag('shotCloseNote', () => document.querySelector('#closeForm [name=note]').closest('.field'));
+  await mark(p, [['#shotCloseTitle', 1, 'l'], ['#shotCloseNote', 2, 'l'], ['#closeForm button[type=submit]', 3, 'r']]);
+  await shot('114-pur-close-form', '#closeForm'); await clear();
+
+  // 106 กดปิดยอด → ปิดยอดแล้ว คืนส่วนต่างเข้างบ
+  await p.click('#closeForm button[type=submit]'); await p.waitForTimeout(2200);
+  await tag('shotFlash', () => document.querySelector('main .alert.success'));
+  await tag('shotStatus', () => document.querySelector('.detail-head h1 .badge'));
+  await tag('shotFactPo', () => [...document.querySelectorAll('.fact')].find((e) => /^PO No\./.test(e.textContent.trim())));
+  await mark(p, [['#shotFlash', 1, 'l'], ['#shotStatus', 2, 'r'], ['#shotFactPo', 3, 'b']]);
   await shot('106-pur-po-done'); await clear();
-  // 107 การ์ดการตัดงบหลังบันทึก
-  await p.evaluate(() => { const h = [...document.querySelectorAll('h2')].find((x) => /การตัดงบ/.test(x.textContent)); h.nextElementSibling.id = 'shotCutDone'; });
-  await tag('shotCutTable', () => document.querySelector('#shotCutDone table'));
-  await tag('shotClosed', () => document.querySelector('#shotCutDone .alert.ok'));
+  // 107 การ์ดการตัดงบหลังปิดยอด
+  await wide(true); await cutCard();
+  await tag('shotCutTable', () => document.querySelector('#shotCutCard table'));
+  await tag('shotClosed', () => document.querySelector('#shotCutCard .alert.ok'));
   await mark(p, [['#shotCutTable', 1, 'l'], ['#shotClosed', 2, 'l']]);
-  await shot('107-pur-po-cut', '#shotCutDone'); await clear();
+  await shot('107-pur-po-cut', '#shotCutCard'); await clear(); await wide(false);
+
+  // 115 ใบที่ยังไม่มี PO: ปุ่มปิดยอดกดไม่ได้
+  await go('#/request/p4');
+  await tag('shotNeed', () => document.querySelector('#closeForm .cut-step'));
+  await p.evaluate(() => { document.activeElement && document.activeElement.blur(); });
+  await mark(p, [['#shotNeed', 1, 'l'], ['#closeForm button[type=submit]', 2, 'r'], ['#closeForm .guard-hint', 3, 'r']]);
+  await shot('115-pur-close-locked', '#closeForm'); await clear();
+
+  // ---------- ใบแบ่งจ่าย 2 งวด (p1): ต้องเลือกงวด และลง PO ครบทุกงวดก่อนปิดยอด ----------
+  await go('#/request/p1'); await cutCard();
+  await tagField('shotF_inst', '#cutForm [name=inst]');
+  await tag('shotInstTable', () => document.querySelector('#instStatus'));
+  await mark(p, [['#shotInstTable', 1, 'l'], ['#shotF_inst', 2, 'l']]);
+  await shot('111-pur-inst-table', '#shotCutCard'); await clear();
+
+  // 112 เลือกงวด → ยอด PO ตั้งต้นเป็นยอดตามแผน
+  await p.fill('#cutForm [name=prNo]', 'PR-2569-0102'); await p.fill('#cutForm [name=poNo]', 'PO-2569-0090');
+  await p.selectOption('#cutForm [name=inst]', '1');
+  await tagField('shotF_amount', '#cutForm [name=amount]');
+  await p.evaluate(() => { document.activeElement && document.activeElement.blur(); });
+  await p.waitForTimeout(300);
+  await mark(p, [['#shotF_inst', 1, 'l'], ['#shotF_amount', 2, 'r'], ['#cutForm button[type=submit]', 3, 'r']]);
+  await shot('112-pur-inst-form', '#cutForm'); await clear();
+  await p.fill('#cutForm [name=amount]', '150000'); // PO จริงต่างจากแผนเล็กน้อย
+  await p.click('#cutForm button[type=submit]'); await p.waitForTimeout(2200);
+
+  // 113 ลงแล้ว 1 งวด: ตารางสถานะรายงวด + ปิดยอดยังไม่ได้
+  await wide(true); await cutCard();
+  await tag('shotInstRow1', () => document.querySelector('#instStatus tbody tr:nth-child(1)')); await tag('shotInstRow2', () => document.querySelector('#instStatus tbody tr:nth-child(2)'));
+  await tag('shotNeed', () => document.querySelector('#closeForm .cut-step'));
+  await mark(p, [['#shotInstRow1', 1, 'l'], ['#shotInstRow2', 2, 'l'], ['#shotNeed', 3, 'l'], ['#closeForm button[type=submit]', 4, 'r']]);
+  await shot('113-pur-inst-partial', '#shotCutCard'); await clear(); await wide(false);
+
+  // ลง PO งวดที่ 2 แล้วปิดยอด
+  await p.fill('#cutForm [name=prNo]', 'PR-2569-0102'); await p.fill('#cutForm [name=poNo]', 'PO-2569-0093');
+  await p.selectOption('#cutForm [name=inst]', '2'); await p.fill('#cutForm [name=amount]', '145000');
+  await p.click('#cutForm button[type=submit]'); await p.waitForTimeout(2200);
+  await p.click('#closeForm button[type=submit]'); await p.waitForTimeout(2200);
+  // 116 ปิดยอดใบแบ่งงวดแล้ว (เปิดหน้าใหม่ก่อน ให้แถบแจ้งผลหายไป ตำแหน่งกรอบจะได้ไม่เลื่อน)
+  await go('#/tasks'); await go('#/request/p1');
+  await wide(true); await cutCard();
+  await tag('shotInstTable', () => document.querySelector('#instStatus')); await tag('shotClosed', () => document.querySelector('#shotCutCard .alert.ok'));
+  await mark(p, [['#shotInstTable', 1, 'l'], ['#shotClosed', 2, 'l']]);
+  await shot('116-pur-inst-closed', '#shotCutCard'); await clear(); await wide(false);
 
   // ตรวจเพิ่ม (ไม่ถ่ายภาพ): จัดซื้อเห็นรายการเบิกอะไรบ้าง
   console.log('PUR NAV:', (await p.$$eval('#nav a', (a) => a.map((x) => x.textContent.trim()))).join(' | '));

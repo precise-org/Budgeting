@@ -6268,8 +6268,10 @@
     if (!closed && (cut > 0 || t === 'prpo') && !CUT_CLOSES[kind] && (can(cutPerm(r)) || can('cut.record'))) {
       const poMiss = t === 'prpo' ? poCloseMissing(r) : [];
       html += '<form id="closeForm" class="cut-form" data-id="' + r.id + '"><h3>' + (t === 'prpo' ? 'ขั้นที่ 2: ' : '') + 'ยืนยันยอดจริงและปิดยอด</h3>' +
-        '<p class="muted small-note">ปิดแล้วจะคืนส่วนต่าง ' + money(Math.max(0, round2(r.amount - cut))) + ' บาทเข้างบ และบันทึกการตัดงบเพิ่มไม่ได้อีก' +
-        (t === 'prpo' ? ' · ปิดยอดได้เมื่อมี PO อย่างน้อย 1 รายการ' + (ins.length ? ' และทุกงวดมี PO อย่างน้อย 1 รายการ' : '') : '') + '</p>' +
+        '<p class="muted small-note">' + (t === 'prpo'
+          ? (cut ? 'ปิดแล้วจะคืนส่วนต่าง ' + money(Math.max(0, round2(r.amount - cut))) + ' บาทเข้างบ และบันทึก PO เพิ่มไม่ได้อีก' : 'ปิดแล้วบันทึก PO เพิ่มไม่ได้อีก') +
+            ' · ปิดยอดได้เมื่อมี PO อย่างน้อย 1 รายการ' + (ins.length ? ' และทุกงวดมี PO อย่างน้อย 1 รายการ' : '')
+          : 'ปิดแล้วจะคืนส่วนต่าง ' + money(Math.max(0, round2(r.amount - cut))) + ' บาทเข้างบ และบันทึกการตัดงบเพิ่มไม่ได้อีก') + '</p>' +
         (poMiss.length ? '<p class="cut-step">ยังปิดยอดไม่ได้ — ยังขาด ' + esc(poMiss.join(' · ')) + '</p>' : '') +
         '<label class="field"><span>หมายเหตุ (จำเป็นถ้ายอดจริงเกินที่ขอ)</span><input name="note"></label>' +
         '<div class="actions"><button class="btn ok" type="submit">ปิดยอด</button></div></form>';
