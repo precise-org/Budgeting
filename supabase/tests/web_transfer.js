@@ -69,6 +69,8 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   await pur.click('[data-cut-edit="x1"]');
   ok(await pur.inputValue('#cutForm [name=poNo]') === 'P-OWN', 'edit form prefilled');
   await pur.fill('#cutForm [name=poNo]', 'P-FIXED'); await pur.fill('#cutForm [name=amount]', '2500');
+  // PO เดิมที่ยังไม่มีไฟล์ = แก้ไขต้องแนบไฟล์ PO (บังคับแนบ)
+  await pur.setInputFiles('#cutForm [name=files]', { name: 'po.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') });
   await pur.click('#cutForm button[type=submit]'); await pur.waitForTimeout(1200);
   let rq = (await doc('request', 'rq')).data;
   const x1 = rq.cuts.find((c) => c.id === 'x1');
