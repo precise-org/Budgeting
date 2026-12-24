@@ -3,7 +3,7 @@
  *   ส่วน A  ไฟล์แนบที่ผู้ขอแนบเพื่อให้อีกคนตรวจ / อนุมัติ ต้อง (1) มี * แดงที่ป้ายช่อง / หัวข้อขั้น (2) ปุ่มส่งกดไม่ได้ถ้าไม่มีไฟล์
  *           (3) ข้ามปุ่มที่ล็อกแล้วก็ยังถูกกันตอน submit (ข้อความไทย · ไม่เขียนลงฐานข้อมูล) (4) แนบแล้วปุ่มกดได้
  *           + ไฟล์ที่ "ไม่ใช่" ไฟล์ตรวจอนุมัติ (Import Excel / CSV · Import Asset · โลโก้) ต้องไม่มี *
- *           + จุดที่เจ้าของระบบยังไม่ได้ตัดสิน (ไฟล์ PO ที่จัดซื้อแนบ · ไฟล์ใบเสร็จ / หลักฐานการจ่ายของฟอร์มตัดงบ) บันทึกพฤติกรรมปัจจุบันไว้ — ไม่บังคับ ไม่มี *
+ *           + ไฟล์ PO ที่จัดซื้อแนบ = บังคับ (มี *) · ไฟล์ใบเสร็จ / หลักฐานการจ่ายของฟอร์มตัดงบแบบเก่า = ไม่บังคับ (เจ้าของระบบยังไม่สั่งเปลี่ยน)
  *   ส่วน B  ตารางฟิลด์ (table-driven): ช่องที่ระบบบังคับ = มี * · ช่องไม่บังคับ = ไม่มี * (ทุกฟอร์มที่สำรวจ)
  *   ส่วน C  กวาดทุกหน้า: ช่อง [required] ที่มองเห็นทุกช่องต้องมี * (กันลืมเวลาเพิ่มฟอร์มใหม่)
  *   PGDATABASE=<db> node web_required.js
@@ -137,7 +137,9 @@ function starFnSource() {
     { name: 'เอกสารของคำขอเพิ่มงบ OPEX (changeFiles · เอกสารอนุมัติผู้บริหาร)', role: 'biz', route: '#/change/ch3', lbl: '#submitChange .field:has(#changeFiles) > span:first-child', btn: '#submitChange button[type=submit]', hint: /ไฟล์เอกสารอนุมัติ/, force: /แนบไฟล์เอกสารอนุมัติ/, doc: ['change', 'ch3'], fill: { '#submitChange [name=meetingNo]': 'MD-1', '#submitChange [name=meetingBy]': 'กรรมการ' }, attach: '#changeFiles' },
     { name: 'เอกสารเพิ่มงบตรง (incFileInput)', role: 'ctrl', route: '#/adjust?tab=inc', lbl: '#incBudgetForm .field:has(#incFileInput) > span:first-child', btn: '#incBudgetForm button[type=submit]', hint: /แนบไฟล์/, force: /กรุณาแนบเอกสารประกอบการเพิ่มงบอย่างน้อย 1 ไฟล์/,
       select: { '#incBudgetForm [name=target]': 'ca|cai' }, fill: { '#incBudgetForm [name=amount]': '1000', '#incBudgetForm [name=reason]': 'ทดสอบ' }, attach: '#incFileInput', noReload: true },
-    { name: 'หลักฐานเคลียร์เงินทดรอง (clearForm)', role: 'biz', route: '#/request/rq3', lbl: '#clearForm .field:has([name=files]) > span:first-child', btn: '#clearForm button[type=submit]', hint: /หลักฐาน/, force: /แนบหลักฐานการเคลียร์/, doc: ['request', 'rq3'], fill: { '#clearForm [name=amount]': '4000' }, attach: '#clearForm [name=files]', noReload: true }
+    { name: 'หลักฐานเคลียร์เงินทดรอง (clearForm)', role: 'biz', route: '#/request/rq3', lbl: '#clearForm .field:has([name=files]) > span:first-child', btn: '#clearForm button[type=submit]', hint: /หลักฐาน/, force: /แนบหลักฐานการเคลียร์/, doc: ['request', 'rq3'], fill: { '#clearForm [name=amount]': '4000' }, attach: '#clearForm [name=files]', noReload: true },
+    { name: 'ไฟล์ PO ที่จัดซื้อบันทึก (cutForm)', role: 'pur', route: '#/request/rq2', lbl: '#cutForm .field:has([name=files]) > span:first-child', btn: '#cutForm button[type=submit]', hint: /ไฟล์ PO/, force: /แนบไฟล์ PO/, doc: ['request', 'rq2'],
+      fill: { '#cutForm [name=prNo]': 'PR-T1', '#cutForm [name=poNo]': 'PO-T1' }, attach: '#cutForm [name=files]', noReload: true },
   ];
   for (const a of ATTACH) {
     const s = await open(a.role);
@@ -175,14 +177,14 @@ function starFnSource() {
     await go(a, '#/master/companies');
     ok(!!(await a.p.$('[data-logo-file]')) && (await star(a, '[data-logo-file]')) === false, 'โลโก้บริษัท: ไม่มีดาวแดง');
   }
-  // ---- จุดกำกวม (ยังไม่เปลี่ยนพฤติกรรม — รอเจ้าของระบบตัดสิน): ไฟล์ PO ที่จัดซื้อแนบ · ไฟล์ใบเสร็จ / หลักฐานการจ่ายของฟอร์มตัดงบ
+  // ---- ไฟล์ PO ที่จัดซื้อแนบ = บังคับ (มี *) · ไฟล์ใบเสร็จ / หลักฐานการจ่ายของฟอร์มตัดงบแบบเก่า = ไม่บังคับ (เจ้าของระบบยังไม่สั่งเปลี่ยน)
   {
     const s = await open('pur');
     await go(s, '#/request/rq2');
-    ok(!!(await s.p.$('#cutForm [name=files]')) && (await star(s, '#cutForm [name=files]')) === false, 'ไฟล์ PO (จัดซื้อ): ปัจจุบันไม่บังคับ · ไม่มีดาว (รอเจ้าของระบบตัดสิน)');
+    ok(!!(await s.p.$('#cutForm [name=files]')) && (await star(s, '#cutForm [name=files]')) === true, 'ไฟล์ PO (จัดซื้อ): บังคับแนบ · มีดาวแดง');
     const c = await open('ctrl');
     await go(c, '#/request/rq6');
-    ok(!!(await c.p.$('#cutForm [name=files]')) && (await star(c, '#cutForm [name=files]')) === false, 'ไฟล์ใบเสร็จ / หลักฐานการจ่ายของฟอร์มตัดงบ: ปัจจุบันไม่บังคับ · ไม่มีดาว (รอเจ้าของระบบตัดสิน)');
+    ok(!!(await c.p.$('#cutForm [name=files]')) && (await star(c, '#cutForm [name=files]')) === false, 'ไฟล์ใบเสร็จ / หลักฐานการจ่ายของฟอร์มตัดงบ: ไม่บังคับ · ไม่มีดาว');
   }
 
   // ================= ส่วน B: ตารางฟิลด์ [บทบาท, หน้า, selector, ต้องมีดาว?, (ขั้นตอนก่อนตรวจ)]
@@ -229,7 +231,7 @@ function starFnSource() {
     // ---- เคลียร์เงินทดรอง / ตัดงบ / PO
     ['biz', '#/request/rq3', '#clearForm [name=ref]', F], ['biz', '#/request/rq3', '#clearForm [name=date]', T], ['biz', '#/request/rq3', '#clearForm [name=amount]', T], ['biz', '#/request/rq3', '#clearForm [name=note]', F], ['biz', '#/request/rq3', '#clearForm [name=files]', T],
     ['pur', '#/request/rq8', '#cutForm [name=inst]', T],
-    ['pur', '#/request/rq2', '#cutForm [name=prNo]', T], ['pur', '#/request/rq2', '#cutForm [name=poNo]', T], ['pur', '#/request/rq2', '#cutForm [name=date]', T], ['pur', '#/request/rq2', '#cutForm [name=amount]', T], ['pur', '#/request/rq2', '#cutForm [name=note]', F],
+    ['pur', '#/request/rq2', '#cutForm [name=prNo]', T], ['pur', '#/request/rq2', '#cutForm [name=poNo]', T], ['pur', '#/request/rq2', '#cutForm [name=date]', T], ['pur', '#/request/rq2', '#cutForm [name=amount]', T], ['pur', '#/request/rq2', '#cutForm [name=note]', F], ['pur', '#/request/rq2', '#cutForm [name=files]', T],
     ['ctrl', '#/request/rq6', '#cutForm [name=ref]', F], ['ctrl', '#/request/rq6', '#cutForm [name=date]', T], ['ctrl', '#/request/rq6', '#cutForm [name=amount]', T], ['ctrl', '#/request/rq6', '#cutForm [name=asset]', F], ['ctrl', '#/request/rq6', '#cutForm [name=expense]', F],
     // ---- คำขอเพิ่มงบ / ปรับปรุงงบ
     ['biz', '#/change/new/ca', '#changeForm [name=reason]', T], ['biz', '#/change/new/ca', '#changeForm [name=chAmount]', T],

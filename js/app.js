@@ -6261,7 +6261,7 @@
         (isPo || r.type !== 'CAPEX' || clearByBusiness ? '' : '<div class="row"><label class="field"><span>Asset (บัญชี — ไม่บังคับ)</span><input name="asset" type="number" min="0" step="0.01" class="right"></label>' +
           '<label class="field"><span>Expenses (บัญชี — ไม่บังคับ)</span><input name="expense" type="number" min="0" step="0.01" class="right"></label></div>') +
         '<label class="field"><span>หมายเหตุ (จำเป็นถ้ายอดรวมเกินที่ขอ)</span><input name="note"></label>' +
-        '<div class="field"><span>แนบไฟล์ ' + (isPo ? 'PO' : 'ใบเสร็จ / หลักฐานการจ่าย') + '</span><input type="file" name="files" accept="application/pdf,image/png,image/jpeg" multiple></div>' +
+        '<div class="field' + (isPo ? ' req' : '') + '" data-file-field><span>แนบไฟล์ ' + (isPo ? 'PO' : 'ใบเสร็จ / หลักฐานการจ่าย') + '</span><input type="file" name="files" accept="application/pdf,image/png,image/jpeg" multiple></div>' +
         (isPo ? '<p class="muted small-note">บันทึกแล้วระบบตัดงบตามยอดนี้ แต่<strong>ยังไม่ปิดยอด</strong> — บันทึก PO เพิ่มได้ (ก่อนปิดยอด)' + (ins.length ? ' · ยอด PO ตั้งต้นเป็นยอดตามแผนของงวดที่เลือก แก้ได้ถ้า PO จริงต่างจากแผน' : '') + ' · ปิดยอดที่ฟอร์ม "ขั้นที่ 2" ด้านล่าง</p>' : '') +
         '<div class="actions"><button class="btn primary" type="submit">' + (CUT_CLOSES[kind] ? 'บันทึกและปิดยอด' : 'บันทึก') + '</button></div></form>';
     }
@@ -6393,6 +6393,9 @@
         cf.dataset.edit = c.id;
         f.prNo.value = c.prNo || ''; f.poNo.value = c.poNo || ''; f.date.value = c.date || ''; f.amount.value = c.amount; f.note.value = c.note || '';
         if (f.inst) f.inst.value = c.inst || '';
+        // แก้ PO เดิมที่มีไฟล์แนบอยู่แล้ว: แนบใหม่เฉพาะเมื่ออยากเพิ่ม (ไม่บังคับซ้ำ จึงเอาดอกจันออก)
+        const ff = cf.querySelector('[data-file-field]');
+        if (ff && cf.dataset.kind === 'po') ff.classList.toggle('req', !(c.attachments || []).length);
         cf.querySelector('h3').textContent = 'แก้ไข ' + cutRef(c);
         cf.querySelector('button[type=submit]').textContent = 'บันทึกการแก้ไข';
         if (!cf.querySelector('[data-cut-edit-cancel]')) cf.querySelector('.actions').insertAdjacentHTML('beforeend', '<button type="button" class="btn" data-cut-edit-cancel>ยกเลิกการแก้ไข</button>');
@@ -6416,6 +6419,7 @@
         if (f.inst && !(inst > 0)) { alert('กรุณาเลือก "งวดที่" ของ PO นี้'); return; }
         if (!(amount > 0)) { alert('จำนวนเงินต้องมากกว่า 0'); return; }
         const editing = cf.dataset.edit ? (r.cuts || []).find((x) => x.id === cf.dataset.edit) : null;
+        if (kind === 'po' && !f.files.files.length && !(editing && (editing.attachments || []).length)) { alert('กรุณาแนบไฟล์ PO อย่างน้อย 1 ไฟล์'); return; }
         if (editing) {
           const others = round2(cutTotal(r) - editing.amount);
           const capMsg = budgetCapIssue(r, r.status === 'closed' ? round2(others + amount) : Math.max(Number(r.amount || 0), round2(others + amount)));
@@ -9363,6 +9367,7 @@
         const amt = Number(e.amount.value || 0);
         return [e.prNo && !filled(e.prNo) && 'เลขที่ PR', e.poNo && !filled(e.poNo) && 'เลขที่ PO', e.inst && !filled(e.inst) && 'งวดที่', !filled(e.date) && 'วันที่',
           // แก้ PO เดิม: ไม่นับยอดเดิมของรายการที่กำลังแก้
+          f.dataset.kind === 'po' && !e.files.files.length && !(((r.cuts || []).find((x) => x.id === f.dataset.edit) || {}).attachments || []).length && 'ไฟล์ PO (แนบไฟล์)',
           !(amt > 0) && 'ยอดเงิน', amt > 0 && round2(cutTotal(r) - ((r.cuts || []).find((x) => x.id === f.dataset.edit) || { amount: 0 }).amount + amt) > r.amount + 0.005 && !filled(e.note) && 'หมายเหตุ (ยอดรวมเกินที่ขอ)'];
       } }]);
     }

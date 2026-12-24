@@ -11,6 +11,7 @@ const path = require('path');
 const { chromium } = require('playwright');
 const { startFake } = require('./fake-supabase');
 const PAGE = 'file://' + path.resolve(__dirname, '../../index.html');
+const PNG = { name: 'PO-test.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') };
 let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL', m); } };
 
 /** ทำงานในหน้าเว็บ: ช่องนี้มี * แดงที่ป้ายหรือไม่ */
@@ -87,7 +88,11 @@ function starFnSource() {
     if (o.amount != null) await s.p.fill('#cutForm [name=amount]', String(o.amount));
     if (o.note) await s.p.fill('#cutForm [name=note]', o.note);
   };
-  const savePo = async (s) => { await s.p.click('#cutForm button[type=submit]'); await s.p.waitForTimeout(1400); };
+  // ไฟล์ PO บังคับแนบ (มี *): ถ้าช่องไฟล์ยังมี * และยังไม่แนบ ให้แนบให้ก่อนกดบันทึก (ส่วนที่ทดสอบการบังคับแนบแยกไว้ด้านล่าง)
+  const savePo = async (s) => {
+    const need = await s.p.$eval('#cutForm [name=files]', (e) => e.closest('.field').classList.contains('req') && !e.files.length);
+    if (need) await s.p.setInputFiles('#cutForm [name=files]', PNG);
+    await s.p.click('#cutForm button[type=submit]'); await s.p.waitForTimeout(1400); };
   const forceClose = async (s) => { // ข้ามปุ่มที่ล็อกไว้ แล้วส่งฟอร์มปิดยอด → ข้อความที่ระบบแจ้ง
     s.dialogs.length = 0;
     await s.p.evaluate(() => document.getElementById('closeForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
@@ -107,8 +112,18 @@ function starFnSource() {
   ok(/PO อย่างน้อย 1 รายการ/.test(await forceClose(pur)) && (await doc('qa')).status === 'approved', 'ยังไม่มี PO: ข้ามปุ่มแล้วส่ง → ถูกกัน (ไม่ปิดยอด)');
   ok((await pur.p.inputValue('#cutForm [name=amount]')).replace(/,/g, '') === '10000', 'ยอด PO ตั้งต้น = ยอดที่ขอทั้งหมด (จ่ายครั้งเดียว)');
   await fillPo(pur, { pr: 'PR-A1', po: 'PO-A1', amount: 4000 });
+  // ไฟล์ PO บังคับแนบ: มี * แดง · ยังไม่แนบ = ปุ่มล็อก + บอกว่าขาดไฟล์ PO · ข้ามปุ่มแล้วส่ง = ถูกกัน · แนบแล้ว = กดได้
+  ok(await star(pur, '#cutForm [name=files]') === true, 'ช่อง "แนบไฟล์ PO" มี * แดง');
+  ok(await dis(pur, '#cutForm button[type=submit]') === true && /ไฟล์ PO/.test(await txt(pur, '#cutForm .guard-hint')), 'ยังไม่แนบไฟล์ PO: ปุ่มบันทึกล็อก + บอกว่าขาดไฟล์ PO: ' + await txt(pur, '#cutForm .guard-hint'));
+  pur.dialogs.length = 0;
+  await pur.p.evaluate(() => document.getElementById('cutForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  await pur.p.waitForTimeout(700);
+  ok(/แนบไฟล์ PO/.test(pur.dialogs.join('|')) && (await doc('qa')).cuts.length === 0, 'ข้ามปุ่มแล้วส่งโดยไม่แนบไฟล์ PO → ถูกกัน: ' + pur.dialogs.join('|'));
+  await pur.p.setInputFiles('#cutForm [name=files]', PNG);
+  ok(await dis(pur, '#cutForm button[type=submit]') === false, 'แนบไฟล์ PO แล้ว: ปุ่มบันทึกกดได้');
   await savePo(pur);
   let d = await doc('qa');
+  ok(d.cuts.length === 1 && (d.cuts[0].attachments || []).length === 1, 'PO ใบแรกเก็บไฟล์แนบ 1 ไฟล์');
   ok(d.status === 'approved' && !d.closed && d.cuts.length === 1 && d.cuts[0].amount === 4000 && d.cuts[0].kind === 'po' && d.cuts[0].inst === undefined, 'PO ใบแรก 4,000: ตัดงบแล้วแต่ยังไม่ปิดยอด · ไม่มี inst: ' + JSON.stringify(d.cuts.map((c) => c.amount)) + ' ' + d.status);
   ok(/ยังไม่ปิดยอด/.test(await txt(pur, '.alert.success') || ''), 'ข้อความแจ้งหลังบันทึก: ยังไม่ปิดยอด');
   ok((await pur.p.inputValue('#cutForm [name=amount]')).replace(/,/g, '') === '6000', 'หลังลง PO แรก ยอดตั้งต้นของใบถัดไป = ยอดที่เหลือ 6,000');
@@ -123,6 +138,7 @@ function starFnSource() {
   // แก้ไข / ลบ PO ของตัวเองก่อนปิดยอด
   ok((await pur.p.$$('[data-cut-edit]')).length === 2 && (await pur.p.$$('[data-cut-del]')).length === 2, 'มีปุ่มแก้ไข / ลบ ทุก PO ของตัวเอง');
   await pur.p.click('[data-cut-edit="' + d.cuts[1].id + '"]');
+  ok(await star(pur, '#cutForm [name=files]') === false && await dis(pur, '#cutForm button[type=submit]') === false, 'แก้ PO ที่มีไฟล์อยู่แล้ว: ไม่ต้องแนบซ้ำ (ไม่มี * · กดบันทึกได้)');
   await pur.p.fill('#cutForm [name=amount]', '3500');
   await savePo(pur);
   d = await doc('qa');

@@ -207,7 +207,6 @@ fs.mkdirSync(OUT, { recursive: true });
 
   // 108 บันทึก PO ใบแรกจริง → ตัดงบแล้ว แต่ยังไม่ปิดยอด
   await p.fill('#cutForm [name=amount]', '60000');
-  await p.setInputFiles('#cutForm [name=files]', []); // ภาพถัดไปไม่แนบไฟล์ เพื่อให้ตาราง PO อ่านง่าย
   await p.click('#cutForm button[type=submit]'); await p.waitForTimeout(2200);
   await tag('shotFlash', () => document.querySelector('main .alert.success'));
   await tag('shotStatus', () => document.querySelector('.detail-head h1 .badge'));
@@ -219,6 +218,7 @@ fs.mkdirSync(OUT, { recursive: true });
   await cutCard();
   await p.fill('#cutForm [name=prNo]', 'PR-2569-0103'); await p.fill('#cutForm [name=poNo]', 'PO-2569-0092');
   await p.fill('#cutForm [name=amount]', '45000');
+  await p.setInputFiles('#cutForm [name=files]', { name: 'PO-2569-0092.png', mimeType: 'image/png', buffer: PNG }); // ไฟล์ PO บังคับแนบ
   await p.click('#cutForm button[type=submit]'); await p.waitForTimeout(2200);
   await wide(true); await cutCard();
   await tag('shotSummary', () => document.querySelector('#shotCutCard .cut-summary')); await tag('shotStep', () => document.querySelector('#shotCutCard > .cut-step'));
@@ -273,6 +273,7 @@ fs.mkdirSync(OUT, { recursive: true });
   // 112 เลือกงวด → ยอด PO ตั้งต้นเป็นยอดตามแผน
   await p.fill('#cutForm [name=prNo]', 'PR-2569-0102'); await p.fill('#cutForm [name=poNo]', 'PO-2569-0090');
   await p.selectOption('#cutForm [name=inst]', '1');
+  await p.setInputFiles('#cutForm [name=files]', { name: 'PO-2569-0090.png', mimeType: 'image/png', buffer: PNG }); // ไฟล์ PO บังคับแนบ
   await tagField('shotF_amount', '#cutForm [name=amount]');
   await p.evaluate(() => { document.activeElement && document.activeElement.blur(); });
   await p.waitForTimeout(300);
@@ -291,6 +292,7 @@ fs.mkdirSync(OUT, { recursive: true });
   // ลง PO งวดที่ 2 แล้วปิดยอด
   await p.fill('#cutForm [name=prNo]', 'PR-2569-0102'); await p.fill('#cutForm [name=poNo]', 'PO-2569-0093');
   await p.selectOption('#cutForm [name=inst]', '2'); await p.fill('#cutForm [name=amount]', '145000');
+  await p.setInputFiles('#cutForm [name=files]', { name: 'PO-2569-0093.png', mimeType: 'image/png', buffer: PNG });
   await p.click('#cutForm button[type=submit]'); await p.waitForTimeout(2200);
   await p.click('#closeForm button[type=submit]'); await p.waitForTimeout(2200);
   // 116 ปิดยอดใบแบ่งงวดแล้ว (เปิดหน้าใหม่ก่อน ให้แถบแจ้งผลหายไป ตำแหน่งกรอบจะได้ไม่เลื่อน)
