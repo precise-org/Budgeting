@@ -153,7 +153,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   ok(aImgs >= 8 && aBad.length === 0, 'ภาพหมวดธุรการ ' + aImgs + ' ภาพ โหลดได้ทุกภาพ (เสีย: ' + aBad.join(',') + ')');
   ok(/ทำแทนโดย/.test(aText) && /ส่งหลักฐานให้ผู้คุมงบตรวจ/.test(aText) && /วาง Plan Cashflow/.test(aText) && /ไม่ได้/.test(aText) && /จัดการ Item ย่อย/.test(aText) && !/ลง Item ของงบรวม/.test(aText), 'หมวดธุรการบอกทำแทนโดย · เคลียร์เงินทดรอง · Plan Cashflow · สิ่งที่ทำไม่ได้');
   // หมวดผู้คุมงบ / จัดซื้อ / บัญชี / Admin: จำนวนหัวข้อ · ภาพโหลดได้ · alt ครบ · เลขภาพเรียง · ไม่มี [[ ค้าง
-  const ROLE_EXPECT = { controller: [13, 28, /ตรวจผ่าน/, /ปิดงบ/], purchasing: [3, 8, /PR \/ PO/, /บันทึก/], accountant: [4, 8, /GL Code/, /ส่งออก/], admin: [7, 15, /บทบาทและสิทธิ์/, /รีเซ็ตรหัสผ่าน/] };
+  const ROLE_EXPECT = { controller: [13, 28, /ตรวจผ่าน/, /ปิดงบ/], purchasing: [5, 16, /PR \/ PO/, /บันทึก/], accountant: [4, 8, /GL Code/, /ส่งออก/], admin: [7, 15, /บทบาทและสิทธิ์/, /รีเซ็ตรหัสผ่าน/] };
   for (const [k, [nTopics, minImgs, re1, re2]] of Object.entries(ROLE_EXPECT)) {
     await pop.evaluate((x) => { location.hash = '#/' + x + '/0'; }, k); await pop.waitForTimeout(250);
     const n = await pop.$$eval('#nav a.sub', (a) => a.length);

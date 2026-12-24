@@ -169,7 +169,7 @@
   };
   /** ประเภทการเบิกใช้งบ (CAPEX) และจังหวะที่ตัดงบจริง */
   const USE_TYPES = {
-    prpo: { label: 'ซื้อโดยเปิด PR / PO', short: 'PR/PO', cut: 'ตัดงบเมื่อจัดซื้อบันทึก PO (ตามยอด PO) แล้วปิดยอดทันที ส่วนต่างคืนเข้างบ', who: 'จัดซื้อ' },
+    prpo: { label: 'ซื้อโดยเปิด PR / PO', short: 'PR/PO', cut: 'ตัดงบเมื่อจัดซื้อบันทึก PO (ตามยอด PO · บันทึกได้หลายรายการ) แล้วจัดซื้อกดปิดยอด ส่วนต่างคืนเข้างบ', who: 'จัดซื้อ' },
     advance: { label: 'Advance (เงินทดรอง)', short: 'Advance', cut: 'ผู้คุมงบอนุมัติ = จ่ายเงินทดรอง · Business / ธุรการส่งหลักฐานเคลียร์ → ผู้คุมงบตรวจแล้วตัดงบตามยอดที่แจ้ง', who: 'Business / ธุรการ (ส่งหลักฐาน) · ผู้คุมงบ (ตรวจ + ตัดงบ)' },
     reimburse: { label: 'พนักงานสำรองจ่าย', short: 'สำรองจ่าย', cut: 'ตัดงบทันทีเมื่อผู้คุมงบตรวจผ่าน (ปิดยอดอัตโนมัติ)', who: 'ผู้คุมงบ (อัตโนมัติ)' },
     direct: { label: 'จ่ายตรงให้ Supplier', short: 'จ่ายตรง', cut: 'ตัดงบทันทีเมื่อผู้คุมงบตรวจผ่าน (ปิดยอดอัตโนมัติ)', who: 'ผู้คุมงบ (อัตโนมัติ)', hint: 'ค่าแรง · จ้างเหมา · จ่ายรายวัน · ค่าน้ำมัน · Stock' }
@@ -1419,8 +1419,27 @@
       ') — ต้องเคลียร์ / ปิดยอดใบที่จองไว้ หรือขอเพิ่มงบ / โยกงบก่อน' : '';
   }
   const hasPO = (r) => (r.cuts || []).some((c) => c.kind === 'po');
-  /** จัดซื้อต้องบันทึก PO */
+  /** จัดซื้อต้องบันทึก PO (ยังไม่มี PO สักรายการ) */
   const needsPO = (r) => r.status === 'approved' && r.useType === 'prpo' && !hasPO(r);
+  /** PR/PO ที่บันทึก PO แล้ว (ตัดงบตามยอด PO แล้ว) แต่ยังไม่ปิดยอด — รอจัดซื้อกดปิดยอด (บันทึก PO เพิ่มได้จนกว่าจะปิดยอด) */
+  const needsPoClose = (r) => r.status === 'approved' && r.useType === 'prpo' && hasPO(r);
+  /** PR/PO แบ่งจ่ายเป็นงวด: สถานะการลงยอด PO รายงวด [{ no, pct, note, plan (ยอดตามแผน), amount (ยอด PO ที่ลงแล้ว), n (จำนวน PO) }] · แบบจ่ายครั้งเดียว / ประเภทอื่น = [] */
+  function poInstStatus(r) {
+    if (r.useType !== 'prpo' || !isInstallments(r)) return [];
+    const amts = planAmounts(r.amount, r.paymentPlan.installments.map((x) => x.pct));
+    return r.paymentPlan.installments.map((x, i) => {
+      const cs = (r.cuts || []).filter((c) => c.kind === 'po' && Number(c.inst) === i + 1);
+      return { no: i + 1, pct: x.pct, note: x.note || '', plan: amts[i], amount: round2(cs.reduce((s, c) => s + Number(c.amount || 0), 0)), n: cs.length };
+    });
+  }
+  /** สิ่งที่ยังขาดก่อนปิดยอด PR/PO (ว่าง = ปิดได้): ต้องมี PO อย่างน้อย 1 รายการ · แบ่งงวด = ทุกงวดต้องมี PO อย่างน้อย 1 รายการ
+   *  (PO ที่บันทึกก่อนมีช่อง "งวดที่" ไม่มี inst — ไม่บังคับรายงวด เพราะระบุงวดย้อนหลังไม่ได้) */
+  function poCloseMissing(r) {
+    if (!hasPO(r)) return ['PO อย่างน้อย 1 รายการ'];
+    if ((r.cuts || []).some((c) => c.kind === 'po' && c.inst == null)) return [];
+    const miss = poInstStatus(r).filter((x) => !x.n);
+    return miss.length ? ['PO ของงวดที่ ' + miss.map((x) => x.no).join(', ')] : [];
+  }
   /** ผู้คุมงบต้องบันทึกการตัดงบหรือปิดยอด */
   /** ใบเงินทดรอง (กฎตัดงบใหม่ cutRule 2) ที่ผู้คุมงบอนุมัติ = จ่ายเงินทดรองแล้ว และยังไม่ปิดยอด */
   const isAdvOpen = (r) => r.status === 'approved' && r.cutRule === 2 && r.useType === 'advance';
@@ -1429,8 +1448,8 @@
   const needsClear = (r) => isAdvOpen(r) && clearStatus(r) !== 'pending';
   /** รอผู้คุมงบตรวจหลักฐานเคลียร์ที่ Business ส่งมา (ตรวจผ่าน = ตัดงบ + ปิดยอด) */
   const needsClearReview = (r) => isAdvOpen(r) && clearStatus(r) === 'pending';
-  /** ผู้คุมงบต้องบันทึกการตัดงบหรือปิดยอด (เฉพาะใบกฎเก่า + PR/PO ที่จัดซื้อออก PO แล้วรอผู้คุมงบยืนยัน) */
-  const needsCut = (r) => r.status === 'approved' && !needsPO(r) && !isAdvOpen(r);
+  /** ผู้คุมงบต้องบันทึกการตัดงบหรือปิดยอด (เฉพาะใบกฎเก่าที่ตกค้าง — PR/PO กฎใหม่ จัดซื้อปิดยอดเองที่แท็บรอออก PO / ปิดยอด) */
+  const needsCut = (r) => r.status === 'approved' && !needsPO(r) && !isAdvOpen(r) && !(r.useType === 'prpo' && r.cutRule === 2);
   /** ผู้ขอ (Business) หรือธุรการในบริษัทที่มีสิทธิ์ */
   const isRequesterOrProxy = (r) => { const b = budgetById(r.budgetId); return r.requesterId === me().id || (!!b && b.ownerId === me().id) || proxyOf(b); };
   /** ข้อความสถานะของเอกสาร */
@@ -2768,7 +2787,7 @@
       evidence += '<form id="submitBudget" data-id="' + b.id + '" data-memo="' + (am ? esc(am.no) : '') + '"><ol class="open-steps">' +
         '<li class="' + (am ? 'done' : 'current') + '"><strong>1. ทำ Memo ขออนุมัติงบ OPEX (ใส่รายละเอียด)</strong>' + (am ? '<span>เลขที่ ' + esc(am.no) + '</span>' : '') +
           '<div class="actions"><a class="btn small' + (am ? '' : ' primary') + '" href="#/budget/' + b.id + '/memo">' + (am ? 'แก้ไข Memo' : 'ทำ Memo') + '</a>' + (am ? '<a class="btn small" href="#/budget/' + b.id + '/memo?view=1">ฉบับพิมพ์ / บันทึก PDF</a>' : '') + '</div></li>' +
-        '<li class="' + (am && !afiles.length ? 'current' : am ? 'done' : '') + '"><strong>2. พิมพ์ให้ผู้อนุมัติเซ็น แล้วแนบไฟล์ Memo ที่เซ็นแล้ว (PDF หรือรูปภาพ)</strong>' +
+        '<li class="' + (am && !afiles.length ? 'current' : am ? 'done' : '') + '"><strong>2. พิมพ์ให้ผู้อนุมัติเซ็น แล้วแนบไฟล์ Memo ที่เซ็นแล้ว (PDF หรือรูปภาพ) <span class="req-mark">*</span></strong>' +
           (am ? '<div class="field">' + attachList(afiles, { del: true, empty: 'ยังไม่ได้แนบ Memo ที่เซ็นแล้ว' }) +
             '<label class="btn small file-btn">+ แนบ Memo ที่เซ็นแล้ว<input type="file" id="budgetFiles" accept="application/pdf,image/png,image/jpeg" multiple hidden></label></div>' : '') + '</li>' +
         '<li class="' + (am && afiles.length ? 'current' : '') + '"><strong>3. ส่งให้ผู้คุมงบตรวจสอบ</strong>' +
@@ -3109,7 +3128,7 @@
       h += '<ol class="open-steps">' +
         '<li class="' + (m ? 'done' : 'current') + '"><strong>1. กรอก Memo ขอดำเนินการใช้งบ</strong>' + (m ? '<span>เลขที่ ' + esc(m.no) + '</span>' : '') +
           '<div class="actions"><a class="btn small' + (m ? '' : ' primary') + '" href="#/budget/' + b.id + '/memo">' + (m ? 'แก้ไข Memo' : 'ทำ Memo') + '</a>' + (m ? '<a class="btn small" href="#/budget/' + b.id + '/memo?view=1">ฉบับพิมพ์ / บันทึก PDF</a>' : '') + '</div></li>' +
-        '<li class="' + (m && !files.length ? 'current' : m ? 'done' : '') + '"><strong>2. พิมพ์ให้ผู้บริหารเซ็น แล้วแนบไฟล์ที่เซ็นแล้ว</strong>' +
+        '<li class="' + (m && !files.length ? 'current' : m ? 'done' : '') + '"><strong>2. พิมพ์ให้ผู้บริหารเซ็น แล้วแนบไฟล์ที่เซ็นแล้ว <span class="req-mark">*</span></strong>' +
           (m ? '<div id="openMemoFiles" data-id="' + b.id + '">' + attachList(files, { del: true, empty: 'ยังไม่ได้แนบ Memo ที่เซ็นแล้ว' }) +
             '<label class="btn small file-btn">+ แนบ Memo ที่เซ็นแล้ว<input type="file" id="openMemoFile" accept="application/pdf,image/png,image/jpeg" multiple hidden></label></div>' : '') + '</li>' +
         '<li class="' + (m && files.length ? 'current' : '') + '"><strong>3. ส่งให้ผู้คุมงบตรวจ Memo และยืนยันขอดำเนินการใช้งบ</strong>' +
@@ -3189,7 +3208,8 @@
     const send = document.getElementById('submitOpenMemo');
     if (send) send.addEventListener('click', () => {
       const b = budgetById(send.dataset.id);
-      if (!canOpenBudget(b) || !(b.openMemo.files || []).length) return;
+      if (!canOpenBudget(b)) return;
+      if (!(b.openMemo.files || []).length) { alert('กรุณาแนบไฟล์ Memo ที่ผู้บริหารเซ็นแล้วก่อนส่งให้ผู้คุมงบ'); return; }
       const members = groupMembers(b);
       const notReady = cfNotReady(members);
       if (notReady.length) { alert('วาง Plan Cashflow ให้ครบวงเงินงบก่อนส่ง Memo: ' + notReady.map((x) => x.code).join(', ')); return; }
@@ -3253,6 +3273,7 @@
     const opex = b.type === 'CBS';
     const M = openMemoModel(b);
     const d = memoDocOf(M);
+    const rq = edit ? ' <span class="req-mark">*</span>' : ''; // โหมดกรอก: ช่องที่ระบบบังคับก่อนบันทึก (ไม่ขึ้นในฉบับพิมพ์)
     const text = (v) => esc(v || '').replace(/\n/g, '<br>');
     const paras = (v) => String(v || '').split(/\n\s*\n/).map((p) => '<p>' + text(p.trim()) + '</p>').join('');
     const inp = (k, ph, cls) => (edit ? '<input class="mf' + (cls ? ' ' + cls : '') + '" name="md_' + k + '" value="' + esc(d[k]) + '" placeholder="' + esc(ph || '') + '" aria-label="' + esc(ph || k) + '">' : text(d[k]));
@@ -3272,14 +3293,14 @@
     return '<article class="doc memo-doc' + (edit ? ' memo-edit' : '') + '">' +
       memoLetterhead(b.company) +
       '<table class="memo-head"><tbody>' +
-      '<tr><td><div class="mh-row"><span class="lbl">เรียน</span><div class="mh-val">' + (edit ? area('to', 2, 'ชื่อ (ตำแหน่ง) และบริษัท — บรรทัดละรายการ') : String(d.to || '').split('\n').map(esc).join('<br>')) + '</div></div></td>' +
+      '<tr><td><div class="mh-row"><span class="lbl">เรียน' + rq + '</span><div class="mh-val">' + (edit ? area('to', 2, 'ชื่อ (ตำแหน่ง) และบริษัท — บรรทัดละรายการ') : String(d.to || '').split('\n').map(esc).join('<br>')) + '</div></div></td>' +
       '<td class="memo-date"><div class="mh-row"><span class="lbl lbl-s">วันที่</span><div class="mh-val">' + inp('date', 'วันที่', 'mf-date') + '</div></div>' +
         '<div class="mh-row"><span class="lbl lbl-s">เลขที่</span><div class="mh-val">' + esc((b[memoKeyOf(b)] || {}).no || '........') + '</div></div>' +
         '<div class="mh-row mh-sub"><span class="lbl lbl-s">รหัสงบ</span><div class="mh-val">' + esc(groupMembers(groupLead(b)).map((x) => x.code).join(', ')) + '</div></div></td></tr>' +
-      '<tr><td colspan="2"><div class="mh-row"><span class="lbl">เรื่อง</span><div class="mh-val">' + inp('subject', 'เรื่อง') + '</div></div></td></tr>' +
+      '<tr><td colspan="2"><div class="mh-row"><span class="lbl">เรื่อง' + rq + '</span><div class="mh-val">' + inp('subject', 'เรื่อง') + '</div></div></td></tr>' +
       '<tr><td colspan="2"><div class="mh-row"><span class="lbl">เอกสารแนบ</span><div class="mh-val">' + (edit ? area('ref', 1, 'เอกสารที่แนบประกอบ เช่น งบประมาณลงทุน (CAPEX) ประจำปี') : text(d.ref)) + '</div></div></td></tr>' +
       '</tbody></table>' +
-      '<h2 class="memo-h">1. เรื่องสืบเนื่อง</h2>' +
+      '<h2 class="memo-h">1. เรื่องสืบเนื่อง' + rq + '</h2>' +
       (edit ? area('background', 6, 'ที่มาของงบและกรอบวงเงินที่ได้รับจัดสรร') : '<div class="memo-text">' + paras(d.background) + '</div>') +
       '<h2 class="memo-h">2. เรื่องเพื่อพิจารณา</h2>' +
       (edit ? area('consider', 3, 'ความประสงค์ในการขอดำเนินการใช้งบ') : '<div class="memo-text">' + paras(d.consider) + '</div>') +
@@ -3303,7 +3324,7 @@
       '<div class="memo-signoff"><div>ขอแสดงความนับถือ</div><div class="memo-sig-line"></div>' +
       '<div>(' + inp('signerName', 'ชื่อผู้ลงนามเสนอ', 'mf-center') + ')</div><div>' + inp('signerTitle', 'ตำแหน่ง', 'mf-center') + '</div></div>' +
       signTable('reviewers', 'ทบทวน และให้ความเห็นชอบ') +
-      signTable('approvers', 'ผู้พิจารณาอนุมัติ') +
+      signTable('approvers', 'ผู้พิจารณาอนุมัติ' + rq) +
       (edit ? '' : '<p class="note no-print">' + (opex ? 'เมื่อผู้อนุมัติลงนามแล้ว ให้สแกน / ถ่ายรูป แนบในหน้างบ (หัวข้อหลักฐานการอนุมัติ) แล้วส่งให้ผู้คุมงบตรวจสอบ' : 'เมื่อผู้บริหารลงนามแล้ว ให้สแกน / ถ่ายรูป แนบในหน้างบ (ขอดำเนินการใช้งบครั้งแรก) แล้วส่งให้ผู้คุมงบตรวจ') + '</p>') +
       '</article>';
   }
@@ -3357,7 +3378,7 @@
       (b.type === 'CAPEX' ? 'ทำ Memo ขอดำเนินการใช้งบ' : 'ส่งให้ผู้คุมงบยืนยัน') + (redo && b.returnReason ? ' · ผู้คุมงบส่งกลับ: ' + esc(b.returnReason) : '') + '</div></div></div>' +
       '<div id="formError"></div>' +
       '<form id="bdForm" data-id="' + b.id + '" data-total="' + total + '"><section class="card form-section"><div class="table-wrap"><table class="edit-table"><thead><tr>' +
-      '<th style="width:9rem">รหัสรายการ' + (b.type === 'CBS' ? ' (ไม่มีจุด เช่น 1, 2)' : '') + '</th><th>ชื่อรายการ</th><th class="num" style="width:12rem">วงเงิน (รวม VAT)</th><th style="width:3rem"></th></tr></thead>' +
+      '<th class="req" style="width:9rem">รหัสรายการ' + (b.type === 'CBS' ? ' (ไม่มีจุด เช่น 1, 2)' : '') + '</th><th class="req">ชื่อรายการ</th><th class="num req" style="width:12rem">วงเงิน (รวม VAT)</th><th style="width:3rem"></th></tr></thead>' +
       '<tbody id="bdRows">' + startRows + '</tbody></table></div>' +
       '<button type="button" class="link-add" id="bdAdd">+ เพิ่มรายการ</button><p id="bdSum" class="muted"></p></section>' +
       '<div class="actions"><button class="btn primary" type="submit">บันทึกรายการ</button><a class="btn" data-back href="#/budget/' + b.id + '">ยกเลิก</a></div></form>';
@@ -3944,12 +3965,12 @@
       (left > 0.005 ? '<div class="alert warn" id="closeLeftNote">ยังเหลืองบ <strong>' + money(left) + '</strong> บาท — ปิดงบได้โดยระบุเหตุผล ยอดที่เหลือจะค้างอยู่เท่าเดิม (ไม่โอนคืน / ไม่ตัดทิ้ง)</div>' : '') + '<div class="form-grid"><label class="field full' + (left > 0.005 ? ' req' : '') + '"><span>เหตุผลการปิดงบ' + (left > 0.005 ? '' : ' (ไม่บังคับ)') + '</span>' +
         '<textarea name="closeNote" rows="3" placeholder="' + (left > 0.005 ? 'เช่น จบโครงการแล้ว งบที่เหลือไม่ได้ใช้' : 'หมายเหตุการปิดงบ') + '">' + esc(b.closeNote || '') + '</textarea></label></div></section>' +
       '<section class="card form-section"><div class="section-head"><div><h2 class="section-title">รายละเอียด Asset ที่ลงทุน</h2>' +
-        '<div class="muted section-hint">สรุปว่างบนี้ลงทุนไปกับอะไรบ้าง · รหัส Asset ห้ามซ้ำ · เพิ่มทีละแถว หรือ Import จากไฟล์ Excel / CSV</div></div>' +
+        '<div class="muted section-hint">สรุปว่างบนี้ลงทุนไปกับอะไรบ้าง (ไม่ต้องมี Asset ก็ปิดงบได้ — แต่ถ้าเพิ่มแถวแล้วต้องกรอกครบทั้ง 3 ช่อง) · รหัส Asset ห้ามซ้ำ · เพิ่มทีละแถว หรือ Import จากไฟล์ Excel / CSV</div></div>' +
         '<div class="actions"><button type="button" class="btn" id="assetAdd">+ เพิ่ม Asset</button>' +
         '<label class="btn file-btn" id="assetFileBtn">Import Asset (Excel / CSV)<input type="file" id="assetFile" accept=".xlsx,.csv" hidden></label>' +
         '<button type="button" class="btn" id="assetTemplate">ไฟล์ตัวอย่าง (.xlsx)</button></div></div>' +
         '<div id="assetImportMsg"></div>' +
-        '<div class="table-wrap"><table class="edit-table"><thead><tr><th style="width:11rem">รหัส Asset</th><th style="min-width:14rem">ชื่อ Asset</th><th class="num" style="width:10rem">จำนวนเงิน (บาท)</th><th style="width:4rem"></th></tr></thead>' +
+        '<div class="table-wrap"><table class="edit-table"><thead><tr><th class="req" style="width:11rem">รหัส Asset</th><th class="req" style="min-width:14rem">ชื่อ Asset</th><th class="num req" style="width:10rem">จำนวนเงิน (บาท)</th><th style="width:4rem"></th></tr></thead>' +
         '<tbody id="assetBody">' + assets.map(assetRow).join('') + '</tbody>' +
         '<tfoot><tr><td colspan="2"><strong>รวม Asset <span data-asset-count>0</span> รายการ</strong></td><td class="num"><strong data-asset-total>0.00</strong></td><td></td></tr></tfoot></table></div>' +
         '<p class="muted small-note" id="assetCompare"></p></section>' +
@@ -4067,7 +4088,7 @@
         '<div class="section-head"><div><h2 class="section-title">' + esc(m.code + ' ' + m.name) + '</h2>' +
         '<div class="muted section-hint">วงเงิน Item หลัก <strong>' + money(itemTotal(m)) + '</strong> บาท · จัดสรรให้ Item ย่อยแล้ว <strong data-alloc>0.00</strong> · ยังไม่จัดสรร <strong data-free>0.00</strong></div></div>' +
         '<button type="button" class="btn" data-add-sub="' + esc(m.id) + '">+ เพิ่ม Item ย่อย</button></div>' +
-        '<div class="table-wrap"><table class="edit-table"><thead><tr><th style="width:8.5rem">รหัส</th><th style="min-width:12rem">รายการ</th><th style="width:6rem">จำนวน</th><th style="width:5.5rem">หน่วย</th>' +
+        '<div class="table-wrap"><table class="edit-table"><thead><tr><th class="req" style="width:8.5rem">รหัส</th><th class="req" style="min-width:12rem">รายการ</th><th style="width:6rem">จำนวน</th><th style="width:5.5rem">หน่วย</th>' +
         '<th class="num" style="width:9rem">วงเงินก่อน VAT</th><th style="width:4rem">VAT 7%</th><th style="width:7rem">GL Code <small class="muted">(ไม่บังคับ)</small></th><th style="width:8rem"></th></tr></thead>' +
         '<tbody>' + subs.map((x) => subItemRow(b, x, itemInUse(b, x))).join('') + '</tbody></table></div>' +
         '</section>';
@@ -5517,10 +5538,10 @@
   function itemGroup(b, existing, key, rows) {
     const capex = b.type === 'CAPEX';
     const pick = b.structure === 'project'
-      ? '<div class="group-pick"><input name="lnCat" class="group-title" value="' + esc(key.category || '') + '" aria-label="ชื่อรายการ" placeholder="พิมพ์ชื่อรายการ เช่น งานติดตั้งระบบไฟ" autocomplete="off">' +
+      ? '<div class="group-pick"><input name="lnCat" class="group-title" value="' + esc(key.category || '') + '" aria-label="ชื่อรายการ" placeholder="พิมพ์ชื่อรายการ เช่น งานติดตั้งระบบไฟ" autocomplete="off"><span class="req-mark" aria-hidden="true">*</span>' +
         '</div>'
-      : '<div class="select-wrap"><select name="lnItem" aria-label="' + (capex ? 'รายการย่อย (Item No.)' : 'รายการต้นทุน (Item)') + '"><option value="">— เลือก Item —</option>' +
-        itemOptions(b, existing, key.itemId || '', false) + '</select></div>';
+      : '<div class="req-wrap"><div class="select-wrap"><select name="lnItem" aria-label="' + (capex ? 'รายการย่อย (Item No.)' : 'รายการต้นทุน (Item)') + '"><option value="">— เลือก Item —</option>' +
+        itemOptions(b, existing, key.itemId || '', false) + '</select></div><span class="req-mark" aria-hidden="true">*</span></div>';
     return '<div class="item-group">' +
       '<div class="item-group-head">' + pick +
       '<button type="button" class="group-del" data-remove-group title="ลบรายการนี้" aria-label="ลบรายการนี้">' + ICON_TRASH + '</button></div>' +
@@ -5656,7 +5677,7 @@
       opt2('installments', 'แบ่งจ่ายเป็นงวด', 'กำหนด % ของแต่ละงวด รวมต้องได้ 100%') + '</div>' +
       '<div id="planBox"' + (mode === 'installments' ? '' : ' hidden') + '>' +
       '<div class="table-wrap"><table class="edit-table lines-table plan-table"><thead><tr><th style="width:3.5rem">งวด</th>' +
-      '<th class="num" style="width:9rem">% ของยอดรวม</th><th class="num" style="width:10rem">ยอดโดยประมาณ</th><th>เงื่อนไขของงวด</th><th style="width:3rem"></th></tr></thead>' +
+      '<th class="num req" style="width:9rem">% ของยอดรวม</th><th class="num" style="width:10rem">ยอดโดยประมาณ</th><th>เงื่อนไขของงวด</th><th style="width:3rem"></th></tr></thead>' +
       '<tbody id="planRows">' + rows.map(planRow).join('') + '</tbody>' +
       '<tfoot><tr><td class="right"><strong>รวม</strong></td><td class="num" id="planPctSum">0%</td><td class="num" id="planAmtSum">0.00</td>' +
       '<td><div class="plan-tools"><button type="button" class="btn small" id="addPlan">+ เพิ่มงวด</button><span class="muted">แบบสำเร็จรูป:</span>' +
@@ -6044,7 +6065,7 @@
           '<td class="nowrap">' + esc(userName(r.requesterId)) + '</td>' +
           '<td class="num">' + money(r.amount) +
           ((r.status === 'approved' || r.status === 'closed') ? '<div class="muted">ตัดงบ ' + money(cutTotal(r)) + '</div>' : '') + '</td>' +
-          '<td>' + badge(r.status, statusText(r)) + (needsPO(r) ? '<div class="muted">รอจัดซื้อออก PO</div>' : '') +
+          '<td>' + badge(r.status, statusText(r)) + (needsPO(r) ? '<div class="muted">รอจัดซื้อออก PO</div>' : needsPoClose(r) ? '<div class="muted">บันทึก PO แล้ว · รอปิดยอด</div>' : '') +
           '</td>' +
           '<td class="nowrap">' + (!r.docNo ? '-' : r.status === 'cancelled' ? '<s>' + esc(r.docNo) + '</s> <span class="muted">(ยกเลิก)</span>'
             : '<a href="#/doc/' + r.id + '">' + esc(r.docNo) + '</a>') + '</td></tr>';
@@ -6114,8 +6135,8 @@
 
   const CUT_KIND = { po: 'ใบสั่งซื้อ (PO)', clear: 'เคลียร์เงินทดรอง', reimburse: 'จ่ายคืนพนักงาน', payment: 'จ่ายเงิน Supplier' };
   const CUT_FOR_TYPE = { prpo: 'po', advance: 'clear', reimburse: 'reimburse', direct: 'payment' };
-  /** ประเภทที่บันทึกครั้งเดียวแล้วปิดยอดทันที (ยอดจริงชัดเจนจากใบเสร็จ / PO) */
-  const CUT_CLOSES = { clear: true, reimburse: true, po: true }; // PO: จัดซื้อบันทึก PO ใบแรก → ตัดงบตามยอด PO และปิดยอดทันที (ส่วนต่างคืนเข้างบ)
+  /** ประเภทที่บันทึกครั้งเดียวแล้วปิดยอดทันที (ยอดจริงชัดเจนจากใบเสร็จ) · PO ไม่อยู่ในนี้: จัดซื้อบันทึก PO ได้หลายรายการ (ตัดงบตามยอดที่ลง ยังไม่ปิดยอด) แล้วกด "ปิดยอด" แยกต่างหาก */
+  const CUT_CLOSES = { clear: true, reimburse: true };
   const cutPerm = (r) => (r.useType === 'prpo' ? 'po.record' : 'cut.record');
 
   /** ส่วนหลักฐานเคลียร์เงินทดรอง (กฎใหม่): สถานะ + ข้อมูลที่ Business แจ้ง + ฟอร์มส่ง / ปุ่มตรวจของผู้คุมงบ */
@@ -6153,7 +6174,8 @@
         '<label class="field"><span>วันที่เคลียร์</span><input name="date" type="date" required value="' + esc(v.date || today()) + '"></label>' +
         '<label class="field"><span>ยอดใช้จริงตามใบเสร็จ (รวม VAT)</span><input name="amount" type="number" min="0.01" step="0.01" class="right" required value="' + (v.amount || '') + '"></label></div>' +
         '<label class="field"><span>หมายเหตุ (จำเป็นถ้ายอดเกินที่ขอ)</span><input name="note" value="' + esc(v.note || '') + '"></label>' +
-        '<div class="field"><span>แนบหลักฐาน ใบเสร็จ / ใบกำกับภาษี (จำเป็น)</span><input type="file" name="files" accept="application/pdf,image/png,image/jpeg" multiple></div>' +
+        // ส่งครั้งแรก = บังคับแนบ (มี *) · ส่งใหม่หลังถูกส่งกลับ ไฟล์เดิมยังใช้ได้ จึงแนบใหม่เฉพาะเมื่อต้องการเปลี่ยน
+        '<div class="field' + (cl && (cl.attachments || []).length ? '' : ' req') + '"><span>แนบหลักฐาน ใบเสร็จ / ใบกำกับภาษี</span><input type="file" name="files" accept="application/pdf,image/png,image/jpeg" multiple></div>' +
         (cl && (cl.attachments || []).length ? '<p class="muted small-note">ไฟล์เดิมที่แนบไว้ยังอยู่ — แนบเพิ่มได้ ถ้าต้องการเปลี่ยนไฟล์ให้ส่งไฟล์ใหม่ทับ (ไฟล์ใหม่จะใช้แทนไฟล์เดิมทั้งหมด)</p>' : '') +
         '<div class="actions"><button class="btn primary" type="submit">' + (st === 'returned' ? 'ส่งหลักฐานใหม่ให้ผู้คุมงบตรวจ' : 'ส่งหลักฐานให้ผู้คุมงบตรวจ') + '</button></div></form>';
     }
@@ -6175,6 +6197,22 @@
       '<div><span>ตัดงบแล้ว</span><strong>' + money(cut) + '</strong></div>' +
       '<div><span>' + (closed ? 'คืนเข้างบ' : 'ยังจองไว้') + '</span><strong>' + money(closed ? r.closed.returned : Math.max(0, round2(r.amount - cut))) + '</strong></div></div>';
     if (cut > r.amount) html += '<div class="alert warn">ยอดจริงเกินที่ขอ ' + money(round2(cut - r.amount)) + ' บาท</div>';
+    // PR/PO: บันทึก PO หลายรายการได้ (ตัดงบตามยอดที่ลง ยังไม่ปิดยอด) แล้วปิดยอดแยกต่างหาก · แบ่งจ่ายเป็นงวด = ตารางสถานะการลงยอดรายงวด
+    const ins = poInstStatus(r);
+    const poN = (r.cuts || []).filter((c) => c.kind === 'po').length;
+    if (t === 'prpo' && !closed && poN) {
+      html += '<p class="cut-step">บันทึก PO แล้ว ' + poN + ' รายการ (ตัดงบแล้ว ' + money(cut) + ' บาท) — ยังบันทึก PO เพิ่มได้ · เมื่อบันทึกครบแล้วให้กด "ปิดยอด" ด้านล่าง (ปิดแล้วบันทึกเพิ่มไม่ได้)</p>';
+    }
+    if (ins.length) {
+      const sum = (k) => round2(ins.reduce((x, i) => x + i[k], 0));
+      html += '<p class="muted small-note" style="margin:0 0 var(--s-2)"><strong>สถานะการลงยอด PO รายงวด</strong> — แบ่งจ่าย ' + ins.length + ' งวด · ปิดยอดได้เมื่อทุกงวดมี PO อย่างน้อย 1 รายการ</p>' +
+        '<div class="table-wrap"><table id="instStatus"><thead><tr><th>งวดที่</th><th class="num">%</th><th class="num">ยอดตามแผน</th><th class="num">ยอด PO ที่ลงแล้ว</th><th>สถานะ</th></tr></thead><tbody>' +
+        ins.map((x) => '<tr><td class="nowrap">งวดที่ ' + x.no + (x.note ? '<div class="muted">' + esc(x.note) + '</div>' : '') + '</td><td class="num">' + x.pct + '%</td><td class="num">' + money(x.plan) + '</td>' +
+          '<td class="num">' + (x.n ? money(x.amount) + '<div class="muted">' + x.n + ' รายการ</div>' : '-') + '</td>' +
+          '<td>' + (x.n ? badge('approved', 'ลงแล้ว') : badge('pending', 'ยังไม่ลง')) + '</td></tr>').join('') +
+        '</tbody><tfoot><tr><td><strong>รวม</strong></td><td class="num">' + round2(ins.reduce((x, i) => x + Number(i.pct || 0), 0)) + '%</td><td class="num">' + money(sum('plan')) + '</td><td class="num">' + money(sum('amount')) + '</td>' +
+        '<td>ลงแล้ว ' + ins.filter((x) => x.n).length + ' / ' + ins.length + ' งวด</td></tr></tfoot></table></div>';
+    }
 
     if (t === 'advance') {
       if (r.advance) {
@@ -6196,6 +6234,7 @@
       const anyOwn = r.cuts.some(ownPo);
       html += '<div class="table-wrap"><table><thead><tr><th>วันที่</th><th>รายการ</th><th>เลขที่อ้างอิง</th><th class="num">ยอด (รวม VAT)</th><th>ไฟล์</th><th>ผู้บันทึก</th>' + (anyOwn ? '<th></th>' : '') + '</tr></thead><tbody>' +
         r.cuts.map((c) => '<tr><td class="nowrap">' + fmtDay(c.date) + '</td><td>' + esc(CUT_KIND[c.kind] || c.kind) +
+          (c.kind === 'po' && c.inst ? '<div class="muted">งวดที่ ' + esc(c.inst) + '</div>' : '') +
           (c.asset || c.expense ? '<div class="muted">Asset ' + money(c.asset || 0) + ' · Expense ' + money(c.expense || 0) + '</div>' : '') +
           (c.note ? '<div class="muted">' + esc(c.note) + '</div>' : '') + '</td>' +
           '<td>' + (c.prNo ? 'PR ' + esc(c.prNo) + '<br>' : '') + (c.poNo ? 'PO ' + esc(c.poNo) : esc(c.ref || '-')) + '</td>' +
@@ -6210,22 +6249,30 @@
     if (canCut) {
       const isPo = kind === 'po';
       const left = Math.max(0, round2(r.amount - cut));
-      const title = { po: 'บันทึก PR / PO (ตัดงบตามยอด PO)', clear: 'ขั้นที่ 2: เคลียร์เงินทดรอง (ตัดงบตามใบเสร็จและปิดยอด)', reimburse: 'จ่ายคืนพนักงาน (ตัดงบตามใบเสร็จและปิดยอด)', payment: 'บันทึกการจ่ายเงิน Supplier' }[kind];
+      const title = { po: 'ขั้นที่ 1: บันทึก PR / PO (ตัดงบตามยอด PO · ยังไม่ปิดยอด)', clear: 'ขั้นที่ 2: เคลียร์เงินทดรอง (ตัดงบตามใบเสร็จและปิดยอด)', reimburse: 'จ่ายคืนพนักงาน (ตัดงบตามใบเสร็จและปิดยอด)', payment: 'บันทึกการจ่ายเงิน Supplier' }[kind];
       html += '<form id="cutForm" class="cut-form" data-id="' + r.id + '" data-kind="' + kind + '"><h3>' + title + '</h3><div class="row">' +
-        (isPo ? '<label class="field"><span>เลขที่ PR</span><input name="prNo" required></label><label class="field"><span>เลขที่ PO</span><input name="poNo" required></label>'
+        (isPo ? '<label class="field"><span>เลขที่ PR</span><input name="prNo" required></label><label class="field"><span>เลขที่ PO</span><input name="poNo" required></label>' +
+          (ins.length ? '<label class="field"><span>งวดที่</span><div class="select-wrap"><select name="inst" required><option value="">— เลือกงวด —</option>' +
+            ins.map((x) => '<option value="' + x.no + '" data-plan="' + x.plan + '">งวดที่ ' + x.no + ' · ' + x.pct + '% · ' + money(x.plan) + ' บาท' + (x.n ? ' (ลงแล้ว)' : '') + '</option>').join('') + '</select></div></label>' : '')
           : '<label class="field"><span>เลขที่ใบเสร็จ / ใบแจ้งหนี้</span><input name="ref"></label>') +
         '<label class="field"><span>' + (isPo ? 'วันที่ PO' : 'วันที่จ่าย') + '</span><input name="date" type="date" required value="' + today() + '"></label>' +
         '<label class="field"><span>' + (isPo ? 'ยอด PO (รวม VAT)' : kind === 'clear' ? 'ยอดใช้จริงตามใบเสร็จ' : 'ยอดจ่าย (รวม VAT)') + '</span>' +
-        '<input name="amount" type="number" min="0.01" step="0.01" class="right" required value="' + (left || '') + '"></label></div>' +
+        '<input name="amount" type="number" min="0.01" step="0.01" class="right" required value="' + (ins.length ? '' : left || '') + '"></label></div>' +
         (isPo || r.type !== 'CAPEX' || clearByBusiness ? '' : '<div class="row"><label class="field"><span>Asset (บัญชี — ไม่บังคับ)</span><input name="asset" type="number" min="0" step="0.01" class="right"></label>' +
           '<label class="field"><span>Expenses (บัญชี — ไม่บังคับ)</span><input name="expense" type="number" min="0" step="0.01" class="right"></label></div>') +
         '<label class="field"><span>หมายเหตุ (จำเป็นถ้ายอดรวมเกินที่ขอ)</span><input name="note"></label>' +
         '<div class="field"><span>แนบไฟล์ ' + (isPo ? 'PO' : 'ใบเสร็จ / หลักฐานการจ่าย') + '</span><input type="file" name="files" accept="application/pdf,image/png,image/jpeg" multiple></div>' +
+        (isPo ? '<p class="muted small-note">บันทึกแล้วระบบตัดงบตามยอดนี้ แต่<strong>ยังไม่ปิดยอด</strong> — บันทึก PO เพิ่มได้ (ก่อนปิดยอด)' + (ins.length ? ' · ยอด PO ตั้งต้นเป็นยอดตามแผนของงวดที่เลือก แก้ได้ถ้า PO จริงต่างจากแผน' : '') + ' · ปิดยอดที่ฟอร์ม "ขั้นที่ 2" ด้านล่าง</p>' : '') +
         '<div class="actions"><button class="btn primary" type="submit">' + (CUT_CLOSES[kind] ? 'บันทึกและปิดยอด' : 'บันทึก') + '</button></div></form>';
     }
-    if (!closed && cut > 0 && !CUT_CLOSES[kind] && (can(cutPerm(r)) || can('cut.record'))) {
-      html += '<form id="closeForm" class="cut-form" data-id="' + r.id + '"><h3>ยืนยันยอดจริงและปิดยอด</h3>' +
-        '<p class="muted small-note">ปิดแล้วจะคืนส่วนต่าง ' + money(Math.max(0, round2(r.amount - cut))) + ' บาทเข้างบ และบันทึกการตัดงบเพิ่มไม่ได้อีก</p>' +
+    if (!closed && (cut > 0 || t === 'prpo') && !CUT_CLOSES[kind] && (can(cutPerm(r)) || can('cut.record'))) {
+      const poMiss = t === 'prpo' ? poCloseMissing(r) : [];
+      html += '<form id="closeForm" class="cut-form" data-id="' + r.id + '"><h3>' + (t === 'prpo' ? 'ขั้นที่ 2: ' : '') + 'ยืนยันยอดจริงและปิดยอด</h3>' +
+        '<p class="muted small-note">' + (t === 'prpo'
+          ? (cut ? 'ปิดแล้วจะคืนส่วนต่าง ' + money(Math.max(0, round2(r.amount - cut))) + ' บาทเข้างบ และบันทึก PO เพิ่มไม่ได้อีก' : 'ปิดแล้วบันทึก PO เพิ่มไม่ได้อีก') +
+            ' · ปิดยอดได้เมื่อมี PO อย่างน้อย 1 รายการ' + (ins.length ? ' และทุกงวดมี PO อย่างน้อย 1 รายการ' : '')
+          : 'ปิดแล้วจะคืนส่วนต่าง ' + money(Math.max(0, round2(r.amount - cut))) + ' บาทเข้างบ และบันทึกการตัดงบเพิ่มไม่ได้อีก') + '</p>' +
+        (poMiss.length ? '<p class="cut-step">ยังปิดยอดไม่ได้ — ยังขาด ' + esc(poMiss.join(' · ')) + '</p>' : '') +
         '<label class="field"><span>หมายเหตุ (จำเป็นถ้ายอดจริงเกินที่ขอ)</span><input name="note"></label>' +
         '<div class="actions"><button class="btn ok" type="submit">ปิดยอด</button></div></form>';
     }
@@ -6345,6 +6392,7 @@
         const f = cf.elements;
         cf.dataset.edit = c.id;
         f.prNo.value = c.prNo || ''; f.poNo.value = c.poNo || ''; f.date.value = c.date || ''; f.amount.value = c.amount; f.note.value = c.note || '';
+        if (f.inst) f.inst.value = c.inst || '';
         cf.querySelector('h3').textContent = 'แก้ไข ' + cutRef(c);
         cf.querySelector('button[type=submit]').textContent = 'บันทึกการแก้ไข';
         if (!cf.querySelector('[data-cut-edit-cancel]')) cf.querySelector('.actions').insertAdjacentHTML('beforeend', '<button type="button" class="btn" data-cut-edit-cancel>ยกเลิกการแก้ไข</button>');
@@ -6352,6 +6400,11 @@
         f.amount.dispatchEvent(new Event('input', { bubbles: true })); // ให้ตัวตรวจช่องที่ขาดคำนวณใหม่
         cf.scrollIntoView({ block: 'center' }); f.poNo.focus();
       }));
+      // แบ่งจ่ายเป็นงวด: เลือกงวดแล้วใส่ยอด PO ตั้งต้นเป็นยอดตามแผนของงวดนั้น (แก้ได้) — ตอนแก้รายการเดิมไม่ทับยอดที่กรอกไว้
+      if (cf.elements.inst) cf.elements.inst.addEventListener('change', (e) => {
+        const o = e.target.selectedOptions[0];
+        if (o && o.dataset.plan && !cf.dataset.edit) { cf.elements.amount.value = o.dataset.plan; cf.elements.amount.dispatchEvent(new Event('input', { bubbles: true })); }
+      });
       cf.addEventListener('submit', async (e) => {
         e.preventDefault();
         const r = requestById(cf.dataset.id);
@@ -6359,6 +6412,8 @@
         const kind = cf.dataset.kind;
         const amount = round2(f.amount.value);
         const note = f.note.value.trim();
+        const inst = f.inst ? Number(f.inst.value) : 0;
+        if (f.inst && !(inst > 0)) { alert('กรุณาเลือก "งวดที่" ของ PO นี้'); return; }
         if (!(amount > 0)) { alert('จำนวนเงินต้องมากกว่า 0'); return; }
         const editing = cf.dataset.edit ? (r.cuts || []).find((x) => x.id === cf.dataset.edit) : null;
         if (editing) {
@@ -6370,7 +6425,7 @@
           if (f.files.files.length && !files.length) return;
           const before = cutRef(editing) + ' ' + money(editing.amount);
           const next = Object.assign({}, editing, { prNo: f.prNo.value.trim(), poNo: f.poNo.value.trim(), date: f.date.value, amount, note,
-            attachments: (editing.attachments || []).concat(files), editedAt: new Date().toISOString() });
+            attachments: (editing.attachments || []).concat(files), editedAt: new Date().toISOString() }, f.inst ? { inst } : {});
           r.cuts = r.cuts.map((x) => (x === editing ? next : x));
           r.poNo = r.cuts.filter((x) => x.kind === 'po').map((x) => x.poNo).join(', ');
           addEvent(r, 'แก้ไข' + CUT_KIND.po, before + ' → ' + cutRef(next) + ' ' + money(amount) + ' บาท');
@@ -6391,14 +6446,15 @@
         const files = await readFiles(f.files, kind);
         if (f.files.files.length && !files.length) return;
         const c = { id: nextId('x'), kind, date: f.date.value, amount, note, by: me().id, at: new Date().toISOString(), attachments: files, asset, expense };
-        if (kind === 'po') Object.assign(c, { prNo: f.prNo.value.trim(), poNo: f.poNo.value.trim() });
+        if (kind === 'po') Object.assign(c, { prNo: f.prNo.value.trim(), poNo: f.poNo.value.trim() }, f.inst ? { inst } : {});
         else c.ref = f.ref.value.trim();
         r.cuts = (r.cuts || []).concat(c);
         if (kind === 'po') r.poNo = r.cuts.filter((x) => x.kind === 'po').map((x) => x.poNo).join(', ');
-        addEvent(r, 'บันทึก' + CUT_KIND[kind], money(amount) + ' บาท' + (c.poNo ? ' · PO ' + c.poNo : c.ref ? ' · ' + c.ref : ''));
+        addEvent(r, 'บันทึก' + CUT_KIND[kind], money(amount) + ' บาท' + (c.poNo ? ' · PO ' + c.poNo : c.ref ? ' · ' + c.ref : '') + (c.inst ? ' · งวดที่ ' + c.inst : ''));
         if (CUT_CLOSES[kind]) closeRequest(r, note);
         if (!save()) return;
-        setFlash('success', 'บันทึก' + CUT_KIND[kind] + ' ' + money(amount) + ' บาทแล้ว' + (CUT_CLOSES[kind] ? ' และปิดยอดเรียบร้อย' : ''));
+        setFlash('success', 'บันทึก' + CUT_KIND[kind] + ' ' + money(amount) + ' บาทแล้ว' + (CUT_CLOSES[kind] ? ' และปิดยอดเรียบร้อย'
+          : kind === 'po' ? ' — ตัดงบแล้ว แต่ยังไม่ปิดยอด (บันทึก PO เพิ่มได้ · เมื่อครบแล้วกด "ปิดยอด")' : ''));
         go('#/request/' + r.id);
       });
     }
@@ -6408,8 +6464,10 @@
         e.preventDefault();
         const r = requestById(cl.dataset.id);
         const note = cl.elements.note.value.trim();
+        const miss = r.useType === 'prpo' ? poCloseMissing(r) : [];
+        if (miss.length) { alert('ปิดยอดไม่ได้ — ยังขาด ' + miss.join(' · ')); return; }
         if (cutTotal(r) > r.amount + 0.005 && !note) { alert('ยอดจริงเกินที่ขอ — กรุณาระบุหมายเหตุ'); return; }
-        if (!confirm('ยืนยันยอดจริง ' + money(cutTotal(r)) + ' บาท และปิดยอด?')) return;
+        if (!confirm('ยืนยันยอดจริง ' + money(cutTotal(r)) + ' บาท และปิดยอด?' + (r.useType === 'prpo' ? '\nปิดแล้วบันทึก PO เพิ่มไม่ได้อีก' : ''))) return;
         closeRequest(r, note);
         save();
         setFlash('success', 'ปิดยอด ' + (r.docNo || r.no) + ' แล้ว' + (r.closed.returned ? ' คืน ' + money(r.closed.returned) + ' บาทเข้างบ' : ''));
@@ -6793,6 +6851,7 @@
   function memoHtml(b, r, edit) {
     const M = memoModel(b, r);
     const d = memoDocOf(M);
+    const rq = edit ? ' <span class="req-mark">*</span>' : ''; // โหมดกรอก: ช่องที่ระบบบังคับก่อนบันทึก (ไม่ขึ้นในฉบับพิมพ์)
     const text = (v) => esc(v || '').replace(/\n/g, '<br>');
     const paras = (v) => String(v || '').split(/\n\s*\n/).map((p) => '<p>' + text(p.trim()) + '</p>').join('');
     const inp = (k, ph, cls) => (edit ? '<input class="mf' + (cls ? ' ' + cls : '') + '" name="md_' + k + '" value="' + esc(d[k]) + '" placeholder="' + esc(ph || '') + '" aria-label="' + esc(ph || k) + '">' : text(d[k]));
@@ -6816,17 +6875,17 @@
     return '<article class="doc memo-doc' + (edit ? ' memo-edit' : '') + '">' +
       memoLetterhead(b.company) +
       '<table class="memo-head"><tbody>' +
-      '<tr><td><div class="mh-row"><span class="lbl">เรียน</span><div class="mh-val">' +
+      '<tr><td><div class="mh-row"><span class="lbl">เรียน' + rq + '</span><div class="mh-val">' +
         (edit ? area('to', 2, 'ชื่อ (ตำแหน่ง) และบริษัท — บรรทัดละรายการ') : toLines.map(esc).join('<br>')) + '</div></div></td>' +
       '<td class="memo-date"><div class="mh-row"><span class="lbl lbl-s">วันที่</span><div class="mh-val">' + inp('date', 'วันที่', 'mf-date') + '</div></div>' +
         '<div class="mh-row"><span class="lbl lbl-s">เลขที่</span><div class="mh-val">' + esc((r.memo || {}).no || '........') + '</div></div>' +
         '<div class="mh-row mh-sub"><span class="lbl lbl-s">คำขอ</span><div class="mh-val">' + esc(r.no) + '</div></div></td></tr>' +
-      '<tr><td colspan="2"><div class="mh-row"><span class="lbl">เรื่อง</span><div class="mh-val">' + inp('subject', 'เรื่อง') + '</div></div></td></tr>' +
+      '<tr><td colspan="2"><div class="mh-row"><span class="lbl">เรื่อง' + rq + '</span><div class="mh-val">' + inp('subject', 'เรื่อง') + '</div></div></td></tr>' +
       '<tr><td colspan="2"><div class="mh-row"><span class="lbl">สำเนาถึง</span><div class="mh-val">' + inp('cc', 'ผู้รับสำเนา (คั่นด้วย ,)') + '</div></div></td></tr>' +
       '<tr><td colspan="2"><div class="mh-row"><span class="lbl">อ้างอิง</span><div class="mh-val">' + (edit ? area('ref', 1, 'มติ / เอกสารอนุมัติที่อ้างอิง') : text(d.ref)) + '</div></div></td></tr>' +
       '</tbody></table>' +
 
-      '<h2 class="memo-h">1. เรื่องสืบเนื่อง</h2>' +
+      '<h2 class="memo-h">1. เรื่องสืบเนื่อง' + rq + '</h2>' +
       (edit ? area('background', 9, 'ที่มา เหตุผลความจำเป็น และกรอบวงเงินที่ได้รับอนุมัติ') : '<div class="memo-text">' + paras(d.background) + '</div>') +
 
       '<h2 class="memo-h">2. เรื่องเพื่อพิจารณาลงนาม</h2>' +
@@ -6851,7 +6910,7 @@
       '<div>(' + inp('signerName', 'ชื่อผู้ลงนามเสนอ', 'mf-center') + ')</div><div>' + inp('signerTitle', 'ตำแหน่ง', 'mf-center') + '</div></div>' +
 
       signTable('reviewers', 'ทบทวน และให้ความเห็นชอบ') +
-      signTable('approvers', 'ผู้พิจารณาอนุมัติ') +
+      signTable('approvers', 'ผู้พิจารณาอนุมัติ' + rq) +
       (edit ? '' : '<p class="note no-print">เมื่อผู้บริหารลงนามแล้ว ให้สแกน / ถ่ายรูป แนบในคำขอเบิกใช้งบ พร้อมชื่อผู้บริหารที่ลงนาม ก่อนส่งให้ผู้คุมงบตรวจสอบ</p>') +
       '</article>';
   }
@@ -6985,7 +7044,7 @@
       '<br><span class="stamp">ผู้คุมงบตรวจสอบแล้ว</span>' + (r.status === 'closed' ? '<br><span class="stamp">ปิดยอดแล้ว</span>' : '') + '</div></header>';
     const poCuts = (r.cuts || []).filter((c) => c.kind === 'po');
     const poText = r.useType !== 'prpo' ? '- (ไม่ต้องออก PO)' : poCuts.length
-      ? poCuts.map((c) => esc((c.prNo ? 'PR ' + c.prNo + ' / ' : '') + 'PO ' + c.poNo) + ' · ' + money(c.amount) + ' บาท').join('<br>') : 'รอจัดซื้อออก PO';
+      ? poCuts.map((c) => esc((c.inst ? 'งวดที่ ' + c.inst + ' · ' : '') + (c.prNo ? 'PR ' + c.prNo + ' / ' : '') + 'PO ' + c.poNo) + ' · ' + money(c.amount) + ' บาท').join('<br>') : 'รอจัดซื้อออก PO';
 
     const info = '<div class="section"><table><tbody>' +
       tr('รหัสโครงการ (Project No.)', esc(b.code + ' ' + b.name)) +
@@ -7585,7 +7644,7 @@
     const sections = MASTER_SECTIONS.filter((sec) => sec.key === key).map((sec) => ('<section class="card form-section"><div class="section-head"><div><h2 class="section-title">' + sec.title +
       '</h2><div class="muted section-hint">' + sec.hint + '</div></div></div>' +
       '<form class="master-form" data-key="' + sec.key + '"><div class="table-wrap"><table class="edit-table" data-searchable="always" data-search-placeholder="ค้นหา' + esc(sec.title) + '"><thead><tr>' +
-      sec.cols.map((c) => '<th>' + c.label + '</th>').join('') + '<th></th></tr></thead><tbody>' +
+      sec.cols.map((c, i) => '<th' + (i === 0 ? ' class="req"' : '') + '>' + c.label + '</th>').join('') + '<th></th></tr></thead><tbody>' +
       db.master[sec.key].map((it) => masterRow(sec, it, false)).join('') + '</tbody></table></div>' +
       '<template>' + masterRow(sec, {}, true) + '</template>' +
       '<div class="actions"><button type="button" class="btn" data-m-add>+ เพิ่ม</button><button class="btn primary" type="submit">บันทึก' + sec.title + '</button></div></form></section>')).join('');
@@ -7806,7 +7865,7 @@
           '<td class="center"><input type="checkbox" data-role="' + esc(r.key) + '" data-perm="' + p.key + '"' + (r.permissions.includes(p.key) || locked(r, p.key) ? ' checked' : '') +
           (locked(r, p.key) ? ' disabled title="Admin ต้องมีสิทธิ์นี้เสมอ"' : '') + ' aria-label="' + esc(r.name + ': ' + p.label) + '"></td>').join('') + '</tr>').join('')).join('') +
       '</tbody></table></div>';
-    const details = '<div class="table-wrap"><table class="edit-table"><thead><tr><th>รหัส</th><th>ชื่อบทบาท</th><th>คำอธิบาย</th><th>ผู้ใช้</th><th></th></tr></thead><tbody>' +
+    const details = '<div class="table-wrap"><table class="edit-table"><thead><tr><th>รหัส</th><th class="req">ชื่อบทบาท</th><th>คำอธิบาย</th><th>ผู้ใช้</th><th></th></tr></thead><tbody>' +
       roles.map((r) => '<tr data-rkey="' + esc(r.key) + '"><td class="nowrap">' + esc(r.key) + (r.isSystem ? '<div class="muted">บทบาทตั้งต้น</div>' : '') + '</td>' +
         '<td><input data-r="name" value="' + esc(r.name) + '" aria-label="ชื่อบทบาท"></td><td><input data-r="description" value="' + esc(r.description) + '" aria-label="คำอธิบาย"></td>' +
         '<td class="num">' + r.users + '</td><td>' + (r.isSystem ? '' : '<button type="button" class="btn small bad" data-r-del title="' + (r.users ? 'ลบไม่ได้ — ยังมีผู้ใช้' : 'ลบบทบาท') + '"' + (r.users ? ' disabled' : '') + '>ลบ</button>') + '</td></tr>').join('') + '</tbody></table></div>';
@@ -7879,8 +7938,8 @@
   function changeLineRow(b, l) {
     const amt = '<td><input name="chAmount" type="number" min="0" step="0.01" class="right" value="' + esc(l.amount || '0.00') + '" aria-label="ขอเพิ่ม"></td>';
     if (l.itemId === 'new') {
-      return '<tr data-new><td><input type="hidden" name="chItem" value="new"><div class="new-item"><input name="chCode" placeholder="รหัสรายการใหม่" aria-label="รหัสรายการใหม่" value="' + esc(l.code || '') +
-        '"><input name="chName" placeholder="ชื่อรายการใหม่" aria-label="ชื่อรายการใหม่" value="' + esc(l.name || '') + '"></div></td><td class="num">-</td>' + amt +
+      return '<tr data-new><td><input type="hidden" name="chItem" value="new"><div class="new-item"><div class="req-wrap"><input name="chCode" placeholder="รหัสรายการใหม่" aria-label="รหัสรายการใหม่" value="' + esc(l.code || '') +
+        '"><span class="req-mark" aria-hidden="true">*</span></div><div class="req-wrap"><input name="chName" placeholder="ชื่อรายการใหม่" aria-label="ชื่อรายการใหม่" value="' + esc(l.name || '') + '"><span class="req-mark" aria-hidden="true">*</span></div></div></td><td class="num">-</td>' + amt +
         '<td><button type="button" class="btn small bad" data-remove-ch title="ลบรายการ" aria-label="ลบรายการ">' + ICO.close + '</button></td></tr>';
     }
     const it = itemById(b, l.itemId);
@@ -7912,7 +7971,7 @@
       '<label class="field"><span>เหตุผลที่ขอเพิ่มงบ</span><textarea name="reason" rows="3" required>' + esc(c ? c.reason : '') + '</textarea></label>' +
       (isProject
         ? '<label class="field"><span>ขอเพิ่มวงเงินรวมทั้งโครงการ (รวม VAT)</span><input name="projAdd" type="number" min="0.01" step="0.01" class="right" required value="' + esc(c ? c.lines[0].amount : '') + '"></label>'
-        : '<div class="table-wrap"><table class="edit-table"><thead><tr><th>รายการ</th><th class="num" style="width:10rem">งบปัจจุบัน</th><th class="num" style="width:12rem">ขอเพิ่ม (รวม VAT)</th><th style="width:3rem"></th></tr></thead>' +
+        : '<div class="table-wrap"><table class="edit-table"><thead><tr><th>รายการ</th><th class="num" style="width:10rem">งบปัจจุบัน</th><th class="num req" style="width:12rem">ขอเพิ่ม (รวม VAT)</th><th style="width:3rem"></th></tr></thead>' +
           '<tbody id="chRows">' + lines.map((l) => changeLineRow(b, l)).join('') + '</tbody></table></div>' +
           '<template id="chTpl">' + changeLineRow(b, { itemId: 'new' }) + '</template>' +
           '<div class="actions table-actions"><button type="button" class="btn small" id="addCh">+ เพิ่มรายการ</button><span class="muted">รวมขอเพิ่ม <strong id="chTotal">0.00</strong> บาท</span></div>') +
@@ -8323,7 +8382,7 @@
     const incInput = document.getElementById('incFileInput');
     if (incInput) {
       const showInc = () => { document.getElementById('incFiles').innerHTML = attachList(incFiles, { del: true, empty: 'ยังไม่มีไฟล์แนบ' }); };
-      incInput.addEventListener('change', async (e) => { incFiles = incFiles.concat(await readFiles(e.target, 'increase')); e.target.value = ''; showInc(); });
+      incInput.addEventListener('change', async (e) => { incFiles = incFiles.concat(await readFiles(e.target, 'increase')); e.target.value = ''; showInc(); form.dispatchEvent(new Event('change')); }); // ให้ตัวตรวจช่องที่ขาดคำนวณใหม่
       document.getElementById('incFiles').addEventListener('click', (e) => {
         const del = e.target.closest('[data-att-del]');
         if (del) { incFiles = incFiles.filter((x) => x.id !== del.dataset.attDel); showInc(); }
@@ -8421,7 +8480,7 @@
   }
 
   function nextCutStep(r) {
-    if (r.useType === 'prpo') return 'ยืนยันยอด PO และปิดยอด';
+    if (r.useType === 'prpo') return !hasPO(r) ? 'บันทึก PR / PO' : poCloseMissing(r).length ? 'ลง ' + poCloseMissing(r)[0] : 'ยืนยันยอดและปิดยอด';
     if (r.useType === 'advance') return !r.advance ? 'จ่ายเงินทดรอง' : needsClearReview(r) ? 'ตรวจหลักฐานเคลียร์ → ตัดงบ + ปิดยอด' : clearStatus(r) === 'returned' ? 'รอ Business แก้หลักฐานเคลียร์' : 'รอ Business ส่งหลักฐานเคลียร์';
     if (r.useType === 'reimburse') return 'จ่ายคืนพนักงาน';
     return cutTotal(r) > 0 ? 'บันทึกจ่ายงวดถัดไป / ปิดยอด' : 'บันทึกการจ่ายเงิน';
@@ -8478,8 +8537,9 @@
         [sec('', inbox(u), (l) => requestTable(l, true))]);
     }
     if (has('po.record')) {
-      add('po', 'รอออก PO', true, 'ใบเบิกใช้งบประเภท PR/PO ที่ผู้คุมงบอนุมัติแล้ว — บันทึกเลข PR/PO และยอด PO — ระบบตัดงบและปิดยอดให้ทันที (ผู้คุมงบไม่ต้องทำอะไรต่อ)',
-        [sec('', db.requests.filter((r) => reqScoped(r) && needsPO(r)), (l) => cutQueueTable(l, false))]);
+      add('po', 'รอออก PO / ปิดยอด', true, 'ใบเบิกใช้งบประเภท PR/PO ที่ผู้คุมงบอนุมัติแล้ว — ขั้นที่ 1 บันทึกเลข PR/PO และยอด PO (ลงได้หลายรายการ ระบบตัดงบตามยอดที่ลง · ถ้าแบ่งจ่ายเป็นงวดต้องเลือกงวดที่) · ขั้นที่ 2 กด "ปิดยอด" เมื่อบันทึกครบแล้ว (แบ่งงวดต้องมี PO ครบทุกงวด) — ผู้คุมงบไม่ต้องทำอะไรต่อ',
+        [sec('รอบันทึก PR / PO (ยังไม่มี PO)', db.requests.filter((r) => reqScoped(r) && needsPO(r)), (l) => cutQueueTable(l, false)),
+          sec('บันทึก PO แล้ว รอปิดยอด', db.requests.filter((r) => reqScoped(r) && needsPoClose(r)), (l) => cutQueueTable(l, true))]);
     }
     if (has('cut.record')) {
       add('clearreview', 'รอตรวจหลักฐานเคลียร์เงินทดรอง', true, 'Business / ธุรการส่งหลักฐานเคลียร์เงินทดรองแล้ว — ตรวจให้ตรงกับยอดที่แจ้ง ตรวจผ่านแล้วระบบตัดงบและปิดยอด · ไม่ตรงให้ส่งกลับพร้อมเหตุผล (ผู้คุมงบแก้ยอดเองไม่ได้)',
@@ -8512,7 +8572,7 @@
         [sec('', cashflowTodo(), cashflowTable)]);
       add('clear', 'รอเคลียร์เงินทดรอง', true, 'ผู้คุมงบอนุมัติ = จ่ายเงินทดรองแล้ว — Business / ธุรการส่งหลักฐานเคลียร์ (ใบเสร็จ) ให้ผู้คุมงบตรวจ · ถ้าผู้คุมงบส่งกลับ แก้แล้วส่งใหม่ — งบจะถูกตัดตามยอดที่เคลียร์',
         [sec('', mineR.filter(needsClear), (l) => cutQueueTable(l, false))]);
-      add('open', 'รอจัดซื้อออก PO', false, 'ใบเบิกแบบ PR/PO ที่อนุมัติแล้ว — ระบบตัดงบและปิดยอดเมื่อจัดซื้อบันทึก PO',
+      add('open', 'รอจัดซื้อออก PO', false, 'ใบเบิกแบบ PR/PO ที่อนุมัติแล้ว — จัดซื้อบันทึก PO (ระบบตัดงบตามยอด PO) แล้วกดปิดยอด จึงคืนส่วนต่างเข้างบ',
         [sec('', mineR.filter((r) => r.status === 'approved' && !needsClear(r) && !needsClearReview(r)), (l) => requestTable(l, true))]);
     }
     return tabs;
@@ -8736,7 +8796,7 @@
         fld('ตำแหน่ง', '<input name="title" placeholder="ตำแหน่งงาน">') +
         fld('บริษัทสังกัด <span class="req-mark" id="companyReq" hidden>*</span>', '<div class="select-wrap"><select name="company"><option value="">— เลือกบริษัท —</option>' + db.master.companies.map((c) => opt(c.code, c.code + (c.name ? ' — ' + c.name : ''), '')).join('') + '</select></div>') +
         '</div>') +
-      sec('02', 'บทบาทและสิทธิ์', 'เลือกได้หลายบทบาท โดยสิทธิ์ของแต่ละบทบาทจะรวมกัน (บทบาทแรกตามลำดับในรายการ = บทบาทหลัก)',
+      sec('02', 'บทบาทและสิทธิ์ <span class="req-mark">*</span>', 'เลือกได้หลายบทบาท โดยสิทธิ์ของแต่ละบทบาทจะรวมกัน (บทบาทแรกตามลำดับในรายการ = บทบาทหลัก)',
         '<div class="role-pick" id="roleField">' + roleKeys().sort((x, y) => { const o = ['admin', 'business', 'controller', 'purchasing', 'accountant', 'assistant']; const ix = (k) => (o.includes(k) ? o.indexOf(k) : 99); return ix(x) - ix(y); }).map((k) => '<label class="choice-opt"><input type="checkbox" name="roles" value="' + esc(k) + '"><span><strong>' + esc(ROLE_LABEL[k] || k) + '</strong><small>' + esc(roleDesc(k)) + '</small></span></label>').join('') + '</div>') +
       sec('03', 'บริษัทและหน่วยงาน', '', 
         '<div id="coField" style="display:none"><div class="pick-head"><span class="pick-label" id="coLabel">บริษัทที่รับผิดชอบ <span class="req-mark">*</span></span><span class="pick-count" id="coCount"></span></div><div class="actions" id="coChecks">' +
@@ -9301,15 +9361,26 @@
       guard(cf, [{ btn: 'button[type="submit"]', missing: (f) => {
         const e = f.elements;
         const amt = Number(e.amount.value || 0);
-        return [e.prNo && !filled(e.prNo) && 'เลขที่ PR', e.poNo && !filled(e.poNo) && 'เลขที่ PO', !filled(e.date) && 'วันที่',
+        return [e.prNo && !filled(e.prNo) && 'เลขที่ PR', e.poNo && !filled(e.poNo) && 'เลขที่ PO', e.inst && !filled(e.inst) && 'งวดที่', !filled(e.date) && 'วันที่',
           // แก้ PO เดิม: ไม่นับยอดเดิมของรายการที่กำลังแก้
           !(amt > 0) && 'ยอดเงิน', amt > 0 && round2(cutTotal(r) - ((r.cuts || []).find((x) => x.id === f.dataset.edit) || { amount: 0 }).amount + amt) > r.amount + 0.005 && !filled(e.note) && 'หมายเหตุ (ยอดรวมเกินที่ขอ)'];
+      } }]);
+    }
+    const clrf = document.getElementById('clearForm'); // เคลียร์เงินทดรอง (Business ส่งให้ผู้คุมงบตรวจ): ต้องแนบหลักฐานก่อนส่ง
+    if (clrf) {
+      const r = requestById(clrf.dataset.id);
+      guard(clrf, [{ btn: 'button[type="submit"]', missing: (f) => {
+        const e = f.elements;
+        const amt = Number(e.amount.value || 0);
+        return [!filled(e.date) && 'วันที่เคลียร์', !(amt > 0) && 'ยอดใช้จริงตามใบเสร็จ',
+          amt > r.amount + 0.005 && !filled(e.note) && 'หมายเหตุ (ยอดใช้จริงเกินที่ขอ)',
+          !e.files.files.length && !((r.clearing || {}).attachments || []).length && 'หลักฐาน ใบเสร็จ / ใบกำกับภาษี (แนบไฟล์)'];
       } }]);
     }
     const clf = document.getElementById('closeForm');
     if (clf) {
       const r = requestById(clf.dataset.id);
-      guard(clf, [{ btn: 'button[type="submit"]', missing: (f) => [cutTotal(r) > r.amount + 0.005 && !filled(f.elements.note) && 'หมายเหตุ (ยอดจริงเกินที่ขอ)'] }]);
+      guard(clf, [{ btn: 'button[type="submit"]', missing: (f) => (r.useType === 'prpo' ? poCloseMissing(r) : []).concat([cutTotal(r) > r.amount + 0.005 && !filled(f.elements.note) && 'หมายเหตุ (ยอดจริงเกินที่ขอ)']) }]);
     }
 
     // ---- คำขอเพิ่มงบ
@@ -9340,6 +9411,11 @@
       return [!e.from.value && 'โยกจาก', !e.to.value && 'ไปยัง', e.from.value && e.from.value === e.to.value && 'ต้นทางและปลายทางต้องต่างกัน',
         !(amt > 0) && 'จำนวนเงิน', amt > 0 && src.it && amt > remainOf(src) + 0.005 && 'ต้นทางคงเหลือไม่พอ (' + money(remainOf(src)) + ')',
         amt > 0 && src.it && round2(itemTotal(src.it) - amt) < allocatedOf(src.b, src.it) - 0.005 && 'โยกออกแล้วต่ำกว่าวงเงินที่จัดสรรให้ Item ย่อย (' + money(allocatedOf(src.b, src.it)) + ')', !filled(e.reason) && 'เหตุผล'];
+    } }]);
+    const ib = document.getElementById('incBudgetForm'); // เพิ่มงบโดยตรง: ต้องแนบเอกสารประกอบ ≥ 1 ไฟล์
+    if (ib) guard(ib, [{ btn: 'button[type="submit"]', missing: (f) => {
+      const e = f.elements;
+      return [!e.target.value && 'รายการ', !(Number(e.amount.value || 0) > 0) && 'จำนวนที่เพิ่ม', !filled(e.reason) && 'เหตุผล', !fileCount(f) && 'เอกสารประกอบการเพิ่มงบ (แนบไฟล์)'];
     } }]);
     const cb = document.getElementById('cutBudgetForm');
     if (cb) guard(cb, [{ btn: 'button[type="submit"]', missing: (f) => {

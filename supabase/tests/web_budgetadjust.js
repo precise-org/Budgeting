@@ -112,19 +112,25 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
   // เพิ่มงบโดยตรง (ผู้คุมงบ): วงเงินเพิ่มทันที · บันทึกเป็นคำขอเพิ่มงบ (INC) ที่เพิ่มงบแล้ว · แสดงในประวัติการเพิ่มงบ
   await ctrl.go('#/adjust?budget=ta&tab=inc');
   ok(!!(await p.$('#incBudgetForm')), 'แท็บเพิ่มงบมีฟอร์มเพิ่มงบ');
-  await p.click('#incBudgetForm button[type=submit]'); await p.waitForTimeout(500);
+  ok(await p.$eval('#incBudgetForm button[type=submit]', (b) => b.disabled), 'ฟอร์มเพิ่มงบว่าง → ปุ่มยืนยันกดไม่ได้ (ต้องกรอก + แนบไฟล์ให้ครบ)');
   await p.selectOption('#incBudgetForm [name=target]', 'ta|tai');
   await p.fill('#incBudgetForm [name=amount]', '2500'); await p.waitForTimeout(300);
   const iside = await txt(p, '#incSummary');
   ok(/จำนวนเงินที่เพิ่มขึ้น ?\+2,500\.00/.test(iside) && /คงเหลือหลังเพิ่มงบ ?42,500\.00/.test(iside), 'การ์ดสรุปเพิ่มงบ: +2,500 → คงเหลือ 42,500 ' + iside);
-  await p.click('#incBudgetForm button[type=submit]'); await p.waitForTimeout(600);
+  ok(await p.$eval('#incBudgetForm button[type=submit]', (b) => b.disabled), 'เพิ่มงบไม่ระบุเหตุผล → ปุ่มยืนยันกดไม่ได้');
+  await p.evaluate(() => { const b = document.querySelector('#incBudgetForm button[type=submit]'); b.disabled = false; b.form.requestSubmit(b); }); // ข้ามปุ่มที่ล็อก → ต้องถูกกันที่ตอน submit อีกชั้น
+     await p.waitForTimeout(600);
   ok((await total('ta')) === 40000 && (await p.$eval('#incBudgetForm [name=reason]', (e) => !e.checkValidity())), 'เพิ่มงบไม่ระบุเหตุผล → ไม่บันทึก (ช่องเหตุผลบังคับกรอก)');
   // v40: เพิ่มงบโดยตรงต้องแนบไฟล์ — ไม่แนบ = ไม่บันทึก
-  await p.fill('#incBudgetForm [name=reason]', 'รองรับงานเพิ่ม'); await p.click('#incBudgetForm button[type=submit]'); await p.waitForTimeout(800);
+  await p.fill('#incBudgetForm [name=reason]', 'รองรับงานเพิ่ม');
+  ok(await p.$eval('#incBudgetForm button[type=submit]', (b) => b.disabled) && /แนบไฟล์/.test(await txt(p, '#incBudgetForm .guard-hint')), 'เพิ่มงบไม่แนบไฟล์ → ปุ่มยืนยันกดไม่ได้ + บอกว่าขาดเอกสารประกอบ');
+  await p.evaluate(() => { const b = document.querySelector('#incBudgetForm button[type=submit]'); b.disabled = false; b.form.requestSubmit(b); });
+    await p.waitForTimeout(800);
   ok((await total('ta')) === 40000 && /แนบเอกสารประกอบ/.test(await txt(p, '#formError')), 'เพิ่มงบโดยตรงไม่แนบไฟล์ → ไม่บันทึก + แจ้งให้แนบ');
   ok(/บังคับแนบ/.test(await txt(p, '#incBudgetForm')) && !!(await p.$('#incFileInput')), 'ฟอร์มเพิ่มงบมีช่องแนบไฟล์ (บังคับ)');
   await p.setInputFiles('#incFileInput', { name: 'approve.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') }); await p.waitForTimeout(500);
   ok(/approve\.pdf/.test(await txt(p, '#incFiles')), 'แนบไฟล์แล้วแสดงรายชื่อไฟล์');
+  ok(!(await p.$eval('#incBudgetForm button[type=submit]', (b) => b.disabled)), 'แนบไฟล์ครบแล้ว → ปุ่มยืนยันกดได้');
   await p.click('#incBudgetForm button[type=submit]'); await p.waitForTimeout(1800);
   ok((await total('ta')) === 42500, 'เพิ่มงบ ta 2,500 → 42,500 ในฐานข้อมูล');
   const inc = (await sql("select id, data from public.v2_docs where kind='change' and budget_id='ta'"))[0];

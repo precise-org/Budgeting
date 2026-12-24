@@ -327,7 +327,7 @@ fs.mkdirSync(OUT, { recursive: true });
   await (await bd[0].$('[name=bdCode]')).fill('1'); await (await bd[0].$('[name=bdName]')).fill('งานปรับปรุงโครงสร้างอาคาร'); await (await bd[0].$('[name=bdAmt]')).fill('400000');
   await (await bd[1].$('[name=bdCode]')).fill('2'); await (await bd[1].$('[name=bdName]')).fill('ระบบไฟฟ้าและปรับอากาศ'); await (await bd[1].$('[name=bdAmt]')).fill('200000');
   await p.evaluate(() => { document.activeElement && document.activeElement.blur(); });
-  await mark(p, [['#bdRows tr:nth-child(1) [name=bdCode]', 1, 'tr'], ['#bdRows tr:nth-child(1) [name=bdName]', 2, 'tr'], ['#bdRows tr:nth-child(1) [name=bdAmt]', 3, 'tr'], ['#bdAdd', 4, 'r'], ['#bdForm button[type=submit]', 5, 't']]);
+  await mark(p, [['#bdRows tr:nth-child(1) [name=bdCode]', 1, 'tr'], ['#bdRows tr:nth-child(1) [name=bdName]', 2, 't'], ['#bdRows tr:nth-child(1) [name=bdAmt]', 3, 'tl'], ['#bdAdd', 4, 'r'], ['#bdForm button[type=submit]', 5, 't']]);
   await shot('38-breakdown-form', '#bdForm'); await clear();
   await goB('#/budget/s7');
   await p.evaluate(() => { document.querySelector('.open-card').id = 'shotOpenCard'; });
